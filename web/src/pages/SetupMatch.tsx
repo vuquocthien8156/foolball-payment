@@ -753,7 +753,7 @@ const SetupMatch = () => {
             {
               id: "default",
               description: "Tiền sân",
-              amount: parseFloat(savedConfig.totalAmount.toString()) || 0,
+              amount: Math.round(parseFloat(savedConfig.totalAmount.toString())) || 0,
               exemptMemberIds: [],
               type: usesTeams ? "SHARED" : "EQUAL",
               teamPercents: { ...initialTeamPercents },
@@ -1352,12 +1352,12 @@ const SetupMatch = () => {
           const breakdownItem = {
             expenseId: exp.id,
             description: `[Trợ giá] ${customDesc}${noteDesc}`,
-            amount: exp.amount,
+            amount: Math.round(exp.amount),
           };
 
           if (existingShare) {
             batch.update(existingShare.ref, {
-              amount: exp.amount,
+              amount: Math.round(exp.amount),
               expenseBreakdown: [breakdownItem],
               updatedAt: serverTimestamp(),
             });
@@ -1367,7 +1367,7 @@ const SetupMatch = () => {
               matchId: matchRef.id,
               memberId: exp.targetMemberId,
               teamId: "pool",
-              amount: exp.amount,
+              amount: Math.round(exp.amount),
               status: "PENDING",
               orderCode: "",
               expenseBreakdown: [breakdownItem],
@@ -1833,7 +1833,7 @@ const SetupMatch = () => {
           matchId: matchRef.id,
           memberId: memberShare.memberId,
           teamId: memberShare.teamId,
-          amount: memberShare.totalAmount,
+          amount: Math.round(memberShare.totalAmount),
           status: isLinkedPayer ? "PAID" : "PENDING",
           ...(isLinkedPayer
             ? {
@@ -1866,7 +1866,7 @@ const SetupMatch = () => {
       // Recalculate total and adjust for small rounding errors (<= 100 VND)
       // Never apply rounding differences to SUBSIDY or INDIVIDUAL shares!
       const calculatedTotal = shares.reduce((sum, s) => sum + s.amount, 0);
-      const diff = numericTotalAmount - calculatedTotal;
+      const diff = Math.round(numericTotalAmount - calculatedTotal);
       if (Math.abs(diff) > 0 && Math.abs(diff) <= 100 && shares.length > 0) {
         const eligibleShare = shares.find(
           (s) =>
@@ -2633,7 +2633,7 @@ const SetupMatch = () => {
                           handleUpdateExpense(
                             expense.id,
                             "amount",
-                            parseFloat(e.target.value) || 0,
+                            Math.round(parseFloat(e.target.value)) || 0,
                           )
                         }
                         className="pl-10"

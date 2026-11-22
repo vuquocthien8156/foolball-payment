@@ -906,7 +906,7 @@ const Pay = () => {
       }
 
       if (!response.ok) {
-        if (response.status === 409 || data?.error?.includes("changed")) {
+        if (data?.error?.includes("changed")) {
           toast({
             title: "Dữ liệu đã thay đổi",
             description: "Một số khoản nợ vừa được cập nhật hoặc đã được thanh toán. Đang tự động làm mới danh sách...",
