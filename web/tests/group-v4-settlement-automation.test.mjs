@@ -53,7 +53,7 @@ test("Group v4: Payout settings, match payout settlement, templates, and schedul
     ],
   });
 
-  const { createGroupRouter } = loadCjs("../../server/lib/groupRoutes.js", {
+  const { createGroupRouter } = loadCjs("../../server/lib/groupRoutes.js", { "./settlement": loadCjs("../../server/lib/settlement.js"),
     "./auth": loadCjs("../../server/lib/auth.js"),
     "./groups": loadCjs("../../server/lib/groups.js"),
     "./scheduledMatches": loadCjs("../../server/lib/scheduledMatches.js", {

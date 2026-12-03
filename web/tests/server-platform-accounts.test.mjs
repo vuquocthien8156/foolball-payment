@@ -14,7 +14,7 @@ async function setup(t, { duplicateEmail = false, failProvision = false } = {}) 
     const collection = fake.db.collection(name);
     return { ...collection, doc(uid) { const ref = collection.doc(uid); return uid.startsWith("fake-") ? { ...ref, set: async () => { throw new Error("DB failure"); } } : ref; } };
   } } : fake.db;
-  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", { "./auth": loadCjs("../../server/lib/auth.js"), "./groups": loadCjs("../../server/lib/groups.js") });
+  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", { "./settlement": loadCjs("../../server/lib/settlement.js"), "./auth": loadCjs("../../server/lib/auth.js"), "./groups": loadCjs("../../server/lib/groups.js") });
   const host = await startRouter(createPlatformRouter({ db, auth: identity.auth, FieldValue: fake.FieldValue })); t.after(host.close);
   return { ...fake, identity, async request(method, path, body, uid = "owner") {
     const res = await fetch(host.url + path, { method, headers: { Authorization: `Bearer uid:${uid}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });

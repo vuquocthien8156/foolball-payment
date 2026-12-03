@@ -5,14 +5,10 @@ const { createAuthMiddleware } = require("./auth");
 const validPassword = (value) => typeof value === "string" && value.length >= 8 && value.length <= 128;
 const validName = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 60;
 const wrap = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(() => res.status(500).json({ error: "INTERNAL_ERROR" }));
-const getMatchGrossAmount = (m) => {
-  if (Array.isArray(m?.expenseItems) && m.expenseItems.length > 0) {
-    return m.expenseItems
-      .filter((e) => e.type !== "SUBSIDY")
-      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-  }
-  return Number(m?.totalAmount) || 0;
-};
+const {
+  getMatchGrossAmount, computeNetPayout, computeMatchSettlement, loadOwnerUids, pickPayout,
+  normalizePayoutInput, createPayoutResolver, settlementRef, ledgerCol, applyBankDelta,
+} = require("./settlement");
 function createPlatformRouter({ db, auth, FieldValue }) {
   const router = express.Router();
   const { requireUser, requirePlatform, requireOwner, requireGroupRole } = createAuthMiddleware({ db, auth });
@@ -21,6 +17,21 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     const { email, displayName, role, status } = req.platform;
     res.json({ uid: req.uid, email, displayName, role, status });
   });
+  // Refund (payout) bank account belongs to the platform account, not the group:
+  // one person can front money in many groups.
+  router.get("/me/payout", requirePlatform, wrap(async (req, res) => {
+    const snap = await db.collection("platformAccounts").doc(req.uid).get();
+    res.json(pickPayout(snap.exists ? snap.data().payout : null));
+  }));
+  router.put("/me/payout", requirePlatform, wrap(async (req, res) => {
+    const payout = normalizePayoutInput(req.body);
+    if (payout.accountNumber && !/^[0-9A-Za-z]{4,30}$/.test(payout.accountNumber)) return res.status(400).json({ error: "INVALID_ACCOUNT_NUMBER" });
+    await db.collection("platformAccounts").doc(req.uid).set({
+      payout: { ...payout, updatedAt: FieldValue.serverTimestamp() },
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    res.json({ ok: true, payout });
+  }));
   router.get("/accounts", requireOwner, wrap(async (_, res) => {
     const snapshot = await db.collection("platformAccounts").get();
     const accounts = snapshot.docs.map((doc) => ({ ...doc.data(), uid: doc.id }));
@@ -473,15 +484,16 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     const groupsSnap = await db.collection("groups").where("status", "==", "active").get();
 
     // Pre-fetch all owners to identify owner payers across all groups
-    const ownerAccountsSnap = await db.collection("platformAccounts").where("role", "==", "owner").get();
-    const ownerUidsSet = new Set(ownerAccountsSnap.docs.map((d) => d.id));
+    const ownerUidsSet = await loadOwnerUids(db);
     if (isSuperAdmin) ownerUidsSet.add(req.uid);
+    const resolvePayoutRecipient = createPayoutResolver(db);
 
     const groupsData = [];
     const waitingForSuperAdmin = [];
     let totalPendingAmount = 0;
     let totalGrossAmount = 0;
     let totalCollectedAmount = 0;
+    let totalPayosCollectedAmount = 0;
     let totalShareAmount = 0;
     let totalUncollectedAmount = 0;
     let pendingGroupsCount = 0;
@@ -551,6 +563,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         const m = mDoc.data();
         const sharesSnap = sharesSnapshots[idx];
         let collectedAmount = 0;
+        let payosCollectedAmount = 0;
         let totalShareAmount = 0;
         let pendingSharesCount = 0;
         let paidSharesCount = 0;
@@ -565,6 +578,8 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           }
           if (s.status === "PAID") {
             collectedAmount += amt;
+            // MANUAL / SYSTEM_AUTO shares never reached the platform bank account.
+            if (s.channel !== "MANUAL") payosCollectedAmount += amt;
             paidSharesCount++;
           } else {
             pendingSharesCount++;
@@ -578,9 +593,11 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         let isManagerPayer = false;
         let isOwnerPayer = false;
         let isCurrentCallerPayer = false;
+        let payerAccountUid = null;
 
         if (m.paidByMemberId && membersMap.has(m.paidByMemberId)) {
           const memberObj = membersMap.get(m.paidByMemberId);
+          payerAccountUid = memberObj.accountUid;
           paidByName = memberObj.name;
           isOwnerPayer = !!memberObj.isPlatformOwner || (memberObj.accountUid && ownerUidsSet.has(memberObj.accountUid));
           isCurrentCallerPayer = memberObj.accountUid === req.uid;
@@ -593,11 +610,9 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           isCurrentCallerPayer = ownerUid === req.uid;
         }
 
-        const payerShareAmount = payerShare ? (Number(payerShare.amount) || 0) : 0;
-        const payerSharePaid = payerShare ? (payerShare.status === "PAID" && payerShare.channel !== "MANUAL") : false;
         const payerShareStatus = payerShare ? (payerShare.status || "PENDING") : "NONE";
         // If owner payer, 0 refund needed. If payer already paid via PayOS, refund gross amount; otherwise deduct payer share.
-        const netPayoutAmount = isOwnerPayer ? 0 : (payerSharePaid ? grossAmount : Math.max(0, grossAmount - payerShareAmount));
+        const { payerShareAmount, payerSharePaid, netPayoutAmount } = computeNetPayout({ grossAmount, payerShare, isOwnerPayer });
 
         let dateIso = null;
         if (m.date?.toDate) {
@@ -623,7 +638,9 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           paidByMemberName: paidByName,
           isManagerPayer,
           isOwnerPayer,
+          payerAccountUid,
           collectedAmount,
+          payosCollectedAmount,
           totalShareAmount,
           pendingSharesCount,
           paidSharesCount,
@@ -648,6 +665,16 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         }
       });
 
+      // Refund recipient per match: payer's own account payout, then group fallback.
+      for (const pm of [...pendingMatches, ...waitingForSuperAdmin.filter((w) => w.groupId === gid && !pendingMatches.includes(w))]) {
+        pm.payoutRecipient = await resolvePayoutRecipient({
+          groupId: gid,
+          payerAccountUid: pm.payerAccountUid,
+          isManagerPayer: pm.isManagerPayer,
+          groupOwnerUid: ownerUid,
+        });
+      }
+
       // If manager does not manage this group, skip adding to groupsData
       if (!managesThisGroup) continue;
 
@@ -668,6 +695,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
             payerName: pm.paidByMemberName,
             isManager: pm.isManagerPayer,
             isOwner: pm.isOwnerPayer,
+            payoutRecipient: pm.payoutRecipient || null,
             totalGrossAmount: 0,
             totalPayerShareAmount: 0,
             totalNetAmount: 0,
@@ -692,6 +720,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         pendingMatchesNeedingReimbursement.forEach((pm) => {
           totalGrossAmount += (pm.grossAmount || 0);
           totalCollectedAmount += (pm.collectedAmount || 0);
+          totalPayosCollectedAmount += (pm.payosCollectedAmount || 0);
           totalShareAmount += (pm.totalShareAmount || 0);
           totalUncollectedAmount += Math.max(0, (pm.totalShareAmount || pm.grossAmount || 0) - (pm.collectedAmount || 0));
         });
@@ -721,14 +750,35 @@ function createPlatformRouter({ db, auth, FieldValue }) {
 
     let actualBankBalance = null;
     let actualBankBalanceUpdatedAt = null;
+    let actualBankBalanceAutoUpdatedAt = null;
+    let bankLedger = [];
+    const toIso = (v) => (v?.toDate ? v.toDate().toISOString() : (v || null));
     if (isSuperAdmin) {
       try {
-        const sSnap = await db.collection("platformSettings").doc("settlement").get();
+        const sSnap = await settlementRef(db).get();
         if (sSnap.exists) {
           const s = sSnap.data();
           actualBankBalance = s.actualBankBalance != null ? Math.round(Number(s.actualBankBalance)) : null;
-          actualBankBalanceUpdatedAt = s.updatedAt?.toDate ? s.updatedAt.toDate().toISOString() : (s.updatedAt || null);
+          actualBankBalanceUpdatedAt = toIso(s.updatedAt);
+          actualBankBalanceAutoUpdatedAt = toIso(s.autoUpdatedAt);
         }
+        const ledgerSnap = await ledgerCol(db).orderBy("createdAt", "desc").limit(20).get();
+        bankLedger = ledgerSnap.docs.map((d) => {
+          const l = d.data();
+          return {
+            id: d.id,
+            type: l.type,
+            source: l.source || null,
+            amount: l.amount || 0,
+            delta: l.delta || 0,
+            balanceBefore: l.balanceBefore ?? null,
+            note: l.note || "",
+            groupId: l.groupId || null,
+            orderCode: l.orderCode || null,
+            matchIds: l.matchIds || [],
+            createdAt: toIso(l.createdAt),
+          };
+        });
       } catch (err) {
         console.warn("Failed to fetch settlement settings:", err?.message);
       }
@@ -738,10 +788,14 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       isSuperAdmin,
       actualBankBalance,
       actualBankBalanceUpdatedAt,
+      actualBankBalanceAutoUpdatedAt,
+      bankLedger,
       summary: {
         totalPendingAmount: Math.round(totalPendingAmount),
         totalGrossAmount: Math.round(totalGrossAmount),
         totalCollectedAmount: Math.round(totalCollectedAmount),
+        // Only money that really entered the platform bank (PayOS), excluding MANUAL / auto-offset shares.
+        totalPayosCollectedAmount: Math.round(totalPayosCollectedAmount),
         totalShareAmount: Math.round(totalShareAmount),
         totalUncollectedAmount: Math.round(totalUncollectedAmount),
         pendingGroupsCount,
@@ -756,13 +810,39 @@ function createPlatformRouter({ db, auth, FieldValue }) {
 
   // Save actual bank balance for Super Admin reconciliation
   router.post("/settlement/bank-balance", requireOwner, wrap(async (req, res) => {
-    const { balance } = req.body || {};
+    const { balance, previousBalance } = req.body || {};
     const numeric = (balance === null || balance === "" || isNaN(Number(balance))) ? null : Math.round(Number(balance));
-    await db.collection("platformSettings").doc("settlement").set({
-      actualBankBalance: numeric,
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: req.uid,
-    }, { merge: true });
+    const toNumberOrNull = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v))) ? null : Math.round(Number(v));
+    let conflict = null;
+    await db.runTransaction(async (transaction) => {
+      conflict = null;
+      // conflict holds { actualBankBalance } when the stored number changed under the client.
+      const snap = await transaction.get(settlementRef(db));
+      const current = snap.exists && typeof snap.data().actualBankBalance === "number" ? Math.round(snap.data().actualBankBalance) : null;
+      // Optimistic check: if money moved in/out since the client loaded the number, do not overwrite it silently.
+      if (previousBalance !== undefined && toNumberOrNull(previousBalance) !== current) {
+        conflict = { actualBankBalance: current };
+        return;
+      }
+      transaction.set(settlementRef(db), {
+        actualBankBalance: numeric,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: req.uid,
+      }, { merge: true });
+      transaction.set(ledgerCol(db).doc(), {
+        type: "set",
+        source: "manual",
+        amount: numeric ?? 0,
+        delta: numeric != null && current != null ? numeric - current : 0,
+        balanceBefore: current,
+        note: numeric == null ? "Xoá số dư" : "Nhập số dư thực tế",
+        createdBy: req.uid,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    });
+    if (conflict) {
+      return res.status(409).json({ error: "BALANCE_CHANGED", actualBankBalance: conflict.actualBankBalance });
+    }
     res.json({
       success: true,
       actualBankBalance: numeric,
@@ -835,32 +915,33 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     }
 
     const matchDocs = await Promise.all(targetMatchIds.map((mId) => db.collection("matches").doc(mId).get()));
+    const ownerUids = await loadOwnerUids(db);
+    if (isSuperAdmin) ownerUids.add(req.uid);
+    const groupCache = new Map();
+    // Real bank money only leaves the super admin's account for explicit settles
+    // (not the "allPast" cleanup) of matches fronted by someone else.
+    const anchorSnap = isSuperAdmin && !allPast ? await settlementRef(db).get() : null;
+    const trackBank = Boolean(anchorSnap && anchorSnap.exists && typeof anchorSnap.data().actualBankBalance === "number");
+    let bankOutTotal = 0;
+    const bankOutMatchIds = [];
+    const bankLedgerRef = ledgerCol(db).doc();
     const batch = db.batch();
     for (const mDoc of matchDocs) {
       if (!mDoc.exists) continue;
       const m = mDoc.data();
-      const grossAmount = getMatchGrossAmount(m);
-      let payerShareAmount = 0;
-      let payerName = null;
-
-      if (m.paidByMemberId) {
-        const memDoc = await db.collection("members").doc(m.paidByMemberId).get();
-        if (memDoc.exists) payerName = memDoc.data().name;
-        const sharesSnap = await db.collection(`matches/${mDoc.id}/shares`).where("memberId", "==", m.paidByMemberId).get();
-        if (!sharesSnap.empty) {
-          const s = sharesSnap.docs[0].data();
-          const isPaid = s.status === "PAID" && s.channel !== "MANUAL";
-          if (!isPaid) {
-            payerShareAmount = Number(s.amount) || 0;
-          }
-        }
-      } else {
-        const gDoc = await db.collection("groups").doc(m.groupId || groupId).get();
-        payerName = (gDoc.exists && gDoc.data().ownerDisplayName) || "Quản lý nhóm";
+      // Idempotent: a match that is already paid out must not be settled (or deducted) twice.
+      if (m.payoutStatus === "PAID_OUT") continue;
+      const calc = await computeMatchSettlement({ db, matchId: mDoc.id, match: m, ownerUids, groupCache });
+      const grossAmount = calc.grossAmount;
+      // Keep the stored snapshot semantics: payer share is only deducted when it is not paid via PayOS.
+      const payerShareAmount = calc.payerSharePaid ? 0 : calc.payerShareAmount;
+      const netAmount = calc.netPayoutAmount;
+      const finalPayerName = calc.payerName || (m.paidByMemberId ? "Thành viên" : "Quản lý nhóm");
+      const deductFromBank = trackBank && !calc.isOwnerPayer && netAmount > 0;
+      if (deductFromBank) {
+        bankOutTotal += netAmount;
+        bankOutMatchIds.push(mDoc.id);
       }
-
-      const netAmount = Math.max(0, grossAmount - payerShareAmount);
-      const finalPayerName = payerName || (m.paidByMemberId ? "Thành viên" : "Quản lý nhóm");
 
       batch.update(mDoc.ref, {
         payoutStatus: "PAID_OUT",
@@ -873,11 +954,26 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         paidOutBy: req.uid,
         payoutNote: note || (isSuperAdmin ? "Batch settled by Super Admin" : "Settled by Manager"),
         updatedAt: FieldValue.serverTimestamp(),
+        ...(deductFromBank ? { bankLedgerOutId: bankLedgerRef.id, bankLedgerOutAmount: netAmount } : {}),
+      });
+    }
+    if (bankOutTotal > 0) {
+      applyBankDelta({
+        writer: batch, db, FieldValue, anchorSnap, ledgerId: bankLedgerRef.id,
+        entry: {
+          type: "out",
+          source: "settle",
+          amount: bankOutTotal,
+          groupId: groupId || null,
+          matchIds: bankOutMatchIds,
+          note: note || "Hoàn tiền ứng sân",
+          createdBy: req.uid,
+        },
       });
     }
     await batch.commit();
 
-    res.json({ success: true, count: targetMatchIds.length });
+    res.json({ success: true, count: targetMatchIds.length, bankOutAmount: bankOutTotal });
   }));
 
   // Settlement History: View past settled matches

@@ -11,6 +11,23 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261026" />
     <meta name="theme-color" content="#18181b" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Use the per-group manifest on /g/{groupId}/... so "Install app" opens that group.
+      (function () {
+        var m = window.location.pathname.match(/^\/g\/([^/]+)/);
+        if (!m) return;
+        var href = "/api/public/" + m[1] + "/manifest.webmanifest";
+        var links = document.querySelectorAll('link[rel="manifest"]');
+        if (links.length) {
+          for (var i = 0; i < links.length; i++) links[i].setAttribute("href", href);
+        } else {
+          var link = document.createElement("link");
+          link.rel = "manifest";
+          link.href = href;
+          document.head.appendChild(link);
+        }
+      })();
+    </script>
     <meta
       name="description"
       content="Nền tảng quản lý chi tiêu, chia tiền nhóm và hoá đơn dùng chung minh bạch."

@@ -112,7 +112,7 @@ async function setup(t) {
     },
   });
 
-  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", {
+  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", { "./settlement": loadCjs("../../server/lib/settlement.js"),
     "./auth": loadCjs("../../server/lib/auth.js"),
     "./groups": groups,
     "node:crypto": { randomInt: () => 0 },

@@ -41,7 +41,7 @@ function setup(matchId = "match-1", extra = {}, options = {}) {
   };
   const page = mountPage("SetupMatch", { date, time, teams, allMembers: teams.flatMap((t) => t.members), expenseItems: stored.expenseItems, isLoading: false, existingStatus: extra.status || "PENDING" }, {
     "react-router-dom": { useParams: () => ({ matchId }), useNavigate: () => () => {} },
-    "@/hooks/use-toast": { toast() {} },
+    "@/hooks/use-toast": { toast() {} }, "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: null, loading: false }) },
     "firebase/firestore": firestore,
     "@/lib/firebase": { db: {} },
     "@/lib/groups": groups,

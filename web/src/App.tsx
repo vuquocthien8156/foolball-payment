@@ -158,7 +158,28 @@ const PayRoute = (): JSX.Element => {
 };
 
 const PublicGroupOutlet = (): JSX.Element => {
-  const { loading } = useGroup();
+  const { loading, groupId, group } = useGroup();
+  // Point the PWA manifest at this group so "Install app" opens the right group.
+  useEffect(() => {
+    if (!groupId) return;
+    const href = `/api/public/${encodeURIComponent(groupId)}/manifest.webmanifest`;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "manifest";
+      document.head.appendChild(link);
+    }
+    if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+    if (group?.name) {
+      let title = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+      if (!title) {
+        title = document.createElement("meta");
+        title.name = "apple-mobile-web-app-title";
+        document.head.appendChild(title);
+      }
+      title.content = group.name;
+    }
+  }, [groupId, group?.name]);
   if (loading) return <LoadingSplash />;
   return <Outlet />;
 };

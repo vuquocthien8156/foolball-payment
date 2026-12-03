@@ -20,7 +20,10 @@ export const FieldValue = {
   serverTimestamp: () => Timestamp.fromMillis(SERVER_TIME.toMillis()),
   delete: () => ({ _method: "delete" }),
   arrayUnion: (...elements) => ({ _method: "arrayUnion", elements }),
+  increment: (operand) => ({ _method: "increment", operand }),
 };
+const isIncrement = (value) => value && typeof value === "object" && value._method === "increment";
+const applyIncrement = (current, value) => (typeof current === "number" ? current : 0) + value.operand;
 
 const clone = (value) => {
   if (value instanceof Timestamp) return new Timestamp(value.seconds, value.nanoseconds);
@@ -39,6 +42,8 @@ const merge = (current, data) => {
       result[key] = [...existing, ...value.elements.map(clone)];
     } else if (value && typeof value === "object" && value._method === "delete") {
       delete result[key];
+    } else if (isIncrement(value)) {
+      result[key] = applyIncrement(result[key], value);
     } else {
       result[key] = plainObject(value) ? merge(result[key], value) : clone(value);
     }
@@ -153,7 +158,7 @@ export function createFakeFirestore(initial = {}) {
             if (!plainObject(parent[key])) parent[key] = {};
             parent = parent[key];
           }
-          parent[keys.at(-1)] = clone(value);
+          parent[keys.at(-1)] = isIncrement(value) ? applyIncrement(parent[keys.at(-1)], value) : clone(value);
         }
         staged.set(path, updated);
       } else staged.set(path, options?.merge ? merge(staged.get(path), data) : clone(data));

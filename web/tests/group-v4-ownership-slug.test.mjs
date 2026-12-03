@@ -16,7 +16,7 @@ test("Group v4: custom slug, ownership, co-managers, and deletion", async (t) =>
     "platformAccounts/user-b": { role: "user", status: "active", email: "b@test.local", displayName: "User B" },
   });
 
-  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", {
+  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", { "./settlement": loadCjs("../../server/lib/settlement.js"),
     "./auth": loadCjs("../../server/lib/auth.js"),
     "./groups": groups,
     "node:crypto": { randomInt: () => 0 },

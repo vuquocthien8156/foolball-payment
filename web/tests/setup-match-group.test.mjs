@@ -18,7 +18,7 @@ function setup(gid, records = {}, matchId, sport = "football") {
     "@/contexts/GroupContext": { useGroup: () => ({ groupId: gid, group: { sport } }), useGroupPath: () => groupPath },
     "@/lib/groups": groups, "@/lib/utils": utils, "@/lib/firebase": { db: fake.db }, "firebase/firestore": fake.firestore,
     "react-router-dom": { useParams: () => ({ matchId }), useNavigate: () => (path) => navigations.push(path) },
-    "@/hooks/use-toast": { toast() {} },
+    "@/hooks/use-toast": { toast() {} }, "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: null, loading: false }) },
     "@/lib/api": { postApiJson: async (path, payload) => { requests.push({ path, payload }); return {}; } },
   }, { window: { location: { origin: "http://localhost" } }, navigator: { clipboard: { writeText: async (value) => copied.push(value) } } });
   return { ...fake, host, reads, navigations, requests, copied };

@@ -16,7 +16,7 @@ async function setup(t, { suffixes = ["aaaa"], extra = {}, failMembership = fals
   });
   const chars = suffixes.join("").split("");
   const db = failMembership ? { ...fake.db, runTransaction: (fn) => fake.db.runTransaction((tx) => fn({ ...tx, set(ref, data) { if (ref.path.startsWith("groupMembers/")) throw new Error("Failure"); return tx.set(ref, data); } })) } : fake.db;
-  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", {
+  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", { "./settlement": loadCjs("../../server/lib/settlement.js"),
     "./auth": loadCjs("../../server/lib/auth.js"), "./groups": groups,
     "node:crypto": { randomInt: () => parseInt(chars.shift() || "a", 36) },
   });

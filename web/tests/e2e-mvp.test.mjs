@@ -10,6 +10,7 @@ import { startRouter } from "./http-harness.mjs";
 import { createFakeAuth } from "./fake-auth.mjs";
 import { createFakeFirestore, Timestamp } from "./fake-firestore.mjs";
 import { loadSource, mountPage } from "./helpers.mjs";
+import settlement from "../../server/lib/settlement.js";
 const require = createRequire(new URL("../../server/package.json", import.meta.url));
 const express = require("express");
 const source = fs.readFileSync(new URL("../../server/index.js", import.meta.url), "utf8");
@@ -42,7 +43,7 @@ for (const configured of [true, false]) test(`MVP owner to group payment flow; S
     "./slackConfig": { TIMEZONE: "Asia/Ho_Chi_Minh" }, "./mute": { isMuted: () => false },
   }, { process: { env: { ...env, SLACK_PUBLIC_WEB_URL: "https://web.test/public" } } });
   const { createGroupTargets } = loadCjs("../../server/lib/groupTargets.js", { "./groups": groups, "./slack": slack });
-  const context = { ...groups, createGroupTargets, FieldValue: fake.FieldValue, Timestamp, URL, Date, Set, Map, slack,
+  const context = { ...settlement, ...groups, createGroupTargets, FieldValue: fake.FieldValue, Timestamp, URL, Date, Set, Map, slack,
     admin: { firestore: Object.assign(() => fake.db, { FieldPath: { documentId: () => "__name__" } }) },
     process: { env }, isMuted: () => false, console: { log() {}, error() {} },
     payos: { paymentRequests: { create: async (body) => { checkouts.push(body); return { checkoutUrl: "https://checkout.test/mock" }; } }, webhooks: { verify: async (body) => body } },
@@ -51,7 +52,7 @@ for (const configured of [true, false]) test(`MVP owner to group payment flow; S
   };
   context.collectGroupTokens = extract("collectGroupTokens", context);
   const router = express.Router();
-  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", { "./auth": loadCjs("../../server/lib/auth.js"), "./groups": groups, "node:crypto": { randomInt: () => 0 } });
+  const { createPlatformRouter } = loadCjs("../../server/lib/platformRoutes.js", { "./settlement": loadCjs("../../server/lib/settlement.js"), "./auth": loadCjs("../../server/lib/auth.js"), "./groups": groups, "node:crypto": { randomInt: () => 0 } });
   router.use("/platform", createPlatformRouter({ db: fake.db, auth: identity.auth, FieldValue: fake.FieldValue }));
   router.post("/create-payment-link", extract("/create-payment-link", context));
   Object.assign(context, loadCjs("../../server/lib/auth.js"));
@@ -85,7 +86,7 @@ for (const configured of [true, false]) test(`MVP owner to group payment flow; S
   const setup = mountPage("SetupMatch", { isLoading: false, date: "2026-10-22", time: "19:00", teamCount: 2,
     teams: [{ id: "A", name: "A", percent: 50, members: players.slice(0, 1) }, { id: "B", name: "B", percent: 50, members: players.slice(1) }],
     expenseItems: [{ id: "court", description: "Court", amount: 60000, type: "SHARED", exemptMemberIds: [], teamPercents: { A: 50, B: 50 } }],
-  }, { ...shared, "react-router-dom": { useParams: () => ({}), useNavigate: () => () => {} }, "@/hooks/use-toast": { toast() {} },
+  }, { ...shared, "react-router-dom": { useParams: () => ({}), useNavigate: () => () => {} }, "@/hooks/use-toast": { toast() {} }, "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: null, loading: false }) },
     "@/lib/api": { postApiJson: (path, body) => { const pending = request(path, body, account.uid); notifications.push(pending); return pending; } },
   }, { window: { location: { origin: "https://web.test" } }, navigator: { clipboard: { writeText: async () => {} } } });
   await setup.page.handleSave(true);

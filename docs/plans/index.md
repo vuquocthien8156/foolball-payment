@@ -10,6 +10,9 @@ PayOS consolidation & settlement evolution: [Shared Bills Consolidation, Subscri
  
 Expense engine alignment & subsidies: [General Subsidy/Deduction & Shared Bill Synchronization](subsidy-deduction-and-shared-bill-sync-v1.md) (2026-10-24) records generalized subsidy/deductions, safe recalculation on paid matches, and the rule to reuse the expense engine across Shared Bills.
 
+Account payout, bank ledger & PWA fixes: [Account Payout, Bank Balance Ledger & PWA Fixes](account-payout-bank-ledger-pwa-fixes-v1.md) (2026-12-03) moves the refund account to the platform account, auto-tracks the platform bank balance through a ledger (PayOS in, super admin refunds out), auto-marks the super admin share PAID, and fixes per-group PWA install + history count.
+PayOS reconciliation: [PayOS Transaction Reconciliation](payos-reconcile-v1.md) (2026-12-03) compares our PayOS orders with PayOS status, flags paid-but-unrecorded / underpaid / share mismatches, and lets managers record missed payments.
+
 Settlement net offset & audit history: [Settlement Net Offset, Payer Transparency & Audit History](settlement-net-offset-and-history-reconciliation-v1.md) (2026-10-28) records automated net offset for member payers, transparent 3-line settlement cards, audit history ledger, and public Pay UI cleanup.
 
 Production execution: [Group production rollout v1](group-production-rollout-v1.md)

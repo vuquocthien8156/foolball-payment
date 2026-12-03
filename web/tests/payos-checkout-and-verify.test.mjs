@@ -4,6 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import groups from "../../server/lib/groups.js";
+import settlement from "../../server/lib/settlement.js";
 
 const source = fs.readFileSync(new URL("../../server/index.js", import.meta.url), "utf8");
 const root = ts.createSourceFile("index.js", source, ts.ScriptTarget.Latest, true);
@@ -42,7 +43,9 @@ function setup(overrides = {}, payosOverrides = {}) {
     data: () => records.get(path),
   });
 
-  const write = (path, data, merge) => records.set(path, merge ? { ...records.get(path), ...data } : data);
+  const applyIncrements = (current, data) => Object.fromEntries(Object.entries(data).map(([key, value]) =>
+    [key, value && value.__increment !== undefined ? (Number(current?.[key]) || 0) + value.__increment : value]));
+  const write = (path, data, merge) => records.set(path, merge ? { ...records.get(path), ...applyIncrements(records.get(path), data) } : data);
 
   const doc = (path) => ({
     path,
@@ -90,15 +93,15 @@ function setup(overrides = {}, payosOverrides = {}) {
         get: async (ref) => ref.get(),
         getAll: db.getAll,
         update: (ref, data) => writes.push(() => write(ref.path, data, true)),
-        set: (ref, data) => writes.push(() => write(ref.path, data)),
+        set: (ref, data, options) => writes.push(() => write(ref.path, data, Boolean(options?.merge))),
       });
       writes.forEach((fn) => fn());
     },
   };
 
-  const firestore = Object.assign(() => db, { FieldValue: { serverTimestamp: () => "server-time" } });
+  const firestore = Object.assign(() => db, { FieldValue: { serverTimestamp: () => "server-time", increment: (n) => ({ __increment: n }) } });
 
-  const context = {
+  const context = { ...settlement,
     ...groups,
     URL,
     FieldValue: firestore.FieldValue,
@@ -336,4 +339,32 @@ test("TM-08: PayOSCheckoutDialog converts web URL to embedded URL with required 
   ];
   assert.ok(allowedOrigins.includes("https://pay.payos.vn"));
   assert.ok(!allowedOrigins.includes("https://malicious-site.com"));
+});
+
+test("TM-09: Verify then webhook adds the received PayOS amount to the bank balance exactly once", async () => {
+  const host = setup({ "platformSettings/settlement": { actualBankBalance: 1000000 } });
+  await host.create(testDebtRequest);
+  const { orderCode } = host.payments[0];
+  host.payosOrders.set(orderCode, { orderCode, status: "PAID", amount: 30000, amountPaid: 30000 });
+
+  await host.verify({ orderCode: String(orderCode) });
+  await host.webhook({ code: "00", orderCode, amount: 30000 });
+  await host.verify({ orderCode: String(orderCode) });
+
+  assert.equal(host.records.get("platformSettings/settlement").actualBankBalance, 1030000);
+  const ledger = [...host.records.keys()].filter((path) => path.startsWith("platformSettings/settlement/ledger/"));
+  assert.deepEqual(ledger, [`platformSettings/settlement/ledger/payos_${orderCode}`]);
+  const entry = host.records.get(ledger[0]);
+  assert.equal(entry.type, "in");
+  assert.equal(entry.amount, 30000);
+  assert.equal(entry.balanceBefore, 1000000);
+});
+
+test("TM-10: Webhook without an entered bank balance does not create one", async () => {
+  const host = setup();
+  await host.create(testDebtRequest);
+  const { orderCode } = host.payments[0];
+  await host.webhook({ code: "00", orderCode, amount: 30000 });
+  assert.equal(host.records.get(`paymentRequests/${orderCode}`).status, "PAID");
+  assert.equal(host.records.has("platformSettings/settlement"), false);
 });

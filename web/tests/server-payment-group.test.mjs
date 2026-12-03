@@ -5,6 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import groups from "../../server/lib/groups.js";
 import { createFakeFirestore } from "./fake-firestore.mjs";
+import settlement from "../../server/lib/settlement.js";
 const source = fs.readFileSync(new URL("../../server/index.js", import.meta.url), "utf8");
 const root = ts.createSourceFile("index.js", source, ts.ScriptTarget.Latest, true);
 function extract(name, context) {
@@ -31,7 +32,7 @@ function setup(t, gid = "football-zigvy", extra = {}) {
   });
   const payments = [];
   const firestore = Object.assign(() => fake.db, { FieldValue: fake.FieldValue });
-  const context = { ...groups, URL, FieldValue: fake.FieldValue, Date, Set, isMuted: () => false,
+  const context = { ...settlement, ...groups, URL, FieldValue: fake.FieldValue, Date, Set, isMuted: () => false,
     admin: { firestore }, payos: { paymentRequests: { create: async (data) => { payments.push(data); return { checkoutUrl: "/fake-checkout", orderCode: data.orderCode }; } }, webhooks: { verify: async (body) => body } },
     process: { env: { PAYOS_RETURN_URL: "https://web.test/public/payment-success?old=1", PAYOS_CANCEL_URL: "https://web.test/public/payment-cancel" } },
     console: { log() {}, error() {} },

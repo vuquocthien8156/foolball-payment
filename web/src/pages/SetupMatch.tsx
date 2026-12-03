@@ -1,5 +1,6 @@
 import { DEFAULT_GROUP_ID, groupIdOf, settingsDocPath } from "@/lib/groups";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { usePlatformAccount } from "@/hooks/usePlatformAccount";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -105,6 +106,8 @@ interface Member {
   isPriority?: boolean;
   elo?: number;
   eloTier?: string;
+  accountUid?: string | null;
+  isPlatformOwner?: boolean;
 }
 
 interface Team {
@@ -279,6 +282,7 @@ const sanitizeExpenseItems = (items: ExpenseItem[]) => {
 
 const SetupMatch = () => {
   const { groupId, group, loading: groupLoading } = useGroup();
+  const { account: platformAccount } = usePlatformAccount();
   const usesTeams = group?.sport !== "badminton";
   const groupPath = useGroupPath();
   const { matchId } = useParams();
@@ -1331,7 +1335,8 @@ const SetupMatch = () => {
         // If match is still in attendance (PENDING) and has not been calculated yet:
         // Do NOT create or keep orphaned debt shares in Firestore.
         // All bills should only be generated when admin clicks "Tính tiền".
-        if (!existingSharesSnap.docs.some((d) => d.data().status === "PAID")) {
+        // SYSTEM_AUTO shares (fronting payer / super admin) carry no real payment.
+        if (!existingSharesSnap.docs.some((d) => d.data().status === "PAID" && d.data().paidMethod !== "SYSTEM_AUTO")) {
           existingSharesSnap.docs.forEach((docSnap) => {
             batch.delete(docSnap.ref);
           });
@@ -1587,9 +1592,11 @@ const SetupMatch = () => {
       const existingSharesSnapshot = matchId
         ? await getDocs(collection(db, "matches", matchId, "shares"))
         : null;
+      // SYSTEM_AUTO shares (fronting payer / super admin) carry no real payment,
+      // so they must not block recalculation; their PAID status is preserved below.
       if (
         existingSharesSnapshot?.docs.some(
-          (snapshot) => snapshot.data().status === "PAID",
+          (snapshot) => snapshot.data().status === "PAID" && snapshot.data().paidMethod !== "SYSTEM_AUTO",
         )
       ) {
         toast({
@@ -1827,15 +1834,26 @@ const SetupMatch = () => {
           memberShare.memberId === paidByMemberId &&
           (memberObj?.accountUid || memberObj?.isPlatformOwner)
         );
-        const autoReason = "Hệ thống tự động khấu trừ (Thành viên ứng tiền có liên kết tài khoản)";
+        // Super admin's own share: the money already sits in the platform bank, so it is
+        // auto-marked PAID (MANUAL, not PayOS) like the fronting payer. Same rule as the
+        // settlement overview: member flagged as platform owner, or linked to the
+        // current super admin account.
+        const isSuperAdminMember = Boolean(
+          memberObj?.isPlatformOwner ||
+          (platformAccount?.role === "owner" && memberObj?.accountUid && memberObj.accountUid === platformAccount.uid)
+        );
+        const autoPaid = isLinkedPayer || isSuperAdminMember;
+        const autoReason = isLinkedPayer
+          ? "Hệ thống tự động khấu trừ (Thành viên ứng tiền có liên kết tài khoản)"
+          : "Hệ thống tự động đánh dấu (Super Admin - tiền đã nằm trong tài khoản nền tảng)";
         const nowIso = new Date().toISOString();
         shares.push({
           matchId: matchRef.id,
           memberId: memberShare.memberId,
           teamId: memberShare.teamId,
           amount: Math.round(memberShare.totalAmount),
-          status: isLinkedPayer ? "PAID" : "PENDING",
-          ...(isLinkedPayer
+          status: autoPaid ? "PAID" : "PENDING",
+          ...(autoPaid
             ? {
                 channel: "MANUAL",
                 paidMethod: "SYSTEM_AUTO",

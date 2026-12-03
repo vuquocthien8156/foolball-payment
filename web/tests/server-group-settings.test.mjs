@@ -20,7 +20,7 @@ async function settingsHost(t, options = {}) {
     "groups/alpha/settings/slack": { enabled: true, channelId: "C0123ABCD" },
   });
   const { slack, calls } = slackHost(options);
-  const { createGroupRouter } = loadCjs("../../server/lib/groupRoutes.js", { "./auth": loadCjs("../../server/lib/auth.js"), "./groups": loadCjs("../../server/lib/groups.js") });
+  const { createGroupRouter } = loadCjs("../../server/lib/groupRoutes.js", { "./settlement": loadCjs("../../server/lib/settlement.js"), "./auth": loadCjs("../../server/lib/auth.js"), "./groups": loadCjs("../../server/lib/groups.js") });
   const host = await startRouter(createGroupRouter({ db: fake.db, auth: createFakeAuth().auth, FieldValue: fake.FieldValue, slack, env: { SLACK_BOT_TOKEN: options.token === "" ? "" : "fake-bot-token" } })); t.after(host.close);
   return { ...fake, calls, async request(method, body, uid = "manager", suffix = "") {
     const res = await fetch(host.url + "/alpha/settings" + suffix, { method, headers: { Authorization: `Bearer uid:${uid}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });

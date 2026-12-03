@@ -133,6 +133,7 @@ import { useActionConfigs } from "@/hooks/useActionConfigs";
 import { postApiJson, apiRequest } from "@/lib/api";
 import html2canvas from "html2canvas";
 import { MatchScheduleModal } from "@/components/matches/MatchScheduleModal";
+import { PayosReconcilePanel } from "@/components/payos/PayosReconcilePanel";
 
 interface Match {
   id: string;
@@ -476,6 +477,7 @@ const Matches = () => {
   const [isSubmittingManualUnpay, setIsSubmittingManualUnpay] = useState(false);
 
   const [historyShare, setHistoryShare] = useState<Share | null>(null);
+  const [payosCheckShare, setPayosCheckShare] = useState<Share | null>(null);
   const [sendNotificationOnDelete, setSendNotificationOnDelete] =
     useState(false);
   const [highlightedShareId, setHighlightedShareId] = useState<string | null>(
@@ -525,17 +527,20 @@ const Matches = () => {
 
   useEffect(() => {
     let cancelled = false;
+    // Load the refund recipient of this match (payer's account payout, group payout as fallback).
+    if (!isPayoutModalOpen || !selectedMatchId) return;
+    setPayoutSettings(null);
     if (typeof apiRequest === "function") {
-      apiRequest("GET", `/groups/${groupId}/settings/payout`)
+      apiRequest("GET", `/groups/${groupId}/matches/${selectedMatchId}/payout-recipient`)
         .then((data) => {
-          if (!cancelled && data) setPayoutSettings(data);
+          if (!cancelled) setPayoutSettings(data?.recipient || null);
         })
         .catch(() => {});
     }
     return () => {
       cancelled = true;
     };
-  }, [groupId]);
+  }, [groupId, isPayoutModalOpen, selectedMatchId]);
 
   const handleUpdatePayoutStatus = async (
     status: "PAID_OUT" | "COLLECTING",
@@ -3071,11 +3076,12 @@ const Matches = () => {
                       ) : (
                         <div className="p-4 border border-dashed rounded-lg text-center text-sm text-muted-foreground">
                           <p>
-                            Chưa cấu hình tài khoản nhận hoàn tiền cho nhóm.
+                            Người ứng tiền chưa cài tài khoản nhận hoàn tiền.
                           </p>
                           <p className="text-xs mt-1">
-                            Vui lòng vào trang <strong>Cấu hình</strong> để cập
-                            nhật số tài khoản & VietQR.
+                            Người ứng vào menu Nhóm →{" "}
+                            <strong>Tài khoản hoàn tiền</strong> để cập nhật số
+                            tài khoản & VietQR.
                           </p>
                         </div>
                       )}
@@ -3323,6 +3329,17 @@ const Matches = () => {
                                       Lịch sử ({share.paymentHistory?.length || 1})
                                     </button>
                                   ) : null}
+                                  {share.status === "PENDING" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPayosCheckShare(share)}
+                                      className="text-[10px] text-purple-700 dark:text-purple-300 hover:underline inline-flex items-center gap-1 font-medium"
+                                      title="Thành viên báo đã trả? Kiểm tra giao dịch trên PayOS"
+                                    >
+                                      <CreditCard className="h-3 w-3" />
+                                      Kiểm tra PayOS
+                                    </button>
+                                  )}
                                 </div>
                               </TableCell>
                               <TableCell className="text-right">
@@ -3596,6 +3613,31 @@ const Matches = () => {
                 Xác nhận chuyển Chưa trả
               </Button>
             </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* PayOS check for one member ("I already paid" but the share is still PENDING) */}
+        <Dialog open={!!payosCheckShare} onOpenChange={(open) => !open && setPayosCheckShare(null)}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base">
+                <CreditCard className="h-5 w-5 text-purple-600" />
+                Kiểm tra giao dịch PayOS
+              </DialogTitle>
+              <DialogDescription>
+                Thành viên: <strong>{payosCheckShare ? members.get(payosCheckShare.memberId) || "Thành viên" : ""}</strong>
+                {" "}• Phần đóng: <strong>{payosCheckShare?.amount.toLocaleString()} VND</strong>
+              </DialogDescription>
+            </DialogHeader>
+            {payosCheckShare && groupId && (
+              <PayosReconcilePanel
+                key={payosCheckShare.id}
+                groupId={groupId}
+                memberId={payosCheckShare.memberId}
+                memberName={members.get(payosCheckShare.memberId) || undefined}
+                autoLoad
+              />
+            )}
           </DialogContent>
         </Dialog>
 

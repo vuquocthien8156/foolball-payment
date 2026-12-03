@@ -17,6 +17,8 @@ import {
   getGroupEmoji,
 } from "@/lib/groups";
 import { usePlatformAccount } from "@/hooks/usePlatformAccount";
+import { PayoutAccountForm } from "@/components/settings/PayoutAccountForm";
+import { PayosReconcilePanel } from "@/components/payos/PayosReconcilePanel";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,6 +100,15 @@ import {
   AlertTriangle,
   Wallet,
 } from "lucide-react";
+
+type BankLedgerEntry = {
+  id: string;
+  type: "in" | "out" | "set";
+  amount?: number;
+  delta?: number;
+  note?: string;
+  createdAt?: string | null;
+};
 
 type Group = {
   id: string;
@@ -197,7 +208,7 @@ const Groups = () => {
   const [settlementOpen, setSettlementOpen] = useState(false);
   const [settlementLoading, setSettlementLoading] = useState(false);
   const [settlementData, setSettlementData] = useState<any>(null);
-  const [settlementTab, setSettlementTab] = useState<"pending" | "history">(
+  const [settlementTab, setSettlementTab] = useState<"pending" | "history" | "payos">(
     "pending",
   );
   const [settlementHistory, setSettlementHistory] = useState<any[]>([]);
@@ -219,44 +230,66 @@ const Groups = () => {
   const [settlingMatchId, setSettlingMatchId] = useState<string | null>(null);
   const [linkingMemberId, setLinkingMemberId] = useState<string | null>(null);
   const [showOwnerMatches, setShowOwnerMatches] = useState(false);
-  const [actualBankBalance, setActualBankBalance] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("super_admin_actual_bank_balance") || "";
-    }
-    return "";
-  });
+  // Server value is the source of truth; the draft only holds what the user is typing.
+  const [serverBalance, setServerBalance] = useState<number | null>(null);
+  const [balanceDraft, setBalanceDraft] = useState<string>("");
   const [savingBalance, setSavingBalance] = useState(false);
   const [balanceSavedAt, setBalanceSavedAt] = useState<string | null>(null);
-  const balanceSaveTimeoutRef = useRef<any>(null);
+  const [balanceAutoUpdatedAt, setBalanceAutoUpdatedAt] = useState<string | null>(null);
+  const [showBankLedger, setShowBankLedger] = useState(false);
+  const [payoutAccountOpen, setPayoutAccountOpen] = useState(false);
+  const balanceEditingRef = useRef(false);
+  const balanceSavingRef = useRef(false);
+
+  const formatBalanceTime = (value?: string | null) => {
+    const date = value ? new Date(value) : null;
+    if (!date || Number.isNaN(date.getTime())) return "";
+    const time = date.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
+    const day = date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
+    return `${time} ${day}`;
+  };
 
   const saveBalanceToDb = async (val: string) => {
+    const balance = val ? Number(val) : null;
+    balanceEditingRef.current = false;
+    // Skip when nothing changed or a save is already running (blur + click can fire together).
+    if (balance === serverBalance || balanceSavingRef.current) return;
+    balanceSavingRef.current = true;
     try {
       setSavingBalance(true);
       const res = await apiRequest("POST", "/platform/settlement/bank-balance", {
-        balance: val ? Number(val) : null,
+        balance,
+        previousBalance: serverBalance,
       });
+      const saved = res?.actualBankBalance !== undefined ? res.actualBankBalance : balance;
+      setServerBalance(saved);
+      setBalanceDraft(saved != null ? String(saved) : "");
       if (res?.updatedAt) {
         setBalanceSavedAt(res.updatedAt);
       }
+      // Refresh quietly so the balance ledger shows the manual entry.
+      fetchSettlementOverview(true);
     } catch (err) {
-      console.warn("Failed to save bank balance to DB:", err);
+      if (err instanceof Error && err.message === "BALANCE_CHANGED") {
+        toast({
+          variant: "destructive",
+          title: "Số dư vừa được hệ thống tự cập nhật, vui lòng kiểm tra lại",
+        });
+        // apiRequest drops the error body, so reload the overview to get the latest server balance.
+        fetchSettlementOverview(true);
+      } else {
+        console.warn("Failed to save bank balance to DB:", err);
+        toast({ variant: "destructive", title: "Không thể lưu số dư ngân hàng" });
+      }
     } finally {
+      balanceSavingRef.current = false;
       setSavingBalance(false);
     }
   };
 
   const handleActualBalanceChange = (val: string) => {
-    const numeric = val.replace(/\D/g, "");
-    setActualBankBalance(numeric);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("super_admin_actual_bank_balance", numeric);
-    }
-    if (balanceSaveTimeoutRef.current) {
-      clearTimeout(balanceSaveTimeoutRef.current);
-    }
-    balanceSaveTimeoutRef.current = setTimeout(() => {
-      saveBalanceToDb(numeric);
-    }, 600);
+    balanceEditingRef.current = true;
+    setBalanceDraft(val.replace(/\D/g, ""));
   };
 
   // Delete Group State
@@ -549,21 +582,21 @@ const Groups = () => {
     }
   };
 
-  const fetchSettlementOverview = async () => {
-    setSettlementLoading(true);
+  const fetchSettlementOverview = async (silent = false) => {
+    if (!silent) setSettlementLoading(true);
     try {
       const data = await apiRequest("GET", "/platform/settlement/overview");
       setSettlementData(data);
-      if (data?.actualBankBalance != null) {
-        const valStr = String(data.actualBankBalance);
-        setActualBankBalance(valStr);
-        if (typeof window !== "undefined") {
-          localStorage.setItem("super_admin_actual_bank_balance", valStr);
-        }
+      const nextBalance = typeof data?.actualBankBalance === "number" ? data.actualBankBalance : null;
+      setServerBalance(nextBalance);
+      // Do not overwrite what the user is typing right now.
+      if (!balanceEditingRef.current) {
+        setBalanceDraft(nextBalance != null ? String(nextBalance) : "");
       }
       if (data?.actualBankBalanceUpdatedAt) {
         setBalanceSavedAt(data.actualBankBalanceUpdatedAt);
       }
+      setBalanceAutoUpdatedAt(data?.actualBankBalanceAutoUpdatedAt || null);
     } catch (e) {
       toast({
         variant: "destructive",
@@ -593,6 +626,7 @@ const Groups = () => {
     setSettlementTab("pending");
     setSettlementOpen(true);
     fetchSettlementOverview();
+    fetchSettlementHistory();
   };
 
   const getVietQrUrl = (recipient: any, amount: number, memo: string) => {
@@ -662,7 +696,7 @@ const Groups = () => {
     setSettlementQr({
       groupId: item.groupId,
       groupName: item.groupName,
-      recipient: item.payoutRecipient,
+      recipient: match.payoutRecipient || item.payoutRecipient,
       matches: [match],
       amount,
       memo,
@@ -704,10 +738,23 @@ const Groups = () => {
       ).slice(0, 25);
     }
 
+    const recipientAccounts = new Set(
+      matches.map((m) => m.payoutRecipient?.accountNumber || ""),
+    );
+    if (recipientAccounts.size > 1) {
+      toast({
+        variant: "destructive",
+        title: "Các trận đã chọn có người nhận hoàn tiền khác nhau",
+        description: "Không thể tạo 1 QR chung. Hãy hoàn theo từng người ứng.",
+      });
+      // Block: one QR would send every payer's refund to the first payer's account.
+      return;
+    }
+
     setSettlementQr({
       groupId: item.groupId,
       groupName: item.groupName,
-      recipient: item.payoutRecipient,
+      recipient: matches[0]?.payoutRecipient || item.payoutRecipient,
       matches,
       amount: totalAmount,
       memo,
@@ -1431,6 +1478,20 @@ const Groups = () => {
                 </Button>
               )}
 
+              {account && (
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start gap-2.5 h-9 text-xs"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setPayoutAccountOpen(true);
+                  }}
+                >
+                  <Wallet className="h-4 w-4 text-emerald-600" />
+                  <span>Tài khoản hoàn tiền</span>
+                </Button>
+              )}
+
               {account?.role === "owner" && (
                 <Button
                   variant="ghost"
@@ -1708,6 +1769,15 @@ const Groups = () => {
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              {account && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 flex items-center"
+                  onClick={() => setPayoutAccountOpen(true)}
+                >
+                  <Wallet className="h-4 w-4" />
+                  <span>Tài khoản hoàn tiền</span>
+                </DropdownMenuItem>
+              )}
               {account?.role === "owner" && (
                 <DropdownMenuItem asChild>
                   <Link
@@ -2430,7 +2500,7 @@ const Groups = () => {
               }}
               className="w-full"
             >
-              <TabsList className="grid grid-cols-2 mb-3">
+              <TabsList className="grid grid-cols-3 mb-3 h-auto [&>button]:whitespace-normal [&>button]:text-xs sm:[&>button]:text-sm">
                 <TabsTrigger value="pending">
                   Chờ hoàn tiền (
                   {settlementData?.summary?.pendingMatchesCount || 0})
@@ -2438,6 +2508,10 @@ const Groups = () => {
                 <TabsTrigger value="history" className="gap-1.5">
                   <History className="h-3.5 w-3.5" />
                   Lịch sử đã hoàn ({settlementHistory?.length || 0})
+                </TabsTrigger>
+                <TabsTrigger value="payos" className="gap-1.5">
+                  <CreditCard className="h-3.5 w-3.5" />
+                  Giao dịch PayOS
                 </TabsTrigger>
               </TabsList>
 
@@ -2455,8 +2529,11 @@ const Groups = () => {
                         : pendingMatchesAll.reduce((s: number, m: any) => s + (Number(m.grossAmount ?? m.totalAmount) || 0), 0)
                     );
 
+                    // Prefer money that really entered the bank via PayOS.
                     const totalCollectedAmount = Math.round(
-                      typeof settlementData.summary?.totalCollectedAmount === "number"
+                      typeof settlementData.summary?.totalPayosCollectedAmount === "number"
+                        ? settlementData.summary.totalPayosCollectedAmount
+                        : typeof settlementData.summary?.totalCollectedAmount === "number"
                         ? settlementData.summary.totalCollectedAmount
                         : pendingMatchesAll.reduce((s: number, m: any) => s + (Number(m.collectedAmount) || 0), 0)
                     );
@@ -2473,8 +2550,13 @@ const Groups = () => {
                     const totalPendingAmount = Math.round(settlementData.summary?.totalPendingAmount || 0);
                     const uncollectedMatchesCount = pendingMatchesAll.filter((m: any) => !m.isFullyCollected).length;
 
-                    const numericBankBalance = Math.round(Number(actualBankBalance) || 0);
-                    const hasEnteredBalance = actualBankBalance.trim().length > 0;
+                    const numericBankBalance = Math.round(serverBalance ?? 0);
+                    const hasEnteredBalance = serverBalance !== null;
+                    const balanceDraftDirty =
+                      (balanceDraft ? Number(balanceDraft) : null) !== serverBalance;
+                    const bankLedger: BankLedgerEntry[] = Array.isArray(settlementData.bankLedger)
+                      ? settlementData.bankLedger
+                      : [];
                     const balanceDiff = Math.round(numericBankBalance - totalPendingAmount);
                     const isSufficient = balanceDiff >= 0;
 
@@ -2554,9 +2636,17 @@ const Groups = () => {
                                       Đã lưu Cloud DB
                                     </span>
                                   ) : null}
+                                  {balanceAutoUpdatedAt && formatBalanceTime(balanceAutoUpdatedAt) ? (
+                                    <span className="text-[10px] text-muted-foreground">
+                                      Tự cập nhật lúc {formatBalanceTime(balanceAutoUpdatedAt)}
+                                    </span>
+                                  ) : null}
                                 </div>
                                 <p className="text-[11px] text-muted-foreground">
                                   Nhập số dư hiện có trong app để kiểm tra xem có đủ tiền hoàn ứng sân hay không.
+                                </p>
+                                <p className="text-[10px] text-muted-foreground/80">
+                                  Tự cộng khi có thanh toán PayOS, tự trừ khi Super Admin hoàn tiền.
                                 </p>
                               </div>
                             </div>
@@ -2568,18 +2658,23 @@ const Groups = () => {
                                   inputMode="numeric"
                                   placeholder="Nhập số dư ngân hàng..."
                                   value={
-                                    actualBankBalance
-                                      ? Number(actualBankBalance).toLocaleString("vi-VN")
+                                    balanceDraft
+                                      ? Number(balanceDraft).toLocaleString("vi-VN")
                                       : ""
                                   }
                                   onChange={(e) => handleActualBalanceChange(e.target.value)}
+                                  onBlur={() => saveBalanceToDb(balanceDraft)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") e.currentTarget.blur();
+                                  }}
                                   className="h-8 text-xs pr-7 font-mono font-semibold"
                                 />
-                                {actualBankBalance && (
+                                {(balanceDraft || serverBalance !== null) && (
                                   <button
                                     type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
                                     onClick={() => {
-                                      handleActualBalanceChange("");
+                                      setBalanceDraft("");
                                       saveBalanceToDb("");
                                     }}
                                     className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
@@ -2589,6 +2684,17 @@ const Groups = () => {
                                   </button>
                                 )}
                               </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 text-xs px-2.5"
+                                disabled={!balanceDraftDirty || savingBalance}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => saveBalanceToDb(balanceDraft)}
+                              >
+                                Lưu
+                              </Button>
                             </div>
                           </div>
 
@@ -2654,6 +2760,81 @@ const Groups = () => {
                               💡 <em>Mẹo: Hãy mở app ngân hàng, nhập số dư hiện tại vào ô trên để kiểm tra đối soát tự động.</em>
                             </div>
                           )}
+
+                          {/* Bank balance ledger (latest entries) */}
+                          <div className="border-t pt-2">
+                            <button
+                              type="button"
+                              className="w-full flex items-center justify-between text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                              onClick={() => setShowBankLedger((v) => !v)}
+                              aria-expanded={showBankLedger}
+                            >
+                              <span>Biến động số dư ({bankLedger.length})</span>
+                              {showBankLedger ? (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {showBankLedger && (
+                              <div className="mt-2 divide-y divide-border/50 text-[11px]">
+                                {bankLedger.length === 0 ? (
+                                  <p className="py-2 text-center text-muted-foreground">
+                                    Chưa có biến động nào.
+                                  </p>
+                                ) : (
+                                  bankLedger.map((entry) => {
+                                    const amount = Math.round(Number(entry.amount) || 0);
+                                    const delta =
+                                      typeof entry.delta === "number"
+                                        ? Math.round(entry.delta)
+                                        : entry.type === "out"
+                                          ? -amount
+                                          : amount;
+                                    const typeLabel =
+                                      entry.type === "in"
+                                        ? "+ Tiền vào"
+                                        : entry.type === "out"
+                                          ? "- Hoàn tiền"
+                                          : "Nhập tay";
+                                    return (
+                                      <div
+                                        key={entry.id}
+                                        className="flex items-center justify-between gap-2 py-1.5"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="font-medium text-foreground">
+                                            {typeLabel}
+                                            <span className="ml-1.5 font-normal text-muted-foreground">
+                                              {formatBalanceTime(entry.createdAt)}
+                                            </span>
+                                          </p>
+                                          {entry.note ? (
+                                            <p className="text-muted-foreground truncate">
+                                              {entry.note}
+                                            </p>
+                                          ) : null}
+                                        </div>
+                                        <span
+                                          className={`shrink-0 font-mono font-semibold ${
+                                            delta > 0
+                                              ? "text-emerald-600 dark:text-emerald-400"
+                                              : delta < 0
+                                                ? "text-rose-600 dark:text-rose-400"
+                                                : "text-muted-foreground"
+                                          }`}
+                                        >
+                                          {entry.type === "set"
+                                            ? `= ${amount.toLocaleString("vi-VN")}`
+                                            : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${Math.abs(delta).toLocaleString("vi-VN")}`}
+                                        </span>
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </Card>
                       </div>
                     );
@@ -3291,7 +3472,8 @@ const Groups = () => {
                                                         </div>
                                                       )}
                                                       <div className="flex items-center gap-1.5">
-                                                        {item.payoutRecipient
+                                                        {(match.payoutRecipient ||
+                                                          item.payoutRecipient)
                                                           ?.accountNumber && (
                                                           <Button
                                                             size="sm"
@@ -3579,16 +3761,32 @@ const Groups = () => {
                             })()}
 
                             {/* Recipient Account info */}
+                            {(() => {
+                              // Prefer the payer's own refund account; group payout is the legacy fallback.
+                              const payerRecipients = payerGroups
+                                .filter((pg) => !pg.isOwner)
+                                .map((pg) => pg.payoutRecipient || pg.matches?.[0]?.payoutRecipient)
+                                .filter((r) => r?.accountNumber);
+                              const distinctAccounts = new Set(
+                                payerRecipients.map((r) => r.accountNumber),
+                              );
+                              const groupRecipient =
+                                payerRecipients[0] || item.payoutRecipient;
+                              return (
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-muted/40 p-2.5 rounded-lg">
                               <div>
                                 <span className="text-muted-foreground">
                                   Tài khoản nhận:{" "}
                                 </span>
-                                {item.payoutRecipient?.accountNumber ? (
+                                {distinctAccounts.size > 1 ? (
+                                  <span className="text-amber-600 italic">
+                                    Nhiều người ứng, mỗi người một tài khoản. Hãy hoàn theo từng người ứng.
+                                  </span>
+                                ) : groupRecipient?.accountNumber ? (
                                   <strong className="text-foreground">
-                                    {item.payoutRecipient.bankName} -{" "}
-                                    {item.payoutRecipient.accountNumber} (
-                                    {item.payoutRecipient.accountHolder})
+                                    {groupRecipient.bankName} -{" "}
+                                    {groupRecipient.accountNumber} (
+                                    {groupRecipient.accountHolder})
                                   </strong>
                                 ) : (
                                   <span className="text-amber-600 italic">
@@ -3597,7 +3795,8 @@ const Groups = () => {
                                 )}
                               </div>
                               <div className="flex items-center gap-2">
-                                {item.payoutRecipient?.accountNumber && (
+                                {distinctAccounts.size <= 1 &&
+                                  groupRecipient?.accountNumber && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -3626,6 +3825,8 @@ const Groups = () => {
                                 </Button>
                               </div>
                             </div>
+                              );
+                            })()}
                           </Card>
                         );
                       })
@@ -3763,6 +3964,14 @@ const Groups = () => {
                     })}
                   </div>
                 )}
+              </TabsContent>
+
+              <TabsContent value="payos" forceMount className="py-1 mt-0 data-[state=inactive]:hidden">
+                <PayosReconcilePanel
+                  groups={groups
+                    .filter((g) => settlementData.isSuperAdmin || ["owner", "manager", "admin"].includes(g.role))
+                    .map((g) => ({ id: g.id, name: g.name }))}
+                />
               </TabsContent>
             </Tabs>
           ) : null}
@@ -4046,6 +4255,24 @@ const Groups = () => {
                 </div>
               )}
             </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Account-level refund (payout) bank account, shared across all groups */}
+      <Dialog open={payoutAccountOpen} onOpenChange={setPayoutAccountOpen}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Tài khoản hoàn tiền</DialogTitle>
+            <DialogDescription>
+              Tài khoản ngân hàng nhận hoàn tiền khi bạn ứng tiền sân. Dùng chung cho mọi nhóm bạn tham gia.
+            </DialogDescription>
+          </DialogHeader>
+          {payoutAccountOpen && (
+            <PayoutAccountForm
+              loadUrl="/platform/me/payout"
+              saveUrl="/platform/me/payout"
+            />
           )}
         </DialogContent>
       </Dialog>

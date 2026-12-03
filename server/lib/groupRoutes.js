@@ -1,6 +1,7 @@
 const express = require("express");
 const { createAuthMiddleware } = require("./auth");
 const { isValidGroupId, groupKindOf } = require("./groups");
+const { computeMatchSettlement, loadOwnerUids, createPayoutResolver, settlementRef, ledgerCol, applyBankDelta } = require("./settlement");
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(() => res.status(500).json({ error: "INTERNAL_ERROR" }));
 function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
   const router = express.Router();
@@ -68,6 +69,33 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
     res.json({ ok: true });
   }));
 
+  // Refund recipient for one match: payer's account payout first, then the legacy group payout.
+  router.get("/:groupId/matches/:matchId/payout-recipient", ...manager, wrap(async (req, res) => {
+    const snap = await db.collection("matches").doc(req.params.matchId).get();
+    if (!snap.exists) return res.status(404).json({ error: "MATCH_NOT_FOUND" });
+    const m = snap.data();
+    if (m.groupId && m.groupId !== req.params.groupId) return res.status(403).json({ error: "MATCH_WRONG_GROUP" });
+    let payerAccountUid = null;
+    if (m.paidByMemberId) {
+      const mem = await db.collection("members").doc(m.paidByMemberId).get();
+      payerAccountUid = mem.exists ? (mem.data().accountUid || null) : null;
+    }
+    const recipient = await createPayoutResolver(db)({
+      groupId: req.params.groupId,
+      payerAccountUid,
+      isManagerPayer: !m.paidByMemberId,
+      groupOwnerUid: req.group.ownerUid || req.group.createdBy,
+    });
+    res.json({ recipient });
+  }));
+
+  // When the super admin marks a refund as paid out from a group page, the money
+  // leaves the platform bank account too: keep the bank balance ledger in sync.
+  const isPlatformOwnerUid = async (uid) => {
+    const acc = await db.collection("platformAccounts").doc(uid).get();
+    return acc.exists && acc.data().role === "owner";
+  };
+
   // Match Payout Settlement Status
   router.post("/:groupId/matches/:matchId/payout", ...manager, wrap(async (req, res) => {
     const matchRef = db.collection("matches").doc(req.params.matchId);
@@ -94,7 +122,30 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
       updateData.paidOutBy = null;
     }
 
-    await matchRef.update(updateData);
+    const batch = db.batch();
+    const wasPaidOut = matchData.payoutStatus === "PAID_OUT";
+    if (status === "PAID_OUT" && !wasPaidOut && await isPlatformOwnerUid(req.uid)) {
+      const ownerUids = await loadOwnerUids(db);
+      ownerUids.add(req.uid);
+      const calc = await computeMatchSettlement({ db, matchId: snap.id, match: { ...matchData, groupId: matchData.groupId || req.params.groupId }, ownerUids });
+      const anchorSnap = await settlementRef(db).get();
+      const ledgerRef = ledgerCol(db).doc();
+      const moved = !calc.isOwnerPayer && calc.netPayoutAmount > 0 && applyBankDelta({
+        writer: batch, db, FieldValue, anchorSnap, ledgerId: ledgerRef.id,
+        entry: { type: "out", source: "settle", amount: calc.netPayoutAmount, groupId: req.params.groupId, matchIds: [snap.id], note: updateData.payoutNote || "Hoàn tiền ứng sân", createdBy: req.uid },
+      });
+      if (moved) Object.assign(updateData, { bankLedgerOutId: ledgerRef.id, bankLedgerOutAmount: calc.netPayoutAmount });
+    } else if (status !== "PAID_OUT" && wasPaidOut && Number(matchData.bankLedgerOutAmount) > 0) {
+      // Undo of a tracked refund: put the money back so the balance does not drift.
+      const anchorSnap = await settlementRef(db).get();
+      applyBankDelta({
+        writer: batch, db, FieldValue, anchorSnap, ledgerId: `reverse_${matchData.bankLedgerOutId || snap.id}_${Date.now()}`,
+        entry: { type: "in", source: "settle_reverse", amount: Number(matchData.bankLedgerOutAmount), groupId: req.params.groupId, matchIds: [snap.id], note: "Huỷ hoàn tiền ứng sân", createdBy: req.uid },
+      });
+      Object.assign(updateData, { bankLedgerOutId: null, bankLedgerOutAmount: null });
+    }
+    batch.update(matchRef, updateData);
+    await batch.commit();
     res.json({ ok: true, payoutStatus: status });
   }));
 

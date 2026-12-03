@@ -13,6 +13,8 @@ const slack = require("./lib/slack");
 const cfg = require("./lib/slackConfig");
 const { isMuted } = require("./lib/mute");
 const { createPlatformRouter } = require("./lib/platformRoutes");
+const { createPayosReconcileRouter } = require("./lib/payosReconcile");
+const { settlementRef, applyBankDelta } = require("./lib/settlement");
 const { createGroupRouter } = require("./lib/groupRoutes");
 const { createPublicRouter } = require("./lib/publicRoutes");
 const { createBillRouter } = require("./lib/billRoutes");
@@ -463,6 +465,17 @@ const payosWebhookHandler = async (req, res) => {
         }
         const paymentRequestData = paymentRequestSnap.data();
         if (paymentRequestData.status === "PAID") return;
+        // Read the bank balance anchor before any write (Firestore transactions need reads first).
+        const bankAnchorSnap = await transaction.get(settlementRef(db));
+        // Money that really entered the platform bank for this order (PayOS amount, not the share sum).
+        const bankInEntry = {
+          type: "in",
+          source: "payos",
+          amount: Number(webhookData.amount) || Number(paymentRequestData.totalAmount) || 0,
+          orderCode: String(orderCode),
+          groupId: paymentRequestData.groupId || null,
+          note: "PayOS webhook",
+        };
 
         // Shared bills webhook processing
         if (paymentRequestData.kind === "shared_bills" || Array.isArray(paymentRequestData.billAllocations)) {
@@ -494,6 +507,7 @@ const payosWebhookHandler = async (req, res) => {
               });
             }
           }
+          applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: bankInEntry });
           transaction.update(paymentRequestRef, {
             status: "PAID",
             paidAt: timestamp,
@@ -607,6 +621,7 @@ const payosWebhookHandler = async (req, res) => {
         });
 
         // 5. Update the payment request status
+        applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: { ...bankInEntry, sharesPaidAmount: totalPaid } });
         transaction.update(paymentRequestRef, {
           alreadyPaidShareCount,
           status: "PAID",
@@ -682,6 +697,16 @@ const verifyPaymentHandler = async (req, res) => {
         if (!currentReqSnap.exists) return;
         const currentReqData = currentReqSnap.data();
         if (currentReqData.status === "PAID") return;
+        // Read the bank balance anchor before any write (Firestore transactions need reads first).
+        const bankAnchorSnap = await transaction.get(settlementRef(db));
+        const bankInEntry = {
+          type: "in",
+          source: "payos",
+          amount: Number(paymentInfo.amountPaid) || Number(paymentInfo.amount) || Number(currentReqData.totalAmount) || 0,
+          orderCode: String(orderCode),
+          groupId: currentReqData.groupId || null,
+          note: "PayOS verify",
+        };
 
         // Shared bills processing
         if (currentReqData.kind === "shared_bills" || Array.isArray(currentReqData.billAllocations)) {
@@ -713,6 +738,7 @@ const verifyPaymentHandler = async (req, res) => {
               });
             }
           }
+          applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: bankInEntry });
           transaction.update(paymentRequestRef, {
             status: "PAID",
             paidAt: timestamp,
@@ -807,6 +833,7 @@ const verifyPaymentHandler = async (req, res) => {
           }
         });
 
+        applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: { ...bankInEntry, sharesPaidAmount: totalPaid } });
         transaction.update(paymentRequestRef, {
           alreadyPaidShareCount,
           status: "PAID",
@@ -1732,6 +1759,17 @@ apiRoutes.use("/public", createPublicRouter({ db: admin.firestore(), FieldValue,
 apiRoutes.use("/groups", createBillRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use(createTelegramRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use("/groups", createGroupRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue, slack }));
+// Run verifyPaymentHandler in-process and capture its response (used by PayOS reconcile "record").
+const recordPayosPayment = (orderCode) => new Promise((resolve) => {
+  const res = {
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { resolve({ status: this.statusCode, body }); return this; },
+  };
+  verifyPaymentHandler({ params: { orderCode: String(orderCode) }, body: {}, query: {} }, res);
+});
+apiRoutes.use("/platform/payos", createPayosReconcileRouter({ db: admin.firestore(), auth: admin.auth(),
+  getPayosPaymentRequest: (orderCode) => payos.paymentRequests.get(orderCode), recordPayment: recordPayosPayment }));
 apiRoutes.use("/platform", createPlatformRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 
 // Mount the API router under the /api prefix

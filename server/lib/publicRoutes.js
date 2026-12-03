@@ -69,6 +69,43 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
     return snapshot.data();
   };
 
+  // Per-group PWA manifest so "Install app" on /g/{gid}/public opens that group,
+  // not the legacy /pay start_url (which falls back to the default group).
+  // Never fails: on any error it still returns a usable manifest.
+  router.get("/:groupId/manifest.webmanifest", async (req, res) => {
+    const gid = req.params.groupId;
+    const valid = isValidGroupId(gid);
+    let name = "Bún Pay";
+    if (valid) {
+      try {
+        const group = await db.collection("groups").doc(gid).get();
+        if (group.exists && group.data().status === "active" && group.data().name) name = String(group.data().name);
+      } catch (error) {
+        console.error("manifest group lookup failed", error);
+      }
+    }
+    const startUrl = valid ? `/g/${encodeURIComponent(gid)}/public` : "/pay";
+    res.set("Content-Type", "application/manifest+json; charset=utf-8");
+    res.set("Cache-Control", "public, max-age=300");
+    res.status(200).send(JSON.stringify({
+      name,
+      short_name: name.length > 12 ? name.slice(0, 12) : name,
+      description: "Nền tảng quản lý chi tiêu, chia tiền nhóm và hoá đơn dùng chung thông minh",
+      id: startUrl,
+      start_url: startUrl,
+      scope: "/",
+      display: "standalone",
+      orientation: "portrait-primary",
+      theme_color: "#18181b",
+      background_color: "#18181b",
+      icons: [
+        { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
+        { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png" },
+        { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+      ],
+    }));
+  });
+
   router.post("/:groupId/attendance", route(async (req) => {
     const { matchId, memberId, action, deviceId, screen, platform, actorMemberId } = req.body || {};
     if (!validId(matchId) || !validId(memberId) || !["attending", "not_attending"].includes(action)) reject(400, "INVALID_ATTENDANCE");
