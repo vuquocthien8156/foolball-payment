@@ -57,6 +57,107 @@ const computeMatchSettlement = async ({ db, matchId, match, ownerUids, groupCach
   return { grossAmount, payerName, isOwnerPayer, ...net };
 };
 
+// Classify match shares into mutually exclusive money buckets so the Platform Owner
+// can separate real PayOS bank inflows from SYSTEM_AUTO offsets, manual cash marks, and unpaid shares.
+const summarizeMatchShares = ({ shares = [], membersMap = new Map(), ownerUidsSet = new Set(), paidByMemberId = null }) => {
+  let collectedAmount = 0;
+  let payosCollectedAmount = 0;
+  let systemAutoAmount = 0;
+  let ownerAutoPaidAmount = 0;
+  let manualCashAmount = 0;
+  let pendingShareAmount = 0;
+  let totalShareAmount = 0;
+  let pendingSharesCount = 0;
+  let paidSharesCount = 0;
+  let payerShare = null;
+  const ownerAutoPaidMembers = [];
+  const manualCashMembers = [];
+  const pendingMembers = [];
+
+  for (const s of shares) {
+    const amt = Math.round(Number(s?.amount) || 0);
+    totalShareAmount += amt;
+    if (paidByMemberId && s.memberId === paidByMemberId) {
+      payerShare = s;
+    }
+    const member = s?.memberId ? membersMap.get(s.memberId) : null;
+    const memberName = member?.name || (s?.memberId ? `Thành viên #${String(s.memberId).slice(0, 6)}` : "Thành viên");
+    const isOwner = isOwnerMember(member, ownerUidsSet);
+
+    if (s?.status === "PAID") {
+      collectedAmount += amt;
+      paidSharesCount++;
+      if (s.channel !== "MANUAL") {
+        payosCollectedAmount += amt;
+      } else if (s.paidMethod === "SYSTEM_AUTO") {
+        systemAutoAmount += amt;
+        if (isOwner) {
+          ownerAutoPaidAmount += amt;
+          ownerAutoPaidMembers.push({ memberId: s.memberId || null, name: memberName, amount: amt });
+        }
+      } else {
+        manualCashAmount += amt;
+        manualCashMembers.push({ memberId: s.memberId || null, name: memberName, amount: amt });
+      }
+    } else {
+      pendingShareAmount += amt;
+      pendingSharesCount++;
+      pendingMembers.push({ memberId: s.memberId || null, name: memberName, amount: amt });
+    }
+  }
+
+  return {
+    collectedAmount,
+    payosCollectedAmount,
+    systemAutoAmount,
+    ownerAutoPaidAmount,
+    manualCashAmount,
+    pendingShareAmount,
+    totalShareAmount,
+    pendingSharesCount,
+    paidSharesCount,
+    isFullyCollected: totalShareAmount > 0 ? pendingSharesCount === 0 : false,
+    payerShare,
+    ownerAutoPaidMembers,
+    manualCashMembers,
+    pendingMembers,
+  };
+};
+
+const sortByDateDesc = (a, b) => {
+  const tA = a.date ? new Date(a.date).getTime() : 0;
+  const tB = b.date ? new Date(b.date).getTime() : 0;
+  return tB - tA;
+};
+
+// Aggregate all open owner-fronted matches and owner SYSTEM_AUTO shares across groups.
+const buildOwnerReconciliation = (matches = []) => {
+  const frontedMatches = matches.filter((m) => m.isOwnerPayer).sort(sortByDateDesc);
+  const autoPaidOtherMatches = matches
+    .filter((m) => !m.isOwnerPayer && (m.ownerAutoPaidAmount || 0) > 0)
+    .sort(sortByDateDesc);
+  const frontedGroupIds = new Set(frontedMatches.map((m) => m.groupId).filter(Boolean));
+  const sum = (list, key) => Math.round(list.reduce((acc, item) => acc + (Number(item[key]) || 0), 0));
+
+  return {
+    summary: {
+      frontedMatchesCount: frontedMatches.length,
+      frontedGroupsCount: frontedGroupIds.size,
+      autoPaidOtherMatchesCount: autoPaidOtherMatches.length,
+      totalFrontedGross: sum(frontedMatches, "grossAmount"),
+      totalExpectedPayos: sum(frontedMatches, "expectedPayosAmount"),
+      totalPayosInBank: sum(frontedMatches, "payosCollectedAmount"),
+      totalPendingUncollected: sum(frontedMatches, "pendingShareAmount"),
+      totalManualCashOutsidePayos: sum(frontedMatches, "manualCashAmount"),
+      totalMissingFromBank: sum(frontedMatches, "missingFromBankAmount"),
+      ownerAutoPaidFrontedAmount: sum(frontedMatches, "ownerAutoPaidAmount"),
+      ownerAutoPaidOtherAmount: sum(autoPaidOtherMatches, "ownerAutoPaidAmount"),
+    },
+    frontedMatches,
+    autoPaidOtherMatches,
+  };
+};
+
 // ---- Payout recipient (refund bank account) ----
 
 const pickPayout = (data) => ({
@@ -146,6 +247,8 @@ module.exports = {
   getMatchGrossAmount,
   computeNetPayout,
   computeMatchSettlement,
+  summarizeMatchShares,
+  buildOwnerReconciliation,
   isOwnerMember,
   loadOwnerUids,
   pickPayout,

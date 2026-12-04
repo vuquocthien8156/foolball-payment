@@ -6,8 +6,9 @@ const validPassword = (value) => typeof value === "string" && value.length >= 8 
 const validName = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 60;
 const wrap = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(() => res.status(500).json({ error: "INTERNAL_ERROR" }));
 const {
-  getMatchGrossAmount, computeNetPayout, computeMatchSettlement, loadOwnerUids, pickPayout,
-  normalizePayoutInput, createPayoutResolver, settlementRef, ledgerCol, applyBankDelta,
+  getMatchGrossAmount, computeNetPayout, computeMatchSettlement, summarizeMatchShares,
+  buildOwnerReconciliation, loadOwnerUids, pickPayout, normalizePayoutInput,
+  createPayoutResolver, settlementRef, ledgerCol, applyBankDelta,
 } = require("./settlement");
 function createPlatformRouter({ db, auth, FieldValue }) {
   const router = express.Router();
@@ -490,6 +491,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
 
     const groupsData = [];
     const waitingForSuperAdmin = [];
+    const allOwnerScopeMatches = [];
     let totalPendingAmount = 0;
     let totalGrossAmount = 0;
     let totalCollectedAmount = 0;
@@ -562,32 +564,35 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       pendingMatchDocs.forEach((mDoc, idx) => {
         const m = mDoc.data();
         const sharesSnap = sharesSnapshots[idx];
-        let collectedAmount = 0;
-        let payosCollectedAmount = 0;
-        let totalShareAmount = 0;
-        let pendingSharesCount = 0;
-        let paidSharesCount = 0;
-
-        let payerShare = null;
-        sharesSnap.docs.forEach((sDoc) => {
-          const s = sDoc.data();
-          const amt = Number(s.amount) || 0;
-          totalShareAmount += amt;
-          if (m.paidByMemberId && s.memberId === m.paidByMemberId) {
-            payerShare = s;
-          }
-          if (s.status === "PAID") {
-            collectedAmount += amt;
-            // MANUAL / SYSTEM_AUTO shares never reached the platform bank account.
-            if (s.channel !== "MANUAL") payosCollectedAmount += amt;
-            paidSharesCount++;
-          } else {
-            pendingSharesCount++;
-          }
+        const shareSummary = summarizeMatchShares({
+          shares: sharesSnap.docs.map((sDoc) => sDoc.data()),
+          membersMap,
+          ownerUidsSet,
+          paidByMemberId: m.paidByMemberId || null,
         });
-
-        const isFullyCollected = totalShareAmount > 0 ? (pendingSharesCount === 0) : false;
+        const {
+          collectedAmount,
+          payosCollectedAmount,
+          systemAutoAmount,
+          ownerAutoPaidAmount,
+          manualCashAmount,
+          pendingShareAmount,
+          totalShareAmount,
+          pendingSharesCount,
+          paidSharesCount,
+          isFullyCollected,
+          payerShare,
+          ownerAutoPaidMembers,
+          manualCashMembers,
+          pendingMembers,
+        } = shareSummary;
         const grossAmount = getMatchGrossAmount(m);
+        const expectedPayosAmount = totalShareAmount > 0
+          ? payosCollectedAmount + manualCashAmount + pendingShareAmount
+          : grossAmount;
+        const missingFromBankAmount = totalShareAmount > 0
+          ? manualCashAmount + pendingShareAmount
+          : Math.max(0, grossAmount - payosCollectedAmount);
 
         let paidByName = "";
         let isManagerPayer = false;
@@ -641,10 +646,19 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           payerAccountUid,
           collectedAmount,
           payosCollectedAmount,
+          systemAutoAmount,
+          ownerAutoPaidAmount,
+          manualCashAmount,
+          pendingShareAmount,
+          expectedPayosAmount,
+          missingFromBankAmount,
           totalShareAmount,
           pendingSharesCount,
           paidSharesCount,
           isFullyCollected,
+          ownerAutoPaidMembers,
+          manualCashMembers,
+          pendingMembers,
         };
 
         // If current caller fronted this match (as manager or linked member), track for reimbursement from Super Admin
@@ -684,6 +698,9 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         const tB = b.date ? new Date(b.date).getTime() : 0;
         return tB - tA;
       });
+      if (isSuperAdmin) {
+        allOwnerScopeMatches.push(...pendingMatches);
+      }
 
       // Group pending matches by member/payer
       const payerGroupsMap = new Map();
@@ -805,6 +822,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       },
       waitingForSuperAdmin,
       groups: groupsData,
+      ownerReconciliation: isSuperAdmin ? buildOwnerReconciliation(allOwnerScopeMatches) : null,
     });
   }));
 

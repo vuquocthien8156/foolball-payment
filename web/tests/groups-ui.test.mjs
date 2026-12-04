@@ -7,6 +7,7 @@ test("group creation requires a sport and navigates to new admin", async () => {
     "@/lib/api": { apiRequest: async (method, path, body) => { calls.push({ method, path, body }); return method === "GET" ? [] : { id: "new-aaaa" }; } },
     "@/hooks/use-toast": { toast() {} }, "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
     "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
+    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
     "react-router-dom": { Link: "Link", useNavigate: () => (path) => navigation.push(path) },
     "firebase/auth": { signOut: async () => {} }, "@/lib/firebase": { auth: {} },
   });
@@ -37,6 +38,7 @@ test("Groups page isolates test groups in collapsible section and toggles test f
     "@/hooks/use-toast": { toast() {} },
     "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
     "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
+    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
     "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
     "firebase/auth": { signOut: async () => {} },
     "@/lib/firebase": { auth: {} },
@@ -76,6 +78,7 @@ test("bank balance input accepts millions and formats values in VND", async () =
     "@/hooks/use-toast": { toast() {} },
     "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
     "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
+    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
     "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
     "firebase/auth": { signOut: async () => {} },
     "@/lib/firebase": { auth: {} },
@@ -88,5 +91,132 @@ test("bank balance input accepts millions and formats values in VND", async () =
   const rendered = JSON.stringify(host.render());
   assert.ok(rendered.includes("5.000.000"));
   assert.ok(rendered.includes("1.500.000 VND"));
+});
+
+test("Platform Owner reconciliation tab renders fronted matches and OwnerReconciliationPanel separates PayOS, manual cash, and SYSTEM_AUTO", async () => {
+  const ownerReconciliation = {
+    summary: {
+      frontedMatchesCount: 1,
+      frontedGroupsCount: 1,
+      autoPaidOtherMatchesCount: 1,
+      totalFrontedGross: 1000000,
+      totalExpectedPayos: 900000,
+      totalPayosInBank: 700000,
+      totalPendingUncollected: 100000,
+      totalManualCashOutsidePayos: 100000,
+      totalMissingFromBank: 200000,
+      ownerAutoPaidFrontedAmount: 100000,
+      ownerAutoPaidOtherAmount: 120000,
+    },
+    frontedMatches: [
+      {
+        id: "m-owner-1",
+        groupId: "other-group",
+        groupName: "Cầu Lông Tối T5",
+        date: "2026-12-03T12:00:00.000Z",
+        venueName: "Sân ABC",
+        grossAmount: 1000000,
+        totalAmount: 1000000,
+        payosCollectedAmount: 700000,
+        ownerAutoPaidAmount: 100000,
+        manualCashAmount: 100000,
+        pendingShareAmount: 100000,
+        expectedPayosAmount: 900000,
+        missingFromBankAmount: 200000,
+        paidByMemberName: "Platform Owner",
+        isOwnerPayer: true,
+        pendingSharesCount: 1,
+        manualCashMembers: [{ memberId: "m1", name: "Minh Cash", amount: 100000 }],
+        pendingMembers: [{ memberId: "m2", name: "Hùng Nợ", amount: 100000 }],
+      },
+    ],
+    autoPaidOtherMatches: [
+      {
+        id: "m-other-1",
+        groupId: "club",
+        groupName: "Football Club",
+        date: "2026-12-02T12:00:00.000Z",
+        venueName: "Sân XYZ",
+        grossAmount: 1200000,
+        totalAmount: 1200000,
+        payosCollectedAmount: 960000,
+        ownerAutoPaidAmount: 120000,
+        manualCashAmount: 0,
+        pendingShareAmount: 0,
+        expectedPayosAmount: 1080000,
+        missingFromBankAmount: 0,
+        paidByMemberName: "Quản lý Nam",
+        isOwnerPayer: false,
+        pendingSharesCount: 0,
+      },
+    ],
+  };
+
+  // 1. Groups page includes the new Platform Owner tab with open fronted count
+  const host = mountPage("Groups", {
+    loading: false,
+    groups: [],
+    settlementOpen: true,
+    settlementTab: "owner",
+    settlementData: {
+      isSuperAdmin: true,
+      summary: { pendingMatchesCount: 0, totalPendingAmount: 0 },
+      groups: [],
+      bankLedger: [],
+      ownerReconciliation,
+    },
+  }, {
+    "@/lib/api": { apiRequest: async () => [] },
+    "@/hooks/use-toast": { toast() {} },
+    "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
+    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
+    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
+    "firebase/auth": { signOut: async () => {} },
+    "@/lib/firebase": { auth: {} },
+  });
+  await host.flush({ runEffects: true });
+  const groupsOutput = JSON.stringify(host.render());
+  assert.ok(groupsOutput.includes("Platform Owner"));
+  assert.ok(groupsOutput.includes("Tôi ứng & Auto-paid ("));
+
+  // 2. OwnerReconciliationPanel renders fronted summary, PayOS vs manual cash, and switches to auto-paid other matches
+  let subState = { subView: "fronted", statusFilter: "ALL", groupFilter: "ALL", expandedIds: new Set(["m-owner-1"]) };
+  const panelMod = loadSource("../src/components/settlement/OwnerReconciliationPanel.tsx", {
+    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    "@/lib/utils": loadSource("../src/lib/utils.ts").exports,
+    react: {
+      useState: (init) => {
+        const val = typeof init === "function" ? init() : init;
+        if (val === "fronted") return [subState.subView, (next) => { subState.subView = next; }];
+        if (val === "ALL" && subState.statusFilter) return [subState.statusFilter, (next) => { subState.statusFilter = next; }];
+        return [val instanceof Set ? subState.expandedIds : val, () => {}];
+      },
+      useMemo: (fn) => fn(),
+    },
+  });
+  const closedMatches = [];
+  const tree = JSON.stringify(panelMod.exports.OwnerReconciliationPanel({
+    data: ownerReconciliation,
+    settlingMatchId: null,
+    batchClosing: false,
+    onCloseMatch: (m) => closedMatches.push(m.id),
+    onCloseReadyMatches: () => {},
+  }));
+  assert.ok(tree.includes("Cầu Lông Tối T5"));
+  assert.ok(tree.includes("700.000 VND"));
+  assert.ok(tree.includes("Minh Cash"));
+  assert.ok(tree.includes("Hùng Nợ"));
+
+  subState.subView = "auto_other";
+  const otherTree = JSON.stringify(panelMod.exports.OwnerReconciliationPanel({
+    data: ownerReconciliation,
+    settlingMatchId: null,
+    batchClosing: false,
+    onCloseMatch: () => {},
+    onCloseReadyMatches: () => {},
+  }));
+  assert.ok(otherTree.includes("Quản lý Nam"));
+  assert.ok(otherTree.includes("120.000 VND"));
 });
 

@@ -19,6 +19,11 @@ import {
 import { usePlatformAccount } from "@/hooks/usePlatformAccount";
 import { PayoutAccountForm } from "@/components/settings/PayoutAccountForm";
 import { PayosReconcilePanel } from "@/components/payos/PayosReconcilePanel";
+import {
+  OwnerReconciliationPanel,
+  type OwnerReconciliationMatch,
+} from "@/components/settlement/OwnerReconciliationPanel";
+import { formatVnd } from "@/lib/bills";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -208,9 +213,9 @@ const Groups = () => {
   const [settlementOpen, setSettlementOpen] = useState(false);
   const [settlementLoading, setSettlementLoading] = useState(false);
   const [settlementData, setSettlementData] = useState<any>(null);
-  const [settlementTab, setSettlementTab] = useState<"pending" | "history" | "payos">(
-    "pending",
-  );
+  const [settlementTab, setSettlementTab] = useState<
+    "pending" | "owner" | "history" | "payos"
+  >("pending");
   const [settlementHistory, setSettlementHistory] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [selectedGroupQr, setSelectedGroupQr] = useState<any>(null);
@@ -228,8 +233,7 @@ const Groups = () => {
   const [batchSettlingGid, setBatchSettlingGid] = useState<string | null>(null);
   const [settlingAllPast, setSettlingAllPast] = useState(false);
   const [settlingMatchId, setSettlingMatchId] = useState<string | null>(null);
-  const [linkingMemberId, setLinkingMemberId] = useState<string | null>(null);
-  const [showOwnerMatches, setShowOwnerMatches] = useState(false);
+  const [batchClosingOwner, setBatchClosingOwner] = useState(false);
   // Server value is the source of truth; the draft only holds what the user is typing.
   const [serverBalance, setServerBalance] = useState<number | null>(null);
   const [balanceDraft, setBalanceDraft] = useState<string>("");
@@ -240,8 +244,6 @@ const Groups = () => {
   const [payoutAccountOpen, setPayoutAccountOpen] = useState(false);
   const balanceEditingRef = useRef(false);
   const balanceSavingRef = useRef(false);
-
-  const formatVnd = (amount: number) => `${Math.round(amount).toLocaleString("vi-VN")} VND`;
 
   const formatBalanceTime = (value?: string | null) => {
     const date = value ? new Date(value) : null;
@@ -911,53 +913,65 @@ const Groups = () => {
     }
   };
 
-  const handleToggleOwnerMember = async (
-    groupId: string,
-    memberId: string,
-    isPlatformOwner: boolean,
-  ) => {
-    setLinkingMemberId(memberId);
+  const handleCloseOwnerMatch = async (match: OwnerReconciliationMatch) => {
+    const confirmMsg =
+      match.missingFromBankAmount > 0
+        ? `Trận "${match.groupName}" vẫn còn thiếu ${formatVnd(match.missingFromBankAmount)} vào bank PayOS (Chưa thu: ${formatVnd(match.pendingShareAmount)}, Thu tay ngoài PayOS: ${formatVnd(match.manualCashAmount)}).\n\nBạn có chắc muốn đóng đối soát trận này không?`
+        : `Xác nhận đã nhận đủ ${formatVnd(match.payosCollectedAmount)} qua PayOS vào bank và đóng đối soát trận này?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setSettlingMatchId(match.id);
     try {
-      await apiRequest("POST", "/platform/settlement/link-owner-member", {
-        groupId,
-        memberId,
-        isPlatformOwner,
+      await apiRequest("POST", "/platform/settlement/batch-settle", {
+        groupId: match.groupId,
+        matchIds: [match.id],
+        note: "Platform Owner closed fronted match reconciliation",
       });
       toast({
-        title: isPlatformOwner
-          ? "Đã gán thành viên là Super Admin"
-          : "Đã hủy gán Super Admin",
-        description: isPlatformOwner
-          ? "Các trận do thành viên này ứng sẽ không cần hoàn tiền (tiền đã về PayOS của bạn)."
-          : "Thành viên này sẽ được tính hoàn tiền bình thường.",
+        title: "Đã đóng đối soát trận tự ứng",
+        description: `${match.groupName} · PayOS đã vào bank: ${formatVnd(match.payosCollectedAmount)}.`,
       });
       await fetchSettlementOverview();
+      if (settlementTab === "history") await fetchSettlementHistory();
     } catch (err: any) {
       toast({
         variant: "destructive",
-        title: "Lỗi cập nhật thành viên",
-        description: err.message || "Không thể cập nhật liên kết Super Admin",
+        title: "Không thể đóng đối soát",
+        description: err?.message || "Vui lòng thử lại sau.",
       });
     } finally {
-      setLinkingMemberId(null);
+      setSettlingMatchId(null);
     }
   };
 
-  const handleSettleOwnerMatches = async (groupId: string, matches: any[]) => {
-    if (!matches?.length) return;
+  const handleCloseReadyOwnerMatches = async (
+    matches: readonly OwnerReconciliationMatch[],
+  ) => {
+    if (!matches.length) return;
+    const confirmed = window.confirm(
+      `Xác nhận đóng đối soát ${matches.length} trận bạn tự ứng đã thu đủ tiền vào bank qua PayOS?`,
+    );
+    if (!confirmed) return;
+
+    setBatchClosingOwner(true);
     try {
-      const matchIds = matches.map((m: any) => m.id);
       await apiRequest("POST", "/platform/settlement/batch-settle", {
-        groupId,
-        matchIds,
-        note: "Super Admin self-settled all matches",
+        matchIds: matches.map((m) => m.id),
+        note: `Platform Owner closed ${matches.length} fully-collected fronted matches`,
       });
       toast({
-        title: `Đã đóng đối soát ${matches.length} trận bạn tự ứng thành công`,
+        title: `Đã đóng đối soát ${matches.length} trận thành công`,
       });
       await fetchSettlementOverview();
-    } catch {
-      toast({ variant: "destructive", title: "Không thể đóng đối soát" });
+      if (settlementTab === "history") await fetchSettlementHistory();
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Không thể đóng đối soát",
+        description: err?.message || "Vui lòng thử lại sau.",
+      });
+    } finally {
+      setBatchClosingOwner(false);
     }
   };
 
@@ -2479,7 +2493,7 @@ const Groups = () => {
               <CreditCard className="h-5 w-5 text-emerald-600" />
               <DialogTitle>
                 {settlementData?.isSuperAdmin
-                  ? "Đối soát Hoàn tiền Nền tảng (Super Admin)"
+                  ? "Đối soát Hoàn tiền Nền tảng (Platform Owner)"
                   : "Đối soát & Theo dõi Hoàn tiền (Quản lý nhóm)"}
               </DialogTitle>
             </div>
@@ -2503,11 +2517,25 @@ const Groups = () => {
               }}
               className="w-full"
             >
-              <TabsList className="grid grid-cols-3 mb-3 h-auto [&>button]:whitespace-normal [&>button]:text-xs sm:[&>button]:text-sm">
+              <TabsList
+                className={`grid mb-3 h-auto [&>button]:whitespace-normal [&>button]:text-xs sm:[&>button]:text-sm ${
+                  settlementData.isSuperAdmin
+                    ? "grid-cols-2 sm:grid-cols-4"
+                    : "grid-cols-3"
+                }`}
+              >
                 <TabsTrigger value="pending">
                   Chờ hoàn tiền (
                   {settlementData?.summary?.pendingMatchesCount || 0})
                 </TabsTrigger>
+                {settlementData.isSuperAdmin ? (
+                  <TabsTrigger value="owner">
+                    Tôi ứng &amp; Auto-paid (
+                    {settlementData?.ownerReconciliation?.summary
+                      ?.frontedMatchesCount || 0}
+                    )
+                  </TabsTrigger>
+                ) : null}
                 <TabsTrigger value="history" className="gap-1.5">
                   <History className="h-3.5 w-3.5" />
                   Lịch sử đã hoàn ({settlementHistory?.length || 0})
@@ -3025,10 +3053,30 @@ const Groups = () => {
                   </h3>
                   {settlementData.groups?.filter((g: any) => g.pendingCount > 0)
                     .length === 0 ? (
-                    <p className="text-center p-6 text-xs text-muted-foreground border border-dashed rounded-lg">
-                      🎉 Tuyệt vời! Hiện không có trận nào của thành viên cần
-                      hoàn tiền sân.
-                    </p>
+                    <div className="text-center p-6 text-xs text-muted-foreground border border-dashed rounded-lg space-y-2">
+                      <p>
+                        🎉 Tuyệt vời! Hiện không có trận nào của thành viên cần
+                        hoàn tiền sân.
+                      </p>
+                      {settlementData.isSuperAdmin &&
+                      (settlementData.ownerReconciliation?.summary
+                        ?.frontedMatchesCount || 0) > 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs text-purple-700 border-purple-300"
+                          onClick={() => setSettlementTab("owner")}
+                        >
+                          Xem{" "}
+                          {
+                            settlementData.ownerReconciliation.summary
+                              .frontedMatchesCount
+                          }{" "}
+                          trận bạn tự ứng ở tab Tôi ứng &amp; Auto-paid →
+                        </Button>
+                      ) : null}
+                    </div>
                   ) : (
                     settlementData.groups
                       ?.filter((g: any) => g.pendingCount > 0)
@@ -3257,12 +3305,10 @@ const Groups = () => {
                               return (
                                 <div className="space-y-3">
                                   {regularPayerGroups.length === 0 &&
-                                  ownerPayerGroups.length > 0 &&
-                                  !showOwnerMatches ? (
+                                  ownerPayerGroups.length > 0 ? (
                                     <div className="p-3 text-xs text-muted-foreground text-center rounded-lg border border-dashed bg-muted/10">
                                       🎉 Nhóm này không có trận nào của thành
-                                      viên khác cần hoàn tiền. (Các trận còn lại
-                                      do bạn tự ứng).
+                                      viên khác cần hoàn tiền.
                                     </div>
                                   ) : null}
 
@@ -3534,234 +3580,23 @@ const Groups = () => {
                                     },
                                   )}
 
-                                  {/* 2. Owner Payers: Hidden by default, collapsible */}
+                                  {/* 2. Platform Owner Fronted Matches shortcut */}
                                   {ownerPayerGroups.length > 0 ? (
-                                    <div className="pt-1">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          className="h-6 text-[11px] text-muted-foreground hover:text-foreground gap-1.5 px-2"
-                                          onClick={() =>
-                                            setShowOwnerMatches((prev) => !prev)
-                                          }
-                                        >
-                                          {showOwnerMatches ? (
-                                            <>
-                                              <ChevronUp className="h-3.5 w-3.5" />
-                                              Ẩn {totalOwnerMatches} trận bạn tự
-                                              ứng (Đã tự giữ tiền PayOS)
-                                            </>
-                                          ) : (
-                                            <>
-                                              <ChevronDown className="h-3.5 w-3.5" />
-                                              Xem {totalOwnerMatches} trận bạn
-                                              tự ứng (Đã tự giữ tiền PayOS -
-                                              Không cần hoàn)
-                                            </>
-                                          )}
-                                        </Button>
-                                        {showOwnerMatches && (
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-6 text-[10px] text-purple-700 hover:text-purple-800 hover:bg-purple-50 dark:hover:bg-purple-950/40 px-2 font-medium"
-                                            onClick={() =>
-                                              handleSettleOwnerMatches(
-                                                item.groupId,
-                                                ownerPayerGroups.flatMap(
-                                                  (pg: any) => pg.matches || [],
-                                                ),
-                                              )
-                                            }
-                                          >
-                                            ✓ Hoàn tất đối soát tất cả (
-                                            {totalOwnerMatches} trận)
-                                          </Button>
-                                        )}
-                                      </div>
-
-                                      {showOwnerMatches && (
-                                        <div className="mt-2 space-y-3 opacity-95">
-                                          {ownerPayerGroups.map(
-                                            (payerGroup: any, pIdx: number) => (
-                                              <div
-                                                key={`owner_${pIdx}`}
-                                                className="rounded-lg border border-purple-200/80 bg-purple-50/20 dark:border-purple-900/50 dark:bg-purple-950/10 overflow-hidden"
-                                              >
-                                                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-purple-50/50 dark:bg-purple-950/30 border-b border-purple-200/50">
-                                                  <div className="flex items-center gap-2 flex-wrap">
-                                                    <Badge
-                                                      variant="outline"
-                                                      className="text-xs px-2 py-0.5 font-medium bg-purple-100/70 text-purple-800 border-purple-300 dark:bg-purple-950/60 dark:text-purple-200"
-                                                    >
-                                                      👤 Người ứng:{" "}
-                                                      {payerGroup.payerName} 👑
-                                                      (Bạn - Super Admin)
-                                                    </Badge>
-                                                    <span className="text-[11px] text-muted-foreground italic">
-                                                      (Đã tự giữ tiền PayOS -
-                                                      Không cần hoàn)
-                                                    </span>
-                                                    {payerGroup.payerId && (
-                                                      <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        disabled={
-                                                          linkingMemberId ===
-                                                          payerGroup.payerId
-                                                        }
-                                                        className="h-5 text-[10px] px-1.5 text-muted-foreground hover:text-destructive"
-                                                        onClick={() =>
-                                                          handleToggleOwnerMember(
-                                                            item.groupId,
-                                                            payerGroup.payerId,
-                                                            false,
-                                                          )
-                                                        }
-                                                      >
-                                                        {linkingMemberId ===
-                                                        payerGroup.payerId ? (
-                                                          <Loader2 className="h-3 w-3 animate-spin" />
-                                                        ) : (
-                                                          "Hủy liên kết"
-                                                        )}
-                                                      </Button>
-                                                    )}
-                                                  </div>
-
-                                                  <div className="flex items-center gap-2 text-xs">
-                                                    <span className="text-muted-foreground">
-                                                      {payerGroup.matches
-                                                        ?.length || 0}{" "}
-                                                      trận:
-                                                    </span>
-                                                    <strong className="text-slate-400 line-through font-bold">
-                                                      {payerGroup.totalAmount?.toLocaleString()}{" "}
-                                                      VND
-                                                    </strong>
-                                                  </div>
-                                                </div>
-
-                                                <div className="divide-y divide-purple-100/60 dark:divide-purple-950/40">
-                                                  {payerGroup.matches?.map(
-                                                    (match: any) => {
-                                                      const matchDate =
-                                                        match.date
-                                                          ? new Date(match.date)
-                                                          : null;
-                                                      const dateFormatted =
-                                                        matchDate &&
-                                                        !isNaN(
-                                                          matchDate.getTime(),
-                                                        )
-                                                          ? matchDate.toLocaleDateString(
-                                                              "vi-VN",
-                                                              {
-                                                                weekday:
-                                                                  "short",
-                                                                day: "2-digit",
-                                                                month:
-                                                                  "2-digit",
-                                                                year: "numeric",
-                                                                hour: "2-digit",
-                                                                minute:
-                                                                  "2-digit",
-                                                              },
-                                                            )
-                                                          : match.date ||
-                                                            "Trận đấu";
-
-                                                      return (
-                                                        <div
-                                                          key={match.id}
-                                                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-purple-50/30 transition-colors"
-                                                        >
-                                                          <div className="flex items-center gap-1.5 flex-wrap">
-                                                            <span className="font-semibold text-foreground">
-                                                              📅 {dateFormatted}
-                                                            </span>
-                                                            {match.venueName && (
-                                                              <span className="text-muted-foreground">
-                                                                •{" "}
-                                                                {
-                                                                  match.venueName
-                                                                }
-                                                              </span>
-                                                            )}
-                                                            {match.isFullyCollected ? (
-                                                              <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                                                Đã thu đủ (
-                                                                {match.collectedAmount?.toLocaleString()}
-                                                                đ)
-                                                              </span>
-                                                            ) : match.collectedAmount >
-                                                              0 ? (
-                                                              <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                                                                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                                                                Mới thu{" "}
-                                                                {match.collectedAmount?.toLocaleString()}{" "}
-                                                                /{" "}
-                                                                {match.totalAmount?.toLocaleString()}
-                                                                đ (còn{" "}
-                                                                {
-                                                                  match.pendingSharesCount
-                                                                }{" "}
-                                                                người)
-                                                              </span>
-                                                            ) : (
-                                                              <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                                                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                                                                Chưa thu được
-                                                                tiền (0đ)
-                                                              </span>
-                                                            )}
-                                                          </div>
-
-                                                          <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
-                                                            <span className="font-bold text-slate-400 line-through">
-                                                              {match.totalAmount?.toLocaleString()}{" "}
-                                                              VND
-                                                            </span>
-                                                            <Button
-                                                              size="sm"
-                                                              variant="outline"
-                                                              className="h-6 text-[11px] px-2 text-purple-700 hover:text-purple-800 hover:bg-purple-50 dark:hover:bg-purple-950/30 border-purple-300 dark:border-purple-800"
-                                                              disabled={
-                                                                settlingMatchId ===
-                                                                match.id
-                                                              }
-                                                              onClick={() =>
-                                                                handleSettleSingleMatch(
-                                                                  match,
-                                                                  item.groupId,
-                                                                  payerGroup.payerName,
-                                                                )
-                                                              }
-                                                            >
-                                                              {settlingMatchId ===
-                                                              match.id ? (
-                                                                <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                                                              ) : (
-                                                                <Check className="h-3 w-3 mr-1" />
-                                                              )}
-                                                              Đã giữ tiền & Đóng
-                                                              đối soát
-                                                            </Button>
-                                                          </div>
-                                                        </div>
-                                                      );
-                                                    },
-                                                  )}
-                                                </div>
-                                              </div>
-                                            ),
-                                          )}
-                                        </div>
-                                      )}
+                                    <div className="pt-1.5 border-t border-dashed flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                      <span>
+                                        Nhóm này còn{" "}
+                                        <strong>{totalOwnerMatches}</strong>{" "}
+                                        trận do bạn (Platform Owner) tự ứng.
+                                      </span>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-6 text-[11px] text-purple-700 hover:text-purple-800 dark:text-purple-300 px-2"
+                                        onClick={() => setSettlementTab("owner")}
+                                      >
+                                        Xem ở tab Tôi ứng &amp; Auto-paid →
+                                      </Button>
                                     </div>
                                   ) : null}
                                 </div>
@@ -3841,6 +3676,18 @@ const Groups = () => {
                   )}
                 </div>
               </TabsContent>
+
+              {settlementData.isSuperAdmin ? (
+                <TabsContent value="owner" className="space-y-4 py-1 mt-0">
+                  <OwnerReconciliationPanel
+                    data={settlementData.ownerReconciliation}
+                    settlingMatchId={settlingMatchId}
+                    batchClosing={batchClosingOwner}
+                    onCloseMatch={handleCloseOwnerMatch}
+                    onCloseReadyMatches={handleCloseReadyOwnerMatches}
+                  />
+                </TabsContent>
+              ) : null}
 
               <TabsContent value="history" className="space-y-4 py-1 mt-0">
                 <div className="flex items-center justify-between">
