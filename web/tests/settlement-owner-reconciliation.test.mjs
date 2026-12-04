@@ -144,3 +144,77 @@ test("closing an owner-fronted match leaves actualBankBalance unchanged and remo
   const after = await host.request("GET", "/settlement/overview", null, "owner");
   assert.equal(after.data.ownerReconciliation.summary.frontedMatchesCount, 0);
 });
+
+test("settlement overview and history ignore test groups by default and enrich bankLedger before/after and anchor summary", async (t) => {
+  const host = await setup(t, {
+    "platformAccounts/owner": { role: "owner", status: "active", displayName: "Platform Owner" },
+    "platformSettings/settlement": { actualBankBalance: 1150000 },
+    "platformSettings/settlement/ledger/l1_set": {
+      type: "set",
+      source: "manual",
+      amount: 1000000,
+      delta: 0,
+      balanceBefore: null,
+      note: "Nhập số dư thực tế",
+      createdAt: "2026-12-04T01:00:00.000Z",
+    },
+    "platformSettings/settlement/ledger/l2_in": {
+      type: "in",
+      source: "payos",
+      amount: 250000,
+      delta: 250000,
+      balanceBefore: 1000000,
+      orderCode: "998877",
+      groupId: "real-grp",
+      note: "PayOS webhook",
+      createdAt: "2026-12-04T02:00:00.000Z",
+    },
+    "platformSettings/settlement/ledger/l3_out": {
+      type: "out",
+      source: "settle",
+      amount: 100000,
+      delta: -100000,
+      balanceBefore: 1250000,
+      groupId: "real-grp",
+      note: "Hoàn tiền ứng sân",
+      createdAt: "2026-12-04T03:00:00.000Z",
+    },
+    "paymentRequests/998877": { groupId: "real-grp", memberId: "m_real_1", orderCode: 998877, status: "PAID" },
+    "members/m_real_1": { groupId: "real-grp", name: "Nguyễn Văn PayOS" },
+    "groups/real-grp": { name: "Real Football", sport: "football", status: "active", ownerUid: "owner", isTest: false },
+    "groups/test-flag": { name: "Sandbox Flag", sport: "football", status: "active", ownerUid: "owner", isTest: true },
+    "groups/test-prefix": { name: "[Test] Badminton", sport: "badminton", status: "active", ownerUid: "owner" },
+    "matches/m-test-1": { groupId: "test-flag", totalAmount: 900000, status: "PUBLISHED", date: "2026-12-04T01:00:00.000Z" },
+    "matches/m-test-2": { groupId: "test-prefix", totalAmount: 800000, status: "PUBLISHED", payoutStatus: "PAID_OUT", paidOutAt: "2026-12-04T02:00:00.000Z" },
+  });
+
+  const overview = await host.request("GET", "/settlement/overview", null, "owner");
+  assert.equal(overview.status, 200);
+  assert.deepEqual(overview.data.groups.map((g) => g.groupId), ["real-grp"]);
+  assert.equal(overview.data.summary.totalPendingAmount, 0);
+
+  const anchor = overview.data.bankAnchorSummary;
+  assert.equal(anchor.anchorAmount, 1000000);
+  assert.equal(anchor.payosInSinceAnchor, 250000);
+  assert.equal(anchor.settleOutSinceAnchor, 100000);
+  assert.equal(anchor.inCountSinceAnchor, 1);
+  assert.equal(anchor.outCountSinceAnchor, 1);
+  assert.equal(anchor.expectedBalance, 1150000);
+
+  const inEntry = overview.data.bankLedger.find((e) => e.id === "l2_in");
+  assert.equal(inEntry.balanceBefore, 1000000);
+  assert.equal(inEntry.balanceAfter, 1250000);
+  assert.equal(inEntry.groupName, "Real Football");
+  assert.equal(inEntry.memberName, "Nguyễn Văn PayOS");
+
+  const outEntry = overview.data.bankLedger.find((e) => e.id === "l3_out");
+  assert.equal(outEntry.balanceBefore, 1250000);
+  assert.equal(outEntry.balanceAfter, 1150000);
+
+  const history = await host.request("GET", "/settlement/history", null, "owner");
+  assert.equal(history.status, 200);
+  assert.equal(history.data.history.length, 0);
+
+  const withTest = await host.request("GET", "/settlement/overview?includeTest=true", null, "owner");
+  assert.equal(withTest.data.groups.length, 3);
+});

@@ -111,8 +111,24 @@ type BankLedgerEntry = {
   type: "in" | "out" | "set";
   amount?: number;
   delta?: number;
+  balanceBefore?: number | null;
+  balanceAfter?: number | null;
   note?: string;
+  groupId?: string | null;
+  groupName?: string | null;
+  memberName?: string | null;
+  orderCode?: string | null;
   createdAt?: string | null;
+};
+
+type BankAnchorSummary = {
+  anchorAmount: number;
+  anchorAt: string | null;
+  payosInSinceAnchor: number;
+  settleOutSinceAnchor: number;
+  inCountSinceAnchor: number;
+  outCountSinceAnchor: number;
+  expectedBalance: number;
 };
 
 type Group = {
@@ -2585,9 +2601,15 @@ const Groups = () => {
                     const hasEnteredBalance = serverBalance !== null;
                     const balanceDraftDirty =
                       (balanceDraft ? Number(balanceDraft) : null) !== serverBalance;
+                    const draftComparisonDiff =
+                      hasEnteredBalance && balanceDraftDirty && balanceDraft
+                        ? Math.round(Number(balanceDraft) - numericBankBalance)
+                        : null;
                     const bankLedger: BankLedgerEntry[] = Array.isArray(settlementData.bankLedger)
                       ? settlementData.bankLedger
                       : [];
+                    const bankAnchorSummary: BankAnchorSummary | null =
+                      settlementData.bankAnchorSummary || null;
                     const balanceDiff = Math.round(numericBankBalance - totalPendingAmount);
                     const isSufficient = balanceDiff >= 0;
 
@@ -2694,9 +2716,8 @@ const Groups = () => {
                                       : ""
                                   }
                                   onChange={(e) => handleActualBalanceChange(e.target.value)}
-                                  onBlur={() => saveBalanceToDb(balanceDraft)}
                                   onKeyDown={(e) => {
-                                    if (e.key === "Enter") e.currentTarget.blur();
+                                    if (e.key === "Enter") saveBalanceToDb(balanceDraft);
                                   }}
                                   className={`h-8 text-xs font-mono font-semibold tabular-nums ${
                                     balanceDraft || serverBalance !== null ? "pr-16" : "pr-11"
@@ -2735,6 +2756,26 @@ const Groups = () => {
                               </Button>
                             </div>
                           </div>
+
+                          {/* Live comparison vs system balance before saving */}
+                          {draftComparisonDiff !== null ? (
+                            <div
+                              className={`px-2.5 py-1.5 rounded-md border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                                draftComparisonDiff === 0
+                                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200"
+                                  : "bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200"
+                              }`}
+                            >
+                              <span>
+                                {draftComparisonDiff === 0
+                                  ? "✓ Khớp 100% với số dư dự kiến trên app."
+                                  : `⚠️ Lệch ${draftComparisonDiff > 0 ? "+" : "-"}${formatVnd(Math.abs(draftComparisonDiff))} so với dự kiến trên app (${formatVnd(numericBankBalance)}).`}
+                              </span>
+                              <span className="text-[10px] opacity-80">
+                                Kiểm tra biến động bên dưới hoặc bấm &ldquo;Lưu&rdquo; để đặt mốc mới.
+                              </span>
+                            </div>
+                          ) : null}
 
                           {/* Live Liquidity Status Banner */}
                           {hasEnteredBalance ? (
@@ -2815,61 +2856,113 @@ const Groups = () => {
                               )}
                             </button>
                             {showBankLedger && (
-                              <div className="mt-2 divide-y divide-border/50 text-[11px]">
-                                {bankLedger.length === 0 ? (
-                                  <p className="py-2 text-center text-muted-foreground">
-                                    Chưa có biến động nào.
-                                  </p>
-                                ) : (
-                                  bankLedger.map((entry) => {
-                                    const amount = Math.round(Number(entry.amount) || 0);
-                                    const delta =
-                                      typeof entry.delta === "number"
-                                        ? Math.round(entry.delta)
-                                        : entry.type === "out"
-                                          ? -amount
-                                          : amount;
-                                    const typeLabel =
-                                      entry.type === "in"
-                                        ? "+ Tiền vào"
-                                        : entry.type === "out"
-                                          ? "- Hoàn tiền"
-                                          : "Nhập tay";
-                                    return (
-                                      <div
-                                        key={entry.id}
-                                        className="flex items-center justify-between gap-2 py-1.5"
-                                      >
-                                        <div className="min-w-0">
-                                          <p className="font-medium text-foreground">
-                                            {typeLabel}
-                                            <span className="ml-1.5 font-normal text-muted-foreground">
-                                              {formatBalanceTime(entry.createdAt)}
-                                            </span>
-                                          </p>
-                                          {entry.note ? (
-                                            <p className="text-muted-foreground truncate">
-                                              {entry.note}
-                                            </p>
-                                          ) : null}
-                                        </div>
-                                        <span
-                                          className={`shrink-0 font-mono font-semibold ${
-                                            delta > 0
-                                              ? "text-emerald-600 dark:text-emerald-400"
-                                              : delta < 0
-                                                ? "text-rose-600 dark:text-rose-400"
-                                                : "text-muted-foreground"
-                                          }`}
+                              <div className="mt-2 space-y-2 text-[11px]">
+                                {bankAnchorSummary ? (
+                                  <div className="p-2 rounded-md border bg-muted/30 text-[10px] text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                    <span>
+                                      Mốc nhập ({formatBalanceTime(bankAnchorSummary.anchorAt) || "gần nhất"}):{" "}
+                                      <strong className="text-foreground">
+                                        {formatVnd(bankAnchorSummary.anchorAmount)}
+                                      </strong>
+                                    </span>
+                                    <span>+</span>
+                                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                      PayOS ({bankAnchorSummary.inCountSinceAnchor} GD): +
+                                      {formatVnd(bankAnchorSummary.payosInSinceAnchor)}
+                                    </span>
+                                    <span>-</span>
+                                    <span className="text-rose-700 dark:text-rose-400 font-medium">
+                                      Hoàn ({bankAnchorSummary.outCountSinceAnchor} lần): -
+                                      {formatVnd(bankAnchorSummary.settleOutSinceAnchor)}
+                                    </span>
+                                    <span>=</span>
+                                    <span>
+                                      Dự kiến:{" "}
+                                      <strong className="text-foreground">
+                                        {formatVnd(bankAnchorSummary.expectedBalance)}
+                                      </strong>
+                                    </span>
+                                  </div>
+                                ) : null}
+
+                                <div className="divide-y divide-border/50">
+                                  {bankLedger.length === 0 ? (
+                                    <p className="py-2 text-center text-muted-foreground">
+                                      Chưa có biến động nào.
+                                    </p>
+                                  ) : (
+                                    bankLedger.map((entry) => {
+                                      const amount = Math.round(Number(entry.amount) || 0);
+                                      const delta =
+                                        typeof entry.delta === "number"
+                                          ? Math.round(entry.delta)
+                                          : entry.type === "out"
+                                            ? -amount
+                                            : amount;
+                                      const typeLabel =
+                                        entry.type === "in"
+                                          ? "+ Tiền vào"
+                                          : entry.type === "out"
+                                            ? "- Hoàn tiền"
+                                            : "Nhập tay";
+                                      const contextParts = [
+                                        entry.memberName || null,
+                                        entry.groupName || null,
+                                        entry.orderCode ? `#${entry.orderCode}` : null,
+                                      ].filter(Boolean);
+                                      const hasBeforeAfter =
+                                        entry.balanceBefore != null &&
+                                        entry.balanceAfter != null &&
+                                        entry.type !== "set";
+
+                                      return (
+                                        <div
+                                          key={entry.id}
+                                          className="flex items-start justify-between gap-2 py-1.5"
                                         >
-                                          {entry.type === "set"
-                                            ? `= ${formatVnd(amount)}`
-                                            : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatVnd(Math.abs(delta))}`}
-                                        </span>
-                                      </div>
-                                    );
-                                  })
-                                )}
+                                          <div className="min-w-0">
+                                            <p className="font-medium text-foreground">
+                                              {typeLabel}
+                                              <span className="ml-1.5 font-normal text-muted-foreground">
+                                                {formatBalanceTime(entry.createdAt)}
+                                              </span>
+                                            </p>
+                                            {contextParts.length > 0 ? (
+                                              <p className="text-muted-foreground truncate">
+                                                {contextParts.join(" · ")}
+                                              </p>
+                                            ) : entry.note ? (
+                                              <p className="text-muted-foreground truncate">
+                                                {entry.note}
+                                              </p>
+                                            ) : null}
+                                          </div>
+                                          <div className="shrink-0 text-right font-mono">
+                                            <span
+                                              className={`font-semibold block ${
+                                                delta > 0
+                                                  ? "text-emerald-600 dark:text-emerald-400"
+                                                  : delta < 0
+                                                    ? "text-rose-600 dark:text-rose-400"
+                                                    : "text-muted-foreground"
+                                              }`}
+                                            >
+                                              {entry.type === "set"
+                                                ? `= ${formatVnd(amount)}`
+                                                : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatVnd(Math.abs(delta))}`}
+                                            </span>
+                                            {hasBeforeAfter ? (
+                                              <span className="text-[10px] text-muted-foreground block">
+                                                {Number(entry.balanceBefore).toLocaleString("vi-VN")} →{" "}
+                                                {Number(entry.balanceAfter).toLocaleString("vi-VN")}
+                                              </span>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                      );
+                                    })
+                                  )}
+                                </div>
                               </div>
                             )}
                           </div>

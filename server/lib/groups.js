@@ -41,6 +41,7 @@ function getMatchNoun(sport) {
 }
 
 const groupIdOf = (data) => data?.groupId || DEFAULT_GROUP_ID;
+const isTestGroup = (group) => Boolean(group?.isTest) || /^\[test\]/i.test(String(group?.name || "").trim());
 const isValidGroupId = (id) => typeof id === "string" && /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(id);
 function makeGroupId(name, randomSuffix) {
   const slug = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d")
@@ -57,6 +58,7 @@ module.exports = {
   GROUP_SPORTS,
   isValidSport,
   groupIdOf,
+  isTestGroup,
   isValidGroupId,
   makeGroupId,
   publicUrlFor,

@@ -114,3 +114,15 @@ Add a dedicated tab in the Super Admin Settlement Dialog (`Đối soát Hoàn ti
 - `web/src/components/settlement/OwnerReconciliationPanel.tsx`: built progressive-disclosure Platform Owner view with 4 summary cards, a 2-pill sub-view switcher (`Trận bạn ứng` vs `Auto-paid trận khác`), group + status filters, expandable `Chi tiết` member breakdowns (`manualCashMembers` warning vs `pendingMembers`), and single/batch closing actions.
 - `web/src/pages/Groups.tsx`: added `"Tôi ứng & Auto-paid"` tab (`value="owner"`), updated dialog title to `(Platform Owner)`, replaced the old collapsed `showOwnerMatches` block in Tab 1 with a compact jump link, and reused `formatVnd` from `@/lib/bills`.
 - Verification: `npx tsc --noEmit` (0 errors), `npx eslint src/components/settlement/OwnerReconciliationPanel.tsx` (0 errors), `node --test tests/*.test.mjs` (270/270 passed), `npm run build` (succeeded).
+
+## Part 2 — Test Group Filtering & Bank Balance Before/After Verification (2026-12-04)
+
+- `server/lib/groups.js`: added `isTestGroup(group)` (`isTest === true` or name starting with `[Test]`).
+- `server/lib/platformRoutes.js`:
+  - `GET /settlement/overview` and `GET /settlement/history` exclude test groups by default (optional `?includeTest=true`).
+  - `bankLedger` entries now include `balanceAfter`, `groupName`, and `memberName` (resolved via batch `db.getAll` on `paymentRequests` and `members` when missing on older entries).
+  - Returns `bankAnchorSummary` (`anchorAmount`, `anchorAt`, `payosInSinceAnchor`, `settleOutSinceAnchor`, `inCountSinceAnchor`, `outCountSinceAnchor`, `expectedBalance`) from the latest manual `set` anchor.
+- `server/index.js`: `payosWebhookHandler` and `verifyPaymentHandler` store `memberId`, `memberName`, and `"PayOS: <memberName>"` on new ledger entries.
+- `web/src/pages/Groups.tsx`:
+  - Removed `onBlur` auto-save on the bank balance input (saves explicitly on Enter or `Lưu` click) so the Platform Owner can type their real bank app balance and view the live comparison (`Khớp` vs `Lệch +/-X VND`) before overwriting the anchor.
+  - Displays the anchor formula (`Mốc nhập + PayOS - Hoàn = Dự kiến`) and `balanceBefore → balanceAfter` + member/group/orderCode on each row in `"Biến động số dư"`.

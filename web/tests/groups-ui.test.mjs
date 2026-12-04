@@ -220,3 +220,58 @@ test("Platform Owner reconciliation tab renders fronted matches and OwnerReconci
   assert.ok(otherTree.includes("120.000 VND"));
 });
 
+test("bank verification UI shows live diff before saving and before->after ledger rows", async () => {
+  const host = mountPage("Groups", {
+    loading: false,
+    groups: [],
+    settlementOpen: true,
+    settlementTab: "pending",
+    showBankLedger: true,
+    serverBalance: 1150000,
+    balanceDraft: "1100000",
+    settlementData: {
+      isSuperAdmin: true,
+      summary: { totalPendingAmount: 0, totalGrossAmount: 0, totalCollectedAmount: 0, totalUncollectedAmount: 0 },
+      groups: [],
+      bankAnchorSummary: {
+        anchorAmount: 1000000,
+        anchorAt: "2026-12-04T01:00:00.000Z",
+        payosInSinceAnchor: 250000,
+        settleOutSinceAnchor: 100000,
+        inCountSinceAnchor: 1,
+        outCountSinceAnchor: 1,
+        expectedBalance: 1150000,
+      },
+      bankLedger: [
+        {
+          id: "l2_in",
+          type: "in",
+          amount: 250000,
+          delta: 250000,
+          balanceBefore: 1000000,
+          balanceAfter: 1250000,
+          groupName: "Real Football",
+          memberName: "Nguyễn Văn PayOS",
+          orderCode: "998877",
+          createdAt: "2026-12-04T02:00:00.000Z",
+        },
+      ],
+    },
+  }, {
+    "@/lib/api": { apiRequest: async () => [] },
+    "@/hooks/use-toast": { toast() {} },
+    "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
+    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
+    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
+    "firebase/auth": { signOut: async () => {} },
+    "@/lib/firebase": { auth: {} },
+  });
+  await host.flush({ runEffects: true });
+  const rendered = JSON.stringify(host.render());
+  assert.ok(rendered.includes("Lệch -50.000 VND so với dự kiến trên app"));
+  assert.ok(rendered.includes("Nguyễn Văn PayOS · Real Football · #998877"));
+  assert.ok(rendered.includes("1.000.000"));
+  assert.ok(rendered.includes("1.250.000"));
+});
+

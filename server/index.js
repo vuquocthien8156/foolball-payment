@@ -474,6 +474,7 @@ const payosWebhookHandler = async (req, res) => {
           amount: Number(webhookData.amount) || Number(paymentRequestData.totalAmount) || 0,
           orderCode: String(orderCode),
           groupId: paymentRequestData.groupId || null,
+          memberId: paymentRequestData.memberId || null,
           note: "PayOS webhook",
         };
 
@@ -621,7 +622,19 @@ const payosWebhookHandler = async (req, res) => {
         });
 
         // 5. Update the payment request status
-        applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: { ...bankInEntry, sharesPaidAmount: totalPaid } });
+        applyBankDelta({
+          writer: transaction,
+          db,
+          FieldValue,
+          anchorSnap: bankAnchorSnap,
+          ledgerId: `payos_${orderCode}`,
+          entry: {
+            ...bankInEntry,
+            memberName: memberName || null,
+            note: memberName ? `PayOS: ${memberName}` : bankInEntry.note,
+            sharesPaidAmount: totalPaid,
+          },
+        });
         transaction.update(paymentRequestRef, {
           alreadyPaidShareCount,
           status: "PAID",
@@ -705,6 +718,7 @@ const verifyPaymentHandler = async (req, res) => {
           amount: Number(paymentInfo.amountPaid) || Number(paymentInfo.amount) || Number(currentReqData.totalAmount) || 0,
           orderCode: String(orderCode),
           groupId: currentReqData.groupId || null,
+          memberId: currentReqData.memberId || null,
           note: "PayOS verify",
         };
 
@@ -833,7 +847,20 @@ const verifyPaymentHandler = async (req, res) => {
           }
         });
 
-        applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: { ...bankInEntry, sharesPaidAmount: totalPaid } });
+        const verifyMemberName = ownerIds.map((id) => ownerNames.get(id)).filter(Boolean).join(", ");
+        applyBankDelta({
+          writer: transaction,
+          db,
+          FieldValue,
+          anchorSnap: bankAnchorSnap,
+          ledgerId: `payos_${orderCode}`,
+          entry: {
+            ...bankInEntry,
+            memberName: verifyMemberName || null,
+            note: verifyMemberName ? `PayOS: ${verifyMemberName}` : bankInEntry.note,
+            sharesPaidAmount: totalPaid,
+          },
+        });
         transaction.update(paymentRequestRef, {
           alreadyPaidShareCount,
           status: "PAID",

@@ -1,6 +1,6 @@
 const express = require("express");
 const { randomInt } = require("node:crypto");
-const { makeGroupId, isValidSport, isValidGroupId, groupKindOf, isValidGroupKind, groupIdOf, DEFAULT_GROUP_ID } = require("./groups");
+const { makeGroupId, isValidSport, isValidGroupId, groupKindOf, isValidGroupKind, groupIdOf, isTestGroup, DEFAULT_GROUP_ID } = require("./groups");
 const { createAuthMiddleware } = require("./auth");
 const validPassword = (value) => typeof value === "string" && value.length >= 8 && value.length <= 128;
 const validName = (value) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 60;
@@ -482,7 +482,9 @@ function createPlatformRouter({ db, auth, FieldValue }) {
   // Settlement Overview (Super Admin sees all, Managers see managed groups + their fronted matches waiting for Super Admin)
   router.get("/settlement/overview", requirePlatform, wrap(async (req, res) => {
     const isSuperAdmin = req.platform?.role === "owner";
+    const includeTest = req.query?.includeTest === "true";
     const groupsSnap = await db.collection("groups").where("status", "==", "active").get();
+    const allGroupNames = new Map(groupsSnap.docs.map((d) => [d.id, d.data().name || d.id]));
 
     // Pre-fetch all owners to identify owner payers across all groups
     const ownerUidsSet = await loadOwnerUids(db);
@@ -504,6 +506,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     for (const gDoc of groupsSnap.docs) {
       const gData = gDoc.data();
       const gid = gDoc.id;
+      if (!includeTest && isTestGroup(gData)) continue;
 
       const isDirectOwner = gData.ownerUid === req.uid;
       let isCoManager = false;
@@ -769,6 +772,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     let actualBankBalanceUpdatedAt = null;
     let actualBankBalanceAutoUpdatedAt = null;
     let bankLedger = [];
+    let bankAnchorSummary = null;
     const toIso = (v) => (v?.toDate ? v.toDate().toISOString() : (v || null));
     if (isSuperAdmin) {
       try {
@@ -779,23 +783,86 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           actualBankBalanceUpdatedAt = toIso(s.updatedAt);
           actualBankBalanceAutoUpdatedAt = toIso(s.autoUpdatedAt);
         }
-        const ledgerSnap = await ledgerCol(db).orderBy("createdAt", "desc").limit(20).get();
-        bankLedger = ledgerSnap.docs.map((d) => {
-          const l = d.data();
+        const ledgerSnap = await ledgerCol(db).orderBy("createdAt", "desc").limit(50).get();
+        const rawLedger = ledgerSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const displayLedger = rawLedger.slice(0, 25);
+
+        // Enrich older PayOS ledger entries with groupName and memberName when missing.
+        const prByOrderCode = new Map();
+        const memberNameById = new Map();
+        const missingOrderCodes = [...new Set(
+          displayLedger.filter((l) => l.orderCode && !l.memberName).map((l) => String(l.orderCode))
+        )];
+        if (missingOrderCodes.length > 0 && typeof db.getAll === "function") {
+          try {
+            const prSnaps = await db.getAll(...missingOrderCodes.map((oc) => db.collection("paymentRequests").doc(oc)));
+            const memberIds = new Set();
+            prSnaps.forEach((snap) => {
+              if (!snap.exists) return;
+              const pr = snap.data();
+              prByOrderCode.set(snap.id, pr);
+              const mId = pr.memberId || (Array.isArray(pr.memberIds) ? pr.memberIds[0] : null);
+              if (mId) memberIds.add(mId);
+            });
+            if (memberIds.size > 0) {
+              const mSnaps = await db.getAll(...Array.from(memberIds).map((id) => db.collection("members").doc(id)));
+              mSnaps.forEach((snap) => {
+                if (snap.exists && snap.data().name) memberNameById.set(snap.id, snap.data().name);
+              });
+            }
+          } catch {
+            // Non-fatal enrichment fallback: ledger still renders raw fields.
+          }
+        }
+
+        bankLedger = displayLedger.map((l) => {
+          const amount = Math.round(Number(l.amount) || 0);
+          const delta = typeof l.delta === "number"
+            ? Math.round(l.delta)
+            : (l.type === "out" ? -amount : amount);
+          const balanceBefore = l.balanceBefore != null ? Math.round(Number(l.balanceBefore)) : null;
+          const balanceAfter = l.type === "set"
+            ? amount
+            : (balanceBefore != null ? balanceBefore + delta : null);
+          const pr = l.orderCode ? prByOrderCode.get(String(l.orderCode)) : null;
+          const resolvedGroupId = l.groupId || pr?.groupId || null;
+          const resolvedMemberId = l.memberId || pr?.memberId || (Array.isArray(pr?.memberIds) ? pr.memberIds[0] : null) || null;
+          const resolvedMemberName = l.memberName || (resolvedMemberId ? memberNameById.get(resolvedMemberId) || null : null);
+
           return {
-            id: d.id,
+            id: l.id,
             type: l.type,
             source: l.source || null,
-            amount: l.amount || 0,
-            delta: l.delta || 0,
-            balanceBefore: l.balanceBefore ?? null,
+            amount,
+            delta,
+            balanceBefore,
+            balanceAfter,
             note: l.note || "",
-            groupId: l.groupId || null,
+            groupId: resolvedGroupId,
+            groupName: l.groupName || (resolvedGroupId ? allGroupNames.get(resolvedGroupId) || null : null),
+            memberName: resolvedMemberName,
             orderCode: l.orderCode || null,
             matchIds: l.matchIds || [],
             createdAt: toIso(l.createdAt),
           };
         });
+
+        const anchorIdx = rawLedger.findIndex((l) => l.type === "set" && l.note !== "Xoá số dư");
+        if (anchorIdx >= 0 && actualBankBalance != null) {
+          const anchorEntry = rawLedger[anchorIdx];
+          const sinceAnchor = rawLedger.slice(0, anchorIdx);
+          const inEntries = sinceAnchor.filter((l) => l.type === "in");
+          const outEntries = sinceAnchor.filter((l) => l.type === "out");
+          bankAnchorSummary = {
+            anchorAmount: Math.round(Number(anchorEntry.amount) || 0),
+            anchorAt: toIso(anchorEntry.createdAt),
+            payosInSinceAnchor: Math.round(inEntries.reduce((s, l) => s + Math.abs(Number(l.delta ?? l.amount) || 0), 0)),
+            settleOutSinceAnchor: Math.round(outEntries.reduce((s, l) => s + Math.abs(Number(l.delta ?? l.amount) || 0), 0)),
+            inCountSinceAnchor: inEntries.length,
+            outCountSinceAnchor: outEntries.length,
+            expectedBalance: actualBankBalance,
+          };
+        }
       } catch (err) {
         console.warn("Failed to fetch settlement settings:", err?.message);
       }
@@ -807,6 +874,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       actualBankBalanceUpdatedAt,
       actualBankBalanceAutoUpdatedAt,
       bankLedger,
+      bankAnchorSummary,
       summary: {
         totalPendingAmount: Math.round(totalPendingAmount),
         totalGrossAmount: Math.round(totalGrossAmount),
@@ -997,6 +1065,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
   // Settlement History: View past settled matches
   router.get("/settlement/history", requirePlatform, wrap(async (req, res) => {
     const isSuperAdmin = req.platform?.role === "owner";
+    const includeTest = req.query?.includeTest === "true";
     const { groupId, limit = 50 } = req.query;
 
     // Preload groups, members, and platformAccounts for fast and robust resolution
@@ -1048,8 +1117,10 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       }
       targetGroupIds = [groupId];
     } else {
-      // If no groupId specified, inspect all groups in the system
-      targetGroupIds = allGroupsSnap.docs.map((d) => d.id);
+      // If no groupId specified, inspect non-test groups in the system by default
+      targetGroupIds = allGroupsSnap.docs
+        .filter((d) => includeTest || !isTestGroup(d.data()))
+        .map((d) => d.id);
     }
 
     const history = [];
