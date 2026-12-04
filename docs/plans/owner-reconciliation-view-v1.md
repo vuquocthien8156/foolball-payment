@@ -126,3 +126,11 @@ Add a dedicated tab in the Super Admin Settlement Dialog (`Đối soát Hoàn ti
 - `web/src/pages/Groups.tsx`:
   - Removed `onBlur` auto-save on the bank balance input (saves explicitly on Enter or `Lưu` click) so the Platform Owner can type their real bank app balance and view the live comparison (`Khớp` vs `Lệch +/-X VND`) before overwriting the anchor.
   - Displays the anchor formula (`Mốc nhập + PayOS - Hoàn = Dự kiến`) and `balanceBefore → balanceAfter` + member/group/orderCode on each row in `"Biến động số dư"`.
+
+## Part 3 — Pre-Payout Anomaly Signals for Non-Owner Matches & Modal Width (2026-12-04)
+
+- `server/lib/platformRoutes.js`: added `subsidyAmount` to `matchRecord` in `/settlement/overview` so subsidized matches do not false-trigger share mismatch warnings.
+- `web/src/components/settlement/matchAnomalies.ts`: added `getMatchAnomalies` (`MANUAL_CASH`, `BANK_SHORTFALL`, `SHARE_MISMATCH`, `GROUP_FALLBACK_ACCOUNT`, `DUPLICATE_MATCH`) and `isMatchSafeForAutoPayout`.
+- `web/src/pages/Groups.tsx`:
+  - Widened the settlement dialog from `max-w-3xl` to `max-w-5xl w-[95vw]`.
+  - Replaced misleading green `"Đã thu đủ"` when `manualCashAmount > 0`, added anomaly badges + `"Có N trận có dấu hiệu bất thường"` filter in Tab 1, guarded `"⚡ Hoàn N trận đã thu đủ"` via `isMatchSafeForAutoPayout`, and surfaced anomaly details inside the VietQR modal.

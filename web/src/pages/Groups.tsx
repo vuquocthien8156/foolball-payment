@@ -23,6 +23,10 @@ import {
   OwnerReconciliationPanel,
   type OwnerReconciliationMatch,
 } from "@/components/settlement/OwnerReconciliationPanel";
+import {
+  getMatchAnomalies,
+  isMatchSafeForAutoPayout,
+} from "@/components/settlement/matchAnomalies";
 import { formatVnd } from "@/lib/bills";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -250,6 +254,7 @@ const Groups = () => {
   const [settlingAllPast, setSettlingAllPast] = useState(false);
   const [settlingMatchId, setSettlingMatchId] = useState<string | null>(null);
   const [batchClosingOwner, setBatchClosingOwner] = useState(false);
+  const [showOnlyAnomalies, setShowOnlyAnomalies] = useState(false);
   // Server value is the source of truth; the draft only holds what the user is typing.
   const [serverBalance, setServerBalance] = useState<number | null>(null);
   const [balanceDraft, setBalanceDraft] = useState<string>("");
@@ -2501,9 +2506,9 @@ const Groups = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Đối soát Hoàn tiền Toàn nền tảng (Super Admin) */}
+      {/* Dialog Đối soát Hoàn tiền Toàn nền tảng (Platform Owner) */}
       <Dialog open={settlementOpen} onOpenChange={setSettlementOpen}>
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-w-5xl w-[95vw] max-h-[88vh] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center gap-2">
               <CreditCard className="h-5 w-5 text-emerald-600" />
@@ -3138,14 +3143,63 @@ const Groups = () => {
                   ) : null)}
 
                 {/* Groups List */}
+                {(() => {
+                  const groupsWithPending = (settlementData.groups || []).filter(
+                    (g: any) => g.pendingCount > 0,
+                  );
+                  const totalAnomalyMatches = groupsWithPending.reduce(
+                    (count: number, g: any) => {
+                      const regs = (g.pendingMatches || []).filter(
+                        (m: any) => !m.isOwnerPayer,
+                      );
+                      return (
+                        count +
+                        regs.filter(
+                          (m: any) => getMatchAnomalies(m, regs).length > 0,
+                        ).length
+                      );
+                    },
+                    0,
+                  );
+                  const visibleGroups = showOnlyAnomalies
+                    ? groupsWithPending.filter((g: any) => {
+                        const regs = (g.pendingMatches || []).filter(
+                          (m: any) => !m.isOwnerPayer,
+                        );
+                        return regs.some(
+                          (m: any) => getMatchAnomalies(m, regs).length > 0,
+                        );
+                      })
+                    : groupsWithPending;
+
+                  return (
                 <div className="space-y-3">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {settlementData.isSuperAdmin
-                      ? "Danh sách nhóm cần đối soát:"
-                      : "Các khoản cần hoàn tiền cho thành viên trong nhóm bạn quản lý:"}
-                  </h3>
-                  {settlementData.groups?.filter((g: any) => g.pendingCount > 0)
-                    .length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {settlementData.isSuperAdmin
+                        ? "Danh sách nhóm cần đối soát:"
+                        : "Các khoản cần hoàn tiền cho thành viên trong nhóm bạn quản lý:"}
+                    </h3>
+                    {settlementData.isSuperAdmin && totalAnomalyMatches > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={showOnlyAnomalies ? "default" : "outline"}
+                        className={`h-7 text-xs gap-1.5 ${
+                          showOnlyAnomalies
+                            ? "bg-amber-600 hover:bg-amber-700 text-white"
+                            : "border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300"
+                        }`}
+                        onClick={() => setShowOnlyAnomalies((v) => !v)}
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        {showOnlyAnomalies
+                          ? `Đang lọc bất thường (${totalAnomalyMatches}) · Bỏ lọc`
+                          : `Có ${totalAnomalyMatches} trận có dấu hiệu bất thường`}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {groupsWithPending.length === 0 ? (
                     <div className="text-center p-6 text-xs text-muted-foreground border border-dashed rounded-lg space-y-2">
                       <p>
                         🎉 Tuyệt vời! Hiện không có trận nào của thành viên cần
@@ -3171,9 +3225,7 @@ const Groups = () => {
                       ) : null}
                     </div>
                   ) : (
-                    settlementData.groups
-                      ?.filter((g: any) => g.pendingCount > 0)
-                      .map((item: any) => {
+                    visibleGroups.map((item: any) => {
                         const payerGroups =
                           item.payerGroups ||
                           (() => {
@@ -3212,8 +3264,11 @@ const Groups = () => {
                                 item.pendingMatches || []
                               ).filter((m: any) => !m.isOwnerPayer);
                               const fullyCollectedMatchesInGroup =
-                                regularMatchesInGroup.filter(
-                                  (m: any) => m.isFullyCollected,
+                                regularMatchesInGroup.filter((m: any) =>
+                                  isMatchSafeForAutoPayout(
+                                    m,
+                                    regularMatchesInGroup,
+                                  ),
                                 );
                               const fullyCollectedAmountInGroup =
                                 fullyCollectedMatchesInGroup.reduce(
@@ -3408,10 +3463,20 @@ const Groups = () => {
                                   {/* 1. Regular Payers needing reimbursement */}
                                   {regularPayerGroups.map(
                                     (payerGroup: any, pIdx: number) => {
-                                      const payerMatches =
+                                      const payerMatchesAll =
                                         payerGroup.matches?.filter(
                                           (m: any) => !m.isOwnerPayer,
                                         ) || [];
+                                      const payerMatches = showOnlyAnomalies
+                                        ? payerMatchesAll.filter(
+                                            (m: any) =>
+                                              getMatchAnomalies(
+                                                m,
+                                                regularMatchesInGroup,
+                                              ).length > 0,
+                                          )
+                                        : payerMatchesAll;
+                                      if (payerMatches.length === 0) return null;
                                       const allPayerSelected =
                                         payerMatches.length > 0 &&
                                         payerMatches.every((m: any) =>
@@ -3498,8 +3563,15 @@ const Groups = () => {
 
                                           {/* Matches List for this Payer */}
                                           <div className="divide-y divide-border/50">
-                                            {payerGroup.matches?.map(
+                                            {payerMatches.map(
                                               (match: any) => {
+                                                const anomalies =
+                                                  settlementData.isSuperAdmin
+                                                    ? getMatchAnomalies(
+                                                        match,
+                                                        regularMatchesInGroup,
+                                                      )
+                                                    : [];
                                                 const matchDate = match.date
                                                   ? new Date(match.date)
                                                   : null;
@@ -3547,21 +3619,46 @@ const Groups = () => {
                                                           </span>
                                                         )}
                                                         {/* Collection Progress Badge */}
-                                                        {match.isFullyCollected ? (
+                                                        {match.isFullyCollected &&
+                                                        (match.manualCashAmount ||
+                                                          0) === 0 ? (
                                                           <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
                                                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                                            Đã thu đủ (
-                                                            {match.collectedAmount?.toLocaleString()}
-                                                            đ)
+                                                            Đã thu đủ PayOS (
+                                                            {formatVnd(
+                                                              match.payosCollectedAmount ??
+                                                                match.collectedAmount ??
+                                                                0,
+                                                            )}
+                                                            )
+                                                          </span>
+                                                        ) : match.isFullyCollected &&
+                                                          (match.manualCashAmount ||
+                                                            0) > 0 ? (
+                                                          <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+                                                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                                                            PayOS:{" "}
+                                                            {formatVnd(
+                                                              match.payosCollectedAmount ||
+                                                                0,
+                                                            )}
                                                           </span>
                                                         ) : match.collectedAmount >
                                                           0 ? (
                                                           <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
                                                             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                                                            Mới thu{" "}
-                                                            {match.collectedAmount?.toLocaleString()}{" "}
+                                                            Mới thu PayOS{" "}
+                                                            {(
+                                                              match.payosCollectedAmount ??
+                                                              match.collectedAmount ??
+                                                              0
+                                                            ).toLocaleString(
+                                                              "vi-VN",
+                                                            )}{" "}
                                                             /{" "}
-                                                            {match.totalAmount?.toLocaleString()}
+                                                            {match.totalAmount?.toLocaleString(
+                                                              "vi-VN",
+                                                            )}
                                                             đ (còn{" "}
                                                             {
                                                               match.pendingSharesCount
@@ -3575,6 +3672,22 @@ const Groups = () => {
                                                             (0đ)
                                                           </span>
                                                         )}
+
+                                                        {anomalies.map((anomaly) => (
+                                                          <span
+                                                            key={anomaly.code}
+                                                            title={anomaly.detail}
+                                                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium border ${
+                                                              anomaly.severity ===
+                                                              "critical"
+                                                                ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
+                                                                : "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                                                            }`}
+                                                          >
+                                                            <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                                                            {anomaly.label}
+                                                          </span>
+                                                        ))}
                                                       </div>
                                                     </div>
 
@@ -3768,6 +3881,8 @@ const Groups = () => {
                       })
                   )}
                 </div>
+                  );
+                })()}
               </TabsContent>
 
               {settlementData.isSuperAdmin ? (
@@ -3955,30 +4070,50 @@ const Groups = () => {
                     tiền & nội dung (không cần nhập tay).
                   </div>
 
-                  {/* Cảnh báo nếu có trận chưa thu đủ 100% tiền */}
-                  {settlementQr.matches.some(
-                    (m: any) => !m.isFullyCollected,
-                  ) && (
-                    <div className="w-full p-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs space-y-1">
-                      <div className="flex items-center gap-1.5 font-semibold">
-                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                        <span>
-                          Lưu ý: Có{" "}
-                          {
-                            settlementQr.matches.filter(
-                              (m: any) => !m.isFullyCollected,
-                            ).length
-                          }{" "}
-                          / {settlementQr.matches.length} trận chưa thu đủ 100%
-                          tiền từ thành viên.
-                        </span>
+                  {/* Cảnh báo nếu có trận chưa thu đủ hoặc có dấu hiệu bất thường */}
+                  {(() => {
+                    const uncollectedCount = settlementQr.matches.filter(
+                      (m: any) => !m.isFullyCollected,
+                    ).length;
+                    const qrAnomalyItems = settlementQr.matches.flatMap(
+                      (m: any) =>
+                        getMatchAnomalies(m, settlementQr.matches).map((a) => ({
+                          matchId: m.id,
+                          detail: a.detail,
+                          label: a.label,
+                          severity: a.severity,
+                        })),
+                    );
+                    if (uncollectedCount === 0 && qrAnomalyItems.length === 0) {
+                      return null;
+                    }
+                    return (
+                      <div className="w-full p-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs space-y-1.5">
+                        <div className="flex items-center gap-1.5 font-semibold">
+                          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                          <span>
+                            {uncollectedCount > 0
+                              ? `Lưu ý: Có ${uncollectedCount} / ${settlementQr.matches.length} trận chưa thu đủ tiền từ thành viên.`
+                              : `Lưu ý: Phát hiện ${qrAnomalyItems.length} dấu hiệu cần kiểm tra trước khi chuyển tiền.`}
+                          </span>
+                        </div>
+                        {qrAnomalyItems.length > 0 ? (
+                          <ul className="list-disc pl-5 space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                            {qrAnomalyItems.slice(0, 5).map((item, idx) => (
+                              <li key={`${item.matchId}_${idx}`}>
+                                <strong>{item.label}:</strong> {item.detail}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                            Hệ thống vẫn cho phép hoàn ứng trước nếu bạn đồng ý.
+                            Vui lòng kiểm tra kỹ trước khi xác nhận.
+                          </p>
+                        )}
                       </div>
-                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                        Hệ thống vẫn cho phép hoàn ứng trước nếu bạn đồng ý. Vui
-                        lòng kiểm tra kỹ trước khi xác nhận.
-                      </p>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* VietQR Image */}
                   <div className="relative group">

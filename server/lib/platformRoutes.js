@@ -590,6 +590,13 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           pendingMembers,
         } = shareSummary;
         const grossAmount = getMatchGrossAmount(m);
+        const subsidyAmount = Array.isArray(m?.expenseItems)
+          ? Math.round(
+              m.expenseItems
+                .filter((e) => e.type === "SUBSIDY")
+                .reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+            )
+          : 0;
         const expectedPayosAmount = totalShareAmount > 0
           ? payosCollectedAmount + manualCashAmount + pendingShareAmount
           : grossAmount;
@@ -636,6 +643,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           date: dateIso,
           totalAmount: grossAmount,
           grossAmount,
+          subsidyAmount,
           payerShareAmount,
           payerSharePaid,
           payerShareStatus,

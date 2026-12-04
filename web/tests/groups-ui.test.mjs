@@ -1,13 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mountPage, loadSource } from "./helpers.mjs";
+
+const loadGroupMocks = () => {
+  const bills = loadSource("../src/lib/bills.ts").exports;
+  return {
+    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
+    "@/lib/bills": bills,
+    "@/components/settlement/matchAnomalies": loadSource("../src/components/settlement/matchAnomalies.ts", {
+      "@/lib/bills": bills,
+    }).exports,
+  };
+};
 test("group creation requires a sport and navigates to new admin", async () => {
   const calls = [], navigation = [];
   const host = mountPage("Groups", { name: "New group" }, {
     "@/lib/api": { apiRequest: async (method, path, body) => { calls.push({ method, path, body }); return method === "GET" ? [] : { id: "new-aaaa" }; } },
     "@/hooks/use-toast": { toast() {} }, "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
-    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
-    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    ...loadGroupMocks(),
     "react-router-dom": { Link: "Link", useNavigate: () => (path) => navigation.push(path) },
     "firebase/auth": { signOut: async () => {} }, "@/lib/firebase": { auth: {} },
   });
@@ -37,8 +47,7 @@ test("Groups page isolates test groups in collapsible section and toggles test f
     },
     "@/hooks/use-toast": { toast() {} },
     "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
-    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
-    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    ...loadGroupMocks(),
     "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
     "firebase/auth": { signOut: async () => {} },
     "@/lib/firebase": { auth: {} },
@@ -77,8 +86,7 @@ test("bank balance input accepts millions and formats values in VND", async () =
     "@/lib/api": { apiRequest: async () => [] },
     "@/hooks/use-toast": { toast() {} },
     "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
-    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
-    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    ...loadGroupMocks(),
     "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
     "firebase/auth": { signOut: async () => {} },
     "@/lib/firebase": { auth: {} },
@@ -169,8 +177,7 @@ test("Platform Owner reconciliation tab renders fronted matches and OwnerReconci
     "@/lib/api": { apiRequest: async () => [] },
     "@/hooks/use-toast": { toast() {} },
     "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
-    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
-    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    ...loadGroupMocks(),
     "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
     "firebase/auth": { signOut: async () => {} },
     "@/lib/firebase": { auth: {} },
@@ -261,8 +268,7 @@ test("bank verification UI shows live diff before saving and before->after ledge
     "@/lib/api": { apiRequest: async () => [] },
     "@/hooks/use-toast": { toast() {} },
     "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
-    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
-    "@/lib/bills": loadSource("../src/lib/bills.ts").exports,
+    ...loadGroupMocks(),
     "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
     "firebase/auth": { signOut: async () => {} },
     "@/lib/firebase": { auth: {} },
@@ -273,5 +279,68 @@ test("bank verification UI shows live diff before saving and before->after ledge
   assert.ok(rendered.includes("Nguyễn Văn PayOS · Real Football · #998877"));
   assert.ok(rendered.includes("1.000.000"));
   assert.ok(rendered.includes("1.250.000"));
+});
+
+test("matchAnomalies flags manual cash, bank shortfall, share mismatch, group fallback, duplicate, and guards auto-payout", () => {
+  const bills = loadSource("../src/lib/bills.ts").exports;
+  const { getMatchAnomalies, isMatchSafeForAutoPayout } = loadSource("../src/components/settlement/matchAnomalies.ts", {
+    "@/lib/bills": bills,
+  }).exports;
+
+  const clean = {
+    id: "m-clean",
+    date: "2026-12-03T10:00:00.000Z",
+    grossAmount: 1000000,
+    netPayoutAmount: 900000,
+    totalShareAmount: 1000000,
+    payosCollectedAmount: 800000,
+    ownerAutoPaidAmount: 100000,
+    manualCashAmount: 0,
+    isFullyCollected: true,
+    isManagerPayer: false,
+    payoutRecipient: { accountNumber: "1234", source: "account" },
+  };
+  assert.equal(getMatchAnomalies(clean, [clean]).length, 0);
+  assert.equal(isMatchSafeForAutoPayout(clean, [clean]), true);
+
+  const subsidized = {
+    id: "m-sub",
+    date: "2026-12-01T10:00:00.000Z",
+    grossAmount: 1000000,
+    subsidyAmount: 200000,
+    netPayoutAmount: 800000,
+    totalShareAmount: 800000,
+    payosCollectedAmount: 800000,
+    ownerAutoPaidAmount: 0,
+    manualCashAmount: 0,
+    isFullyCollected: true,
+    isManagerPayer: true,
+  };
+  assert.equal(getMatchAnomalies(subsidized, [subsidized]).length, 0);
+
+  const bad1 = {
+    id: "m-bad-1",
+    date: "2026-12-04T10:00:00.000Z",
+    grossAmount: 1000000,
+    netPayoutAmount: 900000,
+    totalShareAmount: 950000,
+    payosCollectedAmount: 700000,
+    ownerAutoPaidAmount: 0,
+    manualCashAmount: 200000,
+    manualCashMembers: [{ name: "Minh", amount: 200000 }],
+    isFullyCollected: true,
+    isManagerPayer: false,
+    payoutRecipient: { accountNumber: "999", source: "group" },
+  };
+  const bad2 = { ...bad1, id: "m-bad-2", date: "2026-12-04T12:00:00.000Z" };
+  const codes = Array.from(getMatchAnomalies(bad1, [bad1, bad2]), (a) => a.code);
+  assert.deepEqual(codes, [
+    "MANUAL_CASH",
+    "BANK_SHORTFALL",
+    "SHARE_MISMATCH",
+    "GROUP_FALLBACK_ACCOUNT",
+    "DUPLICATE_MATCH",
+  ]);
+  assert.equal(isMatchSafeForAutoPayout(bad1, [bad1, bad2]), false);
 });
 
