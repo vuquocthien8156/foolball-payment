@@ -241,6 +241,8 @@ const Groups = () => {
   const balanceEditingRef = useRef(false);
   const balanceSavingRef = useRef(false);
 
+  const formatVnd = (amount: number) => `${Math.round(amount).toLocaleString("vi-VN")} VND`;
+
   const formatBalanceTime = (value?: string | null) => {
     const date = value ? new Date(value) : null;
     if (!date || Number.isNaN(date.getTime())) return "";
@@ -289,7 +291,8 @@ const Groups = () => {
 
   const handleActualBalanceChange = (val: string) => {
     balanceEditingRef.current = true;
-    setBalanceDraft(val.replace(/\D/g, ""));
+    const digits = val.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+    setBalanceDraft(digits);
   };
 
   // Delete Group State
@@ -2569,7 +2572,7 @@ const Groups = () => {
                               Tổng chi phí sân:
                             </p>
                             <p className="text-base sm:text-lg font-bold text-foreground">
-                              {totalGrossAmount.toLocaleString()} VND
+                              {formatVnd(totalGrossAmount)}
                             </p>
                             <p className="text-[10px] text-muted-foreground">
                               {settlementData.summary?.pendingMatchesCount || 0} trận chờ hoàn
@@ -2581,7 +2584,7 @@ const Groups = () => {
                               Đã thu PayOS:
                             </p>
                             <p className="text-base sm:text-lg font-bold text-emerald-700 dark:text-emerald-400">
-                              {totalCollectedAmount.toLocaleString()} VND
+                              {formatVnd(totalCollectedAmount)}
                             </p>
                             <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80">
                               Đã vào tài khoản
@@ -2593,7 +2596,7 @@ const Groups = () => {
                               Tổng chưa thu:
                             </p>
                             <p className="text-base sm:text-lg font-bold text-amber-700 dark:text-amber-400">
-                              {totalUncollectedAmount.toLocaleString()} VND
+                              {formatVnd(totalUncollectedAmount)}
                             </p>
                             <p className="text-[10px] text-amber-700/80 dark:text-amber-400/80">
                               {uncollectedMatchesCount} trận chưa thu đủ
@@ -2605,7 +2608,7 @@ const Groups = () => {
                               Cần hoàn ứng sân:
                             </p>
                             <p className="text-base sm:text-lg font-bold text-blue-700 dark:text-blue-400">
-                              {totalPendingAmount.toLocaleString()} VND
+                              {formatVnd(totalPendingAmount)}
                             </p>
                             <p className="text-[10px] text-blue-700/80 dark:text-blue-400/80">
                               {settlementData.summary?.pendingGroupsCount || 0} nhóm chờ hoàn
@@ -2615,13 +2618,13 @@ const Groups = () => {
 
                         {/* Bank Reconciliation & Liquidity Check Card */}
                         <Card className="p-3.5 border rounded-xl bg-gradient-to-br from-background to-muted/30 shadow-xs space-y-3">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-2.5">
-                            <div className="flex items-center gap-2">
-                              <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b pb-2.5">
+                            <div className="flex items-start gap-2 min-w-0 flex-1">
+                              <div className="p-1.5 rounded-lg bg-primary/10 text-primary shrink-0">
                                 <Wallet className="h-4 w-4" />
                               </div>
-                              <div>
-                                <div className="flex items-center gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                   <h4 className="text-xs font-bold text-foreground">
                                     Đối soát số dư thực tế trong App Ngân Hàng
                                   </h4>
@@ -2651,12 +2654,12 @@ const Groups = () => {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2 w-full sm:w-auto">
-                              <div className="relative flex-1 sm:w-56">
+                            <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0">
+                              <div className="relative flex-1 sm:flex-none sm:w-64">
                                 <Input
                                   type="text"
                                   inputMode="numeric"
-                                  placeholder="Nhập số dư ngân hàng..."
+                                  placeholder="VD: 5.000.000"
                                   value={
                                     balanceDraft
                                       ? Number(balanceDraft).toLocaleString("vi-VN")
@@ -2667,28 +2670,35 @@ const Groups = () => {
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter") e.currentTarget.blur();
                                   }}
-                                  className="h-8 text-xs pr-7 font-mono font-semibold"
+                                  className={`h-8 text-xs font-mono font-semibold tabular-nums ${
+                                    balanceDraft || serverBalance !== null ? "pr-16" : "pr-11"
+                                  }`}
                                 />
-                                {(balanceDraft || serverBalance !== null) && (
-                                  <button
-                                    type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => {
-                                      setBalanceDraft("");
-                                      saveBalanceToDb("");
-                                    }}
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                                    title="Xóa"
-                                  >
-                                    <X className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
+                                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                                  <span className="text-[11px] font-semibold text-muted-foreground select-none pointer-events-none">
+                                    VND
+                                  </span>
+                                  {(balanceDraft || serverBalance !== null) && (
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() => {
+                                        setBalanceDraft("");
+                                        saveBalanceToDb("");
+                                      }}
+                                      className="text-muted-foreground hover:text-foreground"
+                                      title="Xóa"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="h-8 text-xs px-2.5"
+                                className="h-8 text-xs px-2.5 shrink-0"
                                 disabled={!balanceDraftDirty || savingBalance}
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => saveBalanceToDb(balanceDraft)}
@@ -2729,22 +2739,22 @@ const Groups = () => {
                                   }`}
                                 >
                                   {isSufficient
-                                    ? `Dư an toàn: +${balanceDiff.toLocaleString()} VND`
-                                    : `Thiếu hụt: -${Math.abs(balanceDiff).toLocaleString()} VND`}
+                                    ? `Dư an toàn: +${formatVnd(balanceDiff)}`
+                                    : `Thiếu hụt: -${formatVnd(Math.abs(balanceDiff))}`}
                                 </Badge>
                               </div>
 
                               <p className="text-[11px] leading-relaxed opacity-90">
                                 {isSufficient ? (
                                   <>
-                                    Số dư ngân hàng hiện tại (<strong>{numericBankBalance.toLocaleString()} VND</strong>) lớn hơn tổng số tiền cần chuyển hoàn ứng sân (<strong>{totalPendingAmount.toLocaleString()} VND</strong>). Bạn hoàn toàn có thể yên tâm quét QR chuyển khoản hoàn tiền.
+                                    Số dư ngân hàng hiện tại (<strong>{formatVnd(numericBankBalance)}</strong>) lớn hơn tổng số tiền cần chuyển hoàn ứng sân (<strong>{formatVnd(totalPendingAmount)}</strong>). Bạn hoàn toàn có thể yên tâm quét QR chuyển khoản hoàn tiền.
                                   </>
                                 ) : (
                                   <>
-                                    Số dư ngân hàng hiện tại (<strong>{numericBankBalance.toLocaleString()} VND</strong>) <strong>không đủ</strong> để hoàn tiền ứng sân (<strong>{totalPendingAmount.toLocaleString()} VND</strong>).
+                                    Số dư ngân hàng hiện tại (<strong>{formatVnd(numericBankBalance)}</strong>) <strong>không đủ</strong> để hoàn tiền ứng sân (<strong>{formatVnd(totalPendingAmount)}</strong>).
                                     {totalUncollectedAmount > 0 ? (
                                       <span className="block mt-1 text-amber-800 dark:text-amber-200">
-                                        💡 <strong>Nguyên nhân chính:</strong> Hiện vẫn còn <strong>{totalUncollectedAmount.toLocaleString()} VND</strong> tiền sân từ thành viên chưa thanh toán qua PayOS ({uncollectedMatchesCount} trận chưa thu đủ). Hãy nhắc thành viên thanh toán trước khi hoàn tiền.
+                                        💡 <strong>Nguyên nhân chính:</strong> Hiện vẫn còn <strong>{formatVnd(totalUncollectedAmount)}</strong> tiền sân từ thành viên chưa thanh toán qua PayOS ({uncollectedMatchesCount} trận chưa thu đủ). Hãy nhắc thành viên thanh toán trước khi hoàn tiền.
                                       </span>
                                     ) : (
                                       <span className="block mt-1 text-rose-800 dark:text-rose-200">
@@ -2825,8 +2835,8 @@ const Groups = () => {
                                           }`}
                                         >
                                           {entry.type === "set"
-                                            ? `= ${amount.toLocaleString("vi-VN")}`
-                                            : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${Math.abs(delta).toLocaleString("vi-VN")}`}
+                                            ? `= ${formatVnd(amount)}`
+                                            : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatVnd(Math.abs(delta))}`}
                                         </span>
                                       </div>
                                     );
@@ -2846,9 +2856,7 @@ const Groups = () => {
                         Tiền đợi Super Admin hoàn lại:
                       </p>
                       <p className="text-xl font-bold text-amber-700 dark:text-amber-400">
-                        {settlementData.summary?.waitingForSuperAdminAmount?.toLocaleString() ||
-                          0}{" "}
-                        VND
+                        {formatVnd(settlementData.summary?.waitingForSuperAdminAmount || 0)}
                       </p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">
                         {settlementData.summary?.waitingForSuperAdminCount ||

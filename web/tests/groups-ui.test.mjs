@@ -58,3 +58,35 @@ test("Groups page isolates test groups in collapsible section and toggles test f
   assert.equal(patchCall.body.isTest, false);
 });
 
+test("bank balance input accepts millions and formats values in VND", async () => {
+  const host = mountPage("Groups", {
+    loading: false,
+    groups: [],
+    settlementOpen: true,
+    settlementData: {
+      isSuperAdmin: true,
+      summary: { totalPendingAmount: 1500000, totalGrossAmount: 2000000, totalCollectedAmount: 1500000, totalUncollectedAmount: 500000 },
+      groups: [],
+      bankLedger: [],
+    },
+    serverBalance: 5000000,
+    balanceDraft: "5000000",
+  }, {
+    "@/lib/api": { apiRequest: async () => [] },
+    "@/hooks/use-toast": { toast() {} },
+    "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
+    "@/lib/groups": loadSource("../src/lib/groups.ts").exports,
+    "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
+    "firebase/auth": { signOut: async () => {} },
+    "@/lib/firebase": { auth: {} },
+  });
+  await host.flush({ runEffects: true });
+  host.page.handleActualBalanceChange("12.345.678");
+  assert.equal(host.states.get("balanceDraft"), "12345678");
+  host.page.handleActualBalanceChange("005000000");
+  assert.equal(host.states.get("balanceDraft"), "5000000");
+  const rendered = JSON.stringify(host.render());
+  assert.ok(rendered.includes("5.000.000"));
+  assert.ok(rendered.includes("1.500.000 VND"));
+});
+
