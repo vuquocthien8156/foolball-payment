@@ -251,11 +251,109 @@ async function computeGroupElo(members, matches, getShares) {
   };
 }
 
+/**
+ * Resolve a player's ELO rating with fallback to BASE_ELO (1000).
+ * @param {number|undefined|null} rawElo
+ * @param {number|undefined|null} fallbackElo
+ * @returns {number}
+ */
+function resolvePlayerElo(rawElo, fallbackElo) {
+  if (typeof rawElo === "number" && Number.isFinite(rawElo)) return Math.round(rawElo);
+  if (typeof fallbackElo === "number" && Number.isFinite(fallbackElo)) return Math.round(fallbackElo);
+  return BASE_ELO;
+}
+
+/**
+ * Load member names and ELO ratings from Firestore for all members in teamsConfig.
+ * @param {FirebaseFirestore.Firestore} db
+ * @param {Array} teams
+ * @returns {Promise<Map<string, { name?: string, elo?: number }>>}
+ */
+async function loadTeamMemberInfoMap(db, teams = []) {
+  const infoById = new Map();
+  const ids = new Set();
+
+  for (const t of teams) {
+    for (const m of (t.members || [])) {
+      if (!m?.id) continue;
+      ids.add(m.id);
+      const prev = infoById.get(m.id) || {};
+      infoById.set(m.id, {
+        name: m.name || prev.name,
+        elo: typeof m.elo === "number" && Number.isFinite(m.elo) ? m.elo : prev.elo,
+      });
+    }
+  }
+
+  const uniqueIds = Array.from(ids);
+  if (uniqueIds.length === 0 || !db) return infoById;
+
+  const docs = await Promise.all(
+    uniqueIds.map((id) => db.collection("members").doc(id).get().catch(() => null))
+  );
+  for (const d of docs) {
+    if (d && d.exists) {
+      const data = d.data() || {};
+      const prev = infoById.get(d.id) || {};
+      infoById.set(d.id, {
+        name: data.name || data.nickname || prev.name || "Không rõ",
+        elo: typeof data.elo === "number" && Number.isFinite(data.elo) ? data.elo : prev.elo,
+      });
+    }
+  }
+
+  return infoById;
+}
+
+/**
+ * Format team lineup breakdown for Slack including per-player ELO, team total/avg ELO, and match total ELO.
+ * @param {Array} teams
+ * @param {Map<string, { name?: string, elo?: number }>} [memberInfoById]
+ * @returns {string}
+ */
+function formatTeamsLineupSlack(teams = [], memberInfoById = new Map()) {
+  const nonEmptyTeams = (teams || []).filter((t) => (t.members || []).length > 0);
+  if (nonEmptyTeams.length === 0) return "";
+
+  const teamEntries = nonEmptyTeams.map((t, idx) => {
+    const teamIcon = idx === 0 ? "🔵" : idx === 1 ? "🔴" : "🟡";
+    const resolvedMembers = (t.members || []).map((m) => {
+      const info = memberInfoById instanceof Map ? memberInfoById.get(m.id) : memberInfoById?.[m.id];
+      return {
+        name: info?.name || m.name || "Không rõ",
+        elo: resolvePlayerElo(info?.elo, m.elo),
+      };
+    });
+    const totalElo = resolvedMembers.reduce((sum, m) => sum + m.elo, 0);
+    const avgElo = Math.round(totalElo / resolvedMembers.length);
+    const lines = resolvedMembers
+      .map((m) => `   👤 ${m.name} (⚡ ${m.elo})`)
+      .join("\n");
+
+    return {
+      totalElo,
+      markdown: `${teamIcon} *${t.name}* (${resolvedMembers.length} người · ⚡ Tổng ELO: *${totalElo}* · TB: ${avgElo}):\n${lines}`,
+    };
+  });
+
+  const matchTotalElo = teamEntries.reduce((sum, te) => sum + te.totalElo, 0);
+  const body = teamEntries.map((te) => te.markdown).join("\n\n");
+  if (teamEntries.length < 2) return body;
+
+  const diffSuffix = teamEntries.length === 2
+    ? ` · Chênh lệch: *${Math.abs(teamEntries[0].totalElo - teamEntries[1].totalElo)} ELO*`
+    : "";
+  return `${body}\n\n📊 *Tổng ELO cả trận:* *${matchTotalElo}*${diffSuffix}`;
+}
+
 module.exports = {
   BASE_ELO,
   K_FACTOR,
   calculateEloDelta,
   getEloTier,
-  computeGroupElo
+  computeGroupElo,
+  resolvePlayerElo,
+  loadTeamMemberInfoMap,
+  formatTeamsLineupSlack,
 };
 

@@ -344,3 +344,63 @@ test("matchAnomalies flags manual cash, bank shortfall, share mismatch, group fa
   assert.equal(isMatchSafeForAutoPayout(bad1, [bad1, bad2]), false);
 });
 
+test("Groups settlement modal renders pending matches without crashing", async () => {
+  const host = mountPage("Groups", {
+    loading: false,
+    groups: [],
+    settlementOpen: true,
+    settlementTab: "pending",
+    settlementData: {
+      isSuperAdmin: true,
+      summary: {
+        pendingMatchesCount: 1,
+        totalPendingAmount: 1000000,
+        totalGrossAmount: 1000000,
+        totalCollectedAmount: 1000000,
+        totalUncollectedAmount: 0,
+      },
+      groups: [
+        {
+          groupId: "g-1",
+          groupName: "Football Test Settlement",
+          managerName: "Thien",
+          managerEmail: "thien@example.com",
+          pendingCount: 1,
+          pendingAmount: 1000000,
+          pendingMatches: [
+            {
+              id: "m-pending-1",
+              date: "2026-12-04T12:00:00.000Z",
+              venueName: "Sân Test",
+              grossAmount: 1000000,
+              totalAmount: 1000000,
+              netPayoutAmount: 1000000,
+              totalShareAmount: 1000000,
+              payosCollectedAmount: 1000000,
+              ownerAutoPaidAmount: 0,
+              manualCashAmount: 0,
+              isFullyCollected: true,
+              isManagerPayer: true,
+              isOwnerPayer: false,
+            },
+          ],
+        },
+      ],
+      bankLedger: [],
+    },
+  }, {
+    "@/lib/api": { apiRequest: async () => [] },
+    "@/hooks/use-toast": { toast() {} },
+    "@/hooks/usePlatformAccount": { usePlatformAccount: () => ({ account: { role: "owner" } }) },
+    ...loadGroupMocks(),
+    "react-router-dom": { Link: "Link", useNavigate: () => () => {} },
+    "firebase/auth": { signOut: async () => {} },
+    "@/lib/firebase": { auth: {} },
+  });
+  await host.flush({ runEffects: true });
+  const rendered = JSON.stringify(host.render());
+  assert.ok(rendered.includes("Football Test Settlement"));
+  assert.ok(rendered.includes("Sân Test"));
+});
+
+

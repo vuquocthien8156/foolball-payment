@@ -3253,6 +3253,10 @@ const Groups = () => {
                             return Array.from(map.values());
                           })();
 
+                        const regularMatchesInGroup = (
+                          item.pendingMatches || []
+                        ).filter((m: any) => !m.isOwnerPayer);
+
                         return (
                           <Card
                             key={item.groupId}
@@ -3260,9 +3264,6 @@ const Groups = () => {
                           >
                             {/* Group Header */}
                             {(() => {
-                              const regularMatchesInGroup = (
-                                item.pendingMatches || []
-                              ).filter((m: any) => !m.isOwnerPayer);
                               const fullyCollectedMatchesInGroup =
                                 regularMatchesInGroup.filter((m: any) =>
                                   isMatchSafeForAutoPayout(

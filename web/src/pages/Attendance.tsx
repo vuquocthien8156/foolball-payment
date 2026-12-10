@@ -776,7 +776,11 @@ const Attendance = () => {
         teamsConfig: teamsWithMembers.map((t) => ({
           id: t.id,
           name: t.name,
-          members: t.members.map((m) => ({ id: m.id, name: m.name })),
+          members: t.members.map((m) => ({
+            id: m.id,
+            name: m.name,
+            ...(typeof m.elo === "number" ? { elo: m.elo } : {}),
+          })),
         })),
       });
       setIsPasscodeDialogOpen(false);

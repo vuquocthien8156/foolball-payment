@@ -25,6 +25,11 @@ const { deliverBillNotifications } = require("./lib/billNotifications");
 const { createAuthMiddleware, resolveGroupRole } = require("./lib/auth");
 const { createGroupTargets } = require("./lib/groupTargets");
 const {
+  resolvePlayerElo,
+  loadTeamMemberInfoMap,
+  formatTeamsLineupSlack,
+} = require("./lib/elo");
+const {
   DEFAULT_GROUP_ID,
   groupIdOf,
   isValidGroupId,
@@ -1523,16 +1528,22 @@ apiRoutes.post("/teams/propose", async (req, res) => {
     }
 
     const token = generateToken();
+    const memberInfoById = await loadTeamMemberInfoMap(db, teamsConfig);
 
     // Sanitize teamsConfig — only keep fields we care about, nest nulls instead of undefined.
     const cleanTeams = teamsConfig.map((t) => ({
       id: String(t.id || ""),
       name: String(t.name || ""),
       members: Array.isArray(t.members)
-        ? t.members.map((m) => ({
-            id: String(m.id || ""),
-            name: String(m.name || ""),
-          }))
+        ? t.members.map((m) => {
+            const id = String(m.id || "");
+            const info = memberInfoById.get(id);
+            return {
+              id,
+              name: String(m.name || info?.name || ""),
+              elo: resolvePlayerElo(info?.elo, m.elo),
+            };
+          })
         : [],
     }));
 
@@ -1547,14 +1558,8 @@ apiRoutes.post("/teams/propose", async (req, res) => {
       },
     });
 
-    // Build Slack message with team breakdown.
-    const lines = cleanTeams
-      .filter((t) => t.members.length > 0)
-      .map((t, idx) => {
-        const teamIcon = idx === 0 ? "🔵" : idx === 1 ? "🔴" : "🟡";
-        const names = t.members.map((m) => `   👤 ${m.name}`).join("\n");
-        return `${teamIcon} *${t.name}* (${t.members.length}):\n${names}`;
-      });
+    // Build Slack message with team breakdown and ELO ratings.
+    const teamDisplay = formatTeamsLineupSlack(cleanTeams, memberInfoById);
 
     const lockUrl = `${publicUrlFor(groupId, slack.PUBLIC_WEB_URL)}/team-locked?token=${token}&matchId=${matchId}`;
 
@@ -1566,7 +1571,7 @@ apiRoutes.post("/teams/propose", async (req, res) => {
             headerText: "🏃 Đội hình đề xuất",
             bodyMarkdown: `<!here>\n📅 Trận *${slack.formatMatchDate(match.date)}*${
               match.venueName ? `\n📍 ${match.venueName}` : ""
-            }\n\n${lines.join("\n\n")}\n\n👇 Bấm nút bên dưới để chốt đội hình:`,
+            }${teamDisplay ? `\n\n${teamDisplay}` : ""}\n\n👇 Bấm nút bên dưới để chốt đội hình:`,
             cta: {
               label: "Chốt đội hình",
               url: lockUrl,
@@ -1703,47 +1708,15 @@ apiRoutes.post("/teams/lock", async (req, res) => {
     const matchAfter = matchSnapAfter.data();
     const groupId = groupIdOf(matchAfter);
 
-    const nameByMemberId = new Map();
-    for (const t of (result.proposedTeams || [])) {
-      for (const m of (t.members || [])) {
-        if (m.id && m.name) nameByMemberId.set(m.id, m.name);
-      }
-    }
+    const memberInfoById = await loadTeamMemberInfoMap(db, [
+      ...(result.proposedTeams || []),
+      ...(matchAfter.teamsConfig || []),
+    ]);
 
-    const allMemberIds = (matchAfter.teamsConfig || [])
-      .flatMap((t) => (t.members || []).map((m) => m.id))
-      .filter(Boolean);
-
-    const missingIds = allMemberIds.filter((id) => !nameByMemberId.has(id));
-    if (missingIds.length > 0) {
-      const memberDocs = await Promise.all(
-        missingIds.map((id) =>
-          db.collection("members").doc(id).get().catch(() => null)
-        )
-      );
-      for (const d of memberDocs) {
-        if (d && d.exists) {
-          nameByMemberId.set(
-            d.id,
-            d.data().name || d.data().nickname || "Không rõ"
-          );
-        }
-      }
-    }
-
-    const teamBreakdown = (matchAfter.teamsConfig || [])
-      .filter((t) => (t.members || []).length > 0)
-      .map((t, idx) => {
-        const teamIcon = idx === 0 ? "🔵" : idx === 1 ? "🔴" : "🟡";
-        const names = (t.members || [])
-          .map((m) => {
-            const name = nameByMemberId.get(m.id) || m.name || "Không rõ";
-            return `   👤 ${name}`;
-          })
-          .join("\n");
-        return `${teamIcon} *${t.name}* (${(t.members || []).length}):\n${names}`;
-      })
-      .join("\n\n");
+    const teamBreakdown = formatTeamsLineupSlack(
+      matchAfter.teamsConfig || [],
+      memberInfoById
+    );
 
     const teamSummary = (matchAfter.teamsConfig || [])
       .filter((t) => (t.members || []).length > 0)

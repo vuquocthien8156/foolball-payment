@@ -8,6 +8,7 @@ import { loadCjs } from "./load-cjs.mjs";
 import { startRouter } from "./http-harness.mjs";
 import groups from "../../server/lib/groups.js";
 import { createFakeFirestore, Timestamp } from "./fake-firestore.mjs";
+const eloHelpers = loadCjs("../../server/lib/elo.js");
 const source = fs.readFileSync(new URL("../../server/index.js", import.meta.url), "utf8");
 const root = ts.createSourceFile("index.js", source, ts.ScriptTarget.Latest, true);
 function extract(name, context) {
@@ -39,12 +40,13 @@ function setup(t, extra = {}) {
   });
   const pushes = [], slackCalls = [];
   const firestore = () => fake.db;
-  const context = { ...groups, process: { env: {} },
+  const context = { ...groups, ...eloHelpers, process: { env: {} },
     createGroupTargets: () => ({ getSlackTarget: async (gid) => gid === groups.DEFAULT_GROUP_ID ? { webhookUrl: "https://hook.test.invalid" } : null }),
     admin: { firestore }, FieldValue: fake.FieldValue, FieldPath: { documentId: () => "__name__" }, Timestamp, Date, Set, Map,
+    generateToken: () => "test-token-123",
     console: { log() {}, error() {} }, TZ: "Asia/Ho_Chi_Minh",
     cfg: { TIMEZONE: "Asia/Ho_Chi_Minh", QUEUE_STALE_HOURS: 24, ATTENDANCE_WARN_HOURS_BEFORE_CLOSE: 4, REMINDER_DAILY_THRESHOLD_DAYS: 5 },
-    slack: { PUBLIC_WEB_URL: "https://web.test/public", formatMatchDate: () => "Demo date", formatMatchDateOnly: () => "Demo date", formatVnd: String,
+    slack: { PUBLIC_WEB_URL: "https://web.test/public", formatMatchDate: () => "Demo date", formatMatchDateOnly: () => "Demo date", formatTimestamp: () => "09:00 10/12", formatVnd: String,
       sendBlock: async (payload) => { slackCalls.push(payload); return true; }, postToSlack: async (payload) => { slackCalls.push(payload); return true; } },
     sendPushToTokens: async (tokens, payload) => { pushes.push({ tokens, payload }); return { successCount: tokens.length, failureCount: 0 }; },
     chunkArray: (items, count) => Array.from({ length: Math.ceil(items.length / count) }, (_, i) => items.slice(i * count, (i + 1) * count)),
@@ -53,7 +55,7 @@ function setup(t, extra = {}) {
   context.recordMemberAction = extract("recordMemberAction", context);
   const call = async (name, body) => {
     const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-    await extract(name, context)({ body }, res);
+    await extract(name, context)({ body, get: () => "test-agent", headers: {}, ip: "127.0.0.1" }, res);
     return res;
   };
   return { ...fake, context, call, pushes, slackCalls, job: (name) => extract(name, context)() };
@@ -179,4 +181,51 @@ test("server imports Firestore sentinels without legacy namespace statics", () =
   assert.equal(sentinels.Timestamp, Timestamp);
   assert.equal(sentinels.FieldPath.documentId(), "__name__");
   assert.doesNotMatch(source, /admin\.firestore\.(?:FieldValue|Timestamp|FieldPath)/);
+});
+
+test("teams/propose and teams/lock include total ELO and per-player ELO in Slack messages", async (t) => {
+  const host = setup(t, {
+    "matches/a": { status: "PUBLISHED", date: Timestamp.fromMillis(Date.now() + 86400000), totalAmount: 10000 },
+    "members/a": { name: "Nguyễn Văn A", elo: 1120 },
+    "members/a2": { name: "Trần Văn B", elo: 980 },
+    "members/b1": { name: "Lê Văn C", elo: 1040 },
+  });
+  const proposeRes = await host.call("/teams/propose", {
+    matchId: "a",
+    passcode: "fake-passcode",
+    teamsConfig: [
+      {
+        id: "A",
+        name: "Đội A",
+        members: [
+          { id: "a", name: "Nguyễn Văn A" },
+          { id: "a2", name: "Trần Văn B" },
+        ],
+      },
+      {
+        id: "B",
+        name: "Đội B",
+        members: [{ id: "b1", name: "Lê Văn C" }],
+      },
+    ],
+  });
+  assert.equal(proposeRes.statusCode, 200);
+  assert.equal(host.slackCalls.length, 1);
+  const proposeMsg = host.slackCalls[0].bodyMarkdown;
+  assert.ok(proposeMsg.includes("Nguyễn Văn A") && proposeMsg.includes("1120"), proposeMsg);
+  assert.ok(proposeMsg.includes("Trần Văn B") && proposeMsg.includes("980"), proposeMsg);
+  assert.ok(proposeMsg.includes("Lê Văn C") && proposeMsg.includes("1040"), proposeMsg);
+  assert.ok(proposeMsg.includes("2100"), `Expected team A total ELO 2100 in:\n${proposeMsg}`);
+  assert.ok(proposeMsg.includes("1040"), `Expected team B total ELO 1040 in:\n${proposeMsg}`);
+  assert.ok(proposeMsg.includes("3140"), `Expected match total ELO 3140 in:\n${proposeMsg}`);
+
+  const lockRes = await host.call("/teams/lock", {
+    matchId: "a",
+    token: proposeRes.body.token,
+  });
+  assert.equal(lockRes.statusCode, 200);
+  assert.equal(host.slackCalls.length, 2);
+  const lockMsg = host.slackCalls[1].bodyMarkdown;
+  assert.ok(lockMsg.includes("1120") && lockMsg.includes("980") && lockMsg.includes("1040"), lockMsg);
+  assert.ok(lockMsg.includes("2100") && lockMsg.includes("3140"), lockMsg);
 });
