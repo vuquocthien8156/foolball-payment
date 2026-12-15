@@ -43,6 +43,8 @@ import {
 import { db } from "@/lib/firebase";
 import { ensureNotificationToken } from "@/lib/notifications";
 import { formatMatchDateTime } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 
 interface TopHighlight {
   mvpName: string;
@@ -64,6 +66,7 @@ const SharedBillsPublicPortal = ({
   groupId: string;
   group: any;
 }) => {
+  const { t, intlLocale } = useLanguage();
   const [data, setData] = useState<{ bills: any[]; payout: any } | null>(null);
   const [loading, setLoading] = useState(true);
   const [copiedAcc, setCopiedAcc] = useState(false);
@@ -190,7 +193,7 @@ const SharedBillsPublicPortal = ({
         }),
       });
       const resData = await res.json();
-      if (!res.ok) throw new Error(resData.error || "Không thể tạo liên kết thanh toán PayOS");
+      if (!res.ok) throw new Error(resData.error || t("portal.createPayLinkFailed"));
       if (resData.checkoutUrl) {
         setCheckoutModal({
           open: true,
@@ -201,7 +204,7 @@ const SharedBillsPublicPortal = ({
         });
       }
     } catch (err: any) {
-      alert(err.message || "Lỗi tạo thanh toán");
+      alert(err.message || t("portal.createPayError"));
     } finally {
       setIsPayingPayOS(false);
     }
@@ -210,7 +213,7 @@ const SharedBillsPublicPortal = ({
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <p className="text-muted-foreground">Đang tải thông tin nhóm...</p>
+        <p className="text-muted-foreground">{t("portal.sharedLoading")}</p>
       </div>
     );
   }
@@ -227,14 +230,15 @@ const SharedBillsPublicPortal = ({
     <div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
       <div className="max-w-3xl mx-auto px-4 py-8 space-y-8">
         <header className="text-center space-y-3">
-          <div className="flex justify-center">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <PublicGroupSwitcher currentSubPath="public" />
+            <PublicLanguageSwitcher />
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight">
-            {group?.name || "Chia sẻ chi phí"}
+            {group?.name || t("portal.sharedDefaultTitle")}
           </h1>
           <p className="text-sm text-slate-500">
-            Trang công khai theo dõi và thanh toán các khoản thu của nhóm.
+            {t("portal.sharedSubtitle")}
           </p>
         </header>
 
@@ -246,16 +250,16 @@ const SharedBillsPublicPortal = ({
           <CardHeader className="bg-primary/5 pb-4 border-b">
             <CardTitle className="text-lg flex items-center gap-2">
               <CreditCard className="h-5 w-5 text-primary" />
-              Thanh toán phần của bạn (Gom nợ nhiều kỳ)
+              {t("portal.sharedPayBoxTitle")}
             </CardTitle>
             <CardDescription>
-              Chọn tên thành viên để xem danh sách các kỳ nợ và thanh toán tự động qua PayOS hoặc VietQR.
+              {t("portal.sharedPayBoxDesc")}
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-5 space-y-5">
             <div>
               <label htmlFor="member-select" className="text-xs font-semibold text-slate-600 block mb-1.5 uppercase tracking-wider">
-                1. Chọn tên của bạn:
+                {t("portal.selectYourName")}
               </label>
               <select
                 id="member-select"
@@ -263,7 +267,7 @@ const SharedBillsPublicPortal = ({
                 onChange={(e) => setSelectedMemberId(e.target.value)}
                 className="w-full rounded-lg border border-input bg-white px-3 py-2.5 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary font-medium"
               >
-                <option value="">-- Bấm để chọn tên thành viên --</option>
+                <option value="">{t("portal.selectMemberPlaceholder")}</option>
                 {allMembers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -277,15 +281,15 @@ const SharedBillsPublicPortal = ({
                 <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 text-sm flex items-center gap-3">
                   <Check className="h-5 w-5 text-emerald-600 shrink-0" />
                   <div>
-                    <p className="font-semibold">Tuyệt vời, {selectedMemberName}!</p>
-                    <p className="text-xs text-emerald-700 mt-0.5">Bạn không còn khoản nợ nào đang chờ thanh toán.</p>
+                    <p className="font-semibold">{t("portal.noDebtsTitle", { name: selectedMemberName })}</p>
+                    <p className="text-xs text-emerald-700 mt-0.5">{t("portal.noDebtsDesc")}</p>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-4 pt-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                      2. Chọn các kỳ cần thanh toán ({selectedAllocationKeys.size}/{memberUnpaidAllocations.length}):
+                      {t("portal.selectPeriods", { selected: selectedAllocationKeys.size, total: memberUnpaidAllocations.length })}
                     </span>
                     <Button
                       size="sm"
@@ -293,7 +297,7 @@ const SharedBillsPublicPortal = ({
                       className="h-7 text-xs font-medium"
                       onClick={toggleSelectAll}
                     >
-                      {selectedAllocationKeys.size === memberUnpaidAllocations.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}
+                      {selectedAllocationKeys.size === memberUnpaidAllocations.length ? t("portal.unselectAll") : t("portal.selectAll")}
                     </Button>
                   </div>
 
@@ -317,12 +321,12 @@ const SharedBillsPublicPortal = ({
                             <div>
                               <p className="font-medium text-sm text-slate-900">{alloc.billTitle}</p>
                               {alloc.billingDate ? (
-                                <p className="text-xs text-slate-500">Kỳ: {alloc.billingDate}</p>
+                                <p className="text-xs text-slate-500">{t("portal.periodLabel", { date: alloc.billingDate })}</p>
                               ) : null}
                             </div>
                           </div>
                           <span className="font-mono font-semibold text-sm">
-                            {alloc.amountVnd.toLocaleString("vi-VN")} VND
+                            {alloc.amountVnd.toLocaleString(intlLocale)} VND
                           </span>
                         </div>
                       );
@@ -333,9 +337,9 @@ const SharedBillsPublicPortal = ({
                   {totalSelected > 0 ? (
                     <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-4">
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-slate-700">Tổng tiền đã chọn ({selectedAllocations.length} kỳ):</span>
+                        <span className="text-sm font-medium text-slate-700">{t("portal.totalSelected", { count: selectedAllocations.length })}</span>
                         <span className="text-2xl font-black text-primary font-mono">
-                          {totalSelected.toLocaleString("vi-VN")} VND
+                          {totalSelected.toLocaleString(intlLocale)} VND
                         </span>
                       </div>
 
@@ -349,12 +353,12 @@ const SharedBillsPublicPortal = ({
                           {isPayingPayOS ? (
                             <>
                               <Loader2 className="h-4 w-4 animate-spin" />
-                              Đang chuyển cổng PayOS…
+                              {t("portal.redirectingPayOS")}
                             </>
                           ) : (
                             <>
                               <CreditCard className="h-4 w-4" />
-                              Thanh toán tự động qua PayOS
+                              {t("portal.payWithPayOS")}
                             </>
                           )}
                         </Button>
@@ -363,20 +367,20 @@ const SharedBillsPublicPortal = ({
                       {vietQrUrl && payout?.accountNumber ? (
                         <div className="pt-3 border-t border-primary/10 space-y-3">
                           <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider text-center">
-                            Hoặc quét VietQR chuyển khoản (Số tiền đã tự động điền {totalSelected.toLocaleString("vi-VN")} VND):
+                            {t("portal.orScanQr", { amount: totalSelected.toLocaleString(intlLocale) })}
                           </p>
                           <div className="flex flex-col sm:flex-row items-center justify-center gap-5">
                             <div className="rounded-xl border bg-white p-2 shadow-sm shrink-0">
                               <img
                                 src={vietQrUrl}
-                                alt="VietQR Chuyển khoản"
+                                alt={t("portal.qrAlt")}
                                 className="w-48 h-auto rounded-lg"
                               />
                             </div>
                             <div className="space-y-2 text-xs sm:text-left text-center">
-                              <p><span className="text-slate-500">Ngân hàng:</span> <strong>{payout.bankName || payout.bankBin}</strong></p>
+                              <p><span className="text-slate-500">{t("portal.bankLabel")}</span> <strong>{payout.bankName || payout.bankBin}</strong></p>
                               <p className="flex items-center justify-center sm:justify-start gap-1.5">
-                                <span className="text-slate-500">Số tài khoản:</span>
+                                <span className="text-slate-500">{t("portal.accountNoLabel")}</span>
                                 <strong className="font-mono text-sm">{payout.accountNumber}</strong>
                                 <Button
                                   size="sm"
@@ -388,12 +392,12 @@ const SharedBillsPublicPortal = ({
                                     setTimeout(() => setCopiedAcc(false), 2000);
                                   }}
                                 >
-                                  {copiedAcc ? "Đã chép" : "Chép STK"}
+                                  {copiedAcc ? t("portal.copiedAcc") : t("portal.copyAcc")}
                                 </Button>
                               </p>
                               <p className="flex items-center justify-center sm:justify-start gap-1.5">
-                                <span className="text-slate-500">Số tiền:</span>
-                                <strong className="font-mono text-sm text-primary">{totalSelected.toLocaleString("vi-VN")} VND</strong>
+                                <span className="text-slate-500">{t("portal.amountLabel")}</span>
+                                <strong className="font-mono text-sm text-primary">{totalSelected.toLocaleString(intlLocale)} VND</strong>
                                 <Button
                                   size="sm"
                                   variant="ghost"
@@ -404,11 +408,11 @@ const SharedBillsPublicPortal = ({
                                     setTimeout(() => setCopiedAmount(false), 2000);
                                   }}
                                 >
-                                  {copiedAmount ? "Đã chép" : "Chép tiền"}
+                                  {copiedAmount ? t("portal.copiedAmount") : t("portal.copyAmount")}
                                 </Button>
                               </p>
-                              <p><span className="text-slate-500">Chủ tài khoản:</span> <strong>{payout.accountHolder || "—"}</strong></p>
-                              <p className="text-[11px] text-slate-400">Nội dung CK: <strong className="text-slate-600">{memoTransfer}</strong></p>
+                              <p><span className="text-slate-500">{t("portal.accountHolderLabel")}</span> <strong>{payout.accountHolder || "—"}</strong></p>
+                              <p className="text-[11px] text-slate-400">{t("portal.transferMemoLabel")} <strong className="text-slate-600">{memoTransfer}</strong></p>
                             </div>
                           </div>
                         </div>
@@ -419,7 +423,7 @@ const SharedBillsPublicPortal = ({
               )
             ) : (
               <p className="text-xs text-slate-400 italic text-center py-2">
-                👆 Hãy chọn tên của bạn ở trên để hệ thống tự động gom các kỳ nợ và tạo lệnh thanh toán.
+                {t("portal.selectNameHint")}
               </p>
             )}
           </CardContent>
@@ -428,11 +432,11 @@ const SharedBillsPublicPortal = ({
         {/* Group Open Bills Transparency List */}
         <div className="space-y-4">
           <h2 className="text-lg font-bold flex items-center justify-between">
-            <span>Tất cả khoản thu đang mở ({bills.length})</span>
+            <span>{t("portal.openBillsTitle", { count: bills.length })}</span>
           </h2>
           {!bills.length ? (
             <Card className="p-8 text-center text-slate-500 border-dashed">
-              Không có khoản thu nào đang chờ thanh toán.
+              {t("portal.noOpenBills")}
             </Card>
           ) : (
             bills.map((bill) => (
@@ -443,19 +447,19 @@ const SharedBillsPublicPortal = ({
                       <CardTitle className="text-lg">{bill.title}</CardTitle>
                       <CardDescription>
                         {bill.dueDate ? (
-                          <>Hạn thanh toán: <strong className="text-slate-700">{bill.dueDate}</strong></>
+                          <>{t("portal.dueDateLabel")} <strong className="text-slate-700">{bill.dueDate}</strong></>
                         ) : null}
                       </CardDescription>
                     </div>
                     <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
-                      {bill.amountVnd.toLocaleString("vi-VN")} VND
+                      {bill.amountVnd.toLocaleString(intlLocale)} VND
                     </span>
                   </div>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Danh sách thành viên:
+                      {t("portal.membersListLabel")}
                     </p>
                     <div className="divide-y rounded-lg border bg-white">
                       {(bill.allocations || []).map((a: any) => (
@@ -466,7 +470,7 @@ const SharedBillsPublicPortal = ({
                           <span className="font-medium">{a.name}</span>
                           <div className="flex items-center gap-3">
                             <span className="font-mono">
-                              {a.amountVnd.toLocaleString("vi-VN")} VND
+                              {a.amountVnd.toLocaleString(intlLocale)} VND
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded text-xs font-medium ${
@@ -478,10 +482,10 @@ const SharedBillsPublicPortal = ({
                               }`}
                             >
                               {a.state === "paid"
-                                ? "Đã trả"
+                                ? t("portal.statePaid")
                                 : a.state === "covered_by_payer"
-                                  ? "Đã tính phần ứng"
-                                  : "Chưa trả"}
+                                  ? t("portal.stateCovered")
+                                  : t("portal.stateUnpaid")}
                             </span>
                           </div>
                         </div>
@@ -514,6 +518,7 @@ const SharedBillsPublicPortal = ({
 const PublicPortal = () => {
   const { groupId, group } = useGroup();
   const groupPath = useGroupPath();
+  const { t, lang } = useLanguage();
   if (groupKindOf(group) === "shared_bills") {
     return <SharedBillsPublicPortal groupId={groupId} group={group} />;
   }
@@ -696,7 +701,7 @@ const PublicPortal = () => {
             topScorerPeer: topRatingEntry ? topRatingEntry[1].peer : 0,
             topScorerAdmin: topRatingEntry ? topRatingEntry[1].admin : 0,
             hasAdminScore: topRatingEntry ? topRatingEntry[1].hasAdmin : false,
-            matchDateLabel: formatMatchDateTime(matchDate),
+            matchDateLabel: formatMatchDateTime(matchDate, lang),
           };
           break;
         }
@@ -815,7 +820,7 @@ const PublicPortal = () => {
             <Loader2 className="h-8 w-8 animate-spin" />
           </div>
           <p className="text-foreground font-semibold">
-            Đang tải dữ liệu mới nhất...
+            {t("portal.loadingLatest")}
           </p>
         </div>
       </div>
@@ -826,8 +831,9 @@ const PublicPortal = () => {
     <div className="min-h-screen animated-gradient flex items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center mb-8 space-y-3">
-          <div className="flex justify-center">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <PublicGroupSwitcher currentSubPath="public" />
+            <PublicLanguageSwitcher />
           </div>
           <div className="inline-flex items-center justify-center p-4 bg-primary rounded-2xl shadow-card">
             <Trophy className="h-10 w-10 text-white" />
@@ -836,7 +842,7 @@ const PublicPortal = () => {
             {group?.name || "Bún Pay"}
           </h1>
           <p className="text-muted-foreground">
-            Vui lòng chọn hành động bạn muốn thực hiện.
+            {t("portal.chooseAction")}
           </p>
         </div>
 
@@ -1017,9 +1023,9 @@ const PublicPortal = () => {
                     <Trophy className="h-6 w-6" />
                   </div>
                   <div>
-                    <CardTitle className="text-xl">Bảng xếp hạng ELO</CardTitle>
+                    <CardTitle className="text-xl">{t("portal.eloCardTitle")}</CardTitle>
                     <CardDescription>
-                      Xem chi tiết thứ hạng, điểm ELO, tỉ lệ thắng và phong độ của từng cầu thủ.
+                      {t("portal.eloCardDesc")}
                     </CardDescription>
                   </div>
                 </CardHeader>
@@ -1034,9 +1040,9 @@ const PublicPortal = () => {
                   <CalendarCheck className="h-6 w-6 text-white" />
                 </div>
                 <div>
-                  <CardTitle className="text-xl">Điểm danh</CardTitle>
+                  <CardTitle className="text-xl">{t("portal.attendanceCardTitle")}</CardTitle>
                   <CardDescription>
-                    Xác nhận tham gia trận đấu sắp tới.
+                    {t("portal.attendanceCardDesc")}
                   </CardDescription>
                 </div>
               </CardHeader>
@@ -1050,9 +1056,9 @@ const PublicPortal = () => {
                   <CreditCard className="h-6 w-6 text-white" />
                 </div>
                 <div>
-                  <CardTitle className="text-xl">Thanh toán</CardTitle>
+                  <CardTitle className="text-xl">{t("portal.payCardTitle")}</CardTitle>
                   <CardDescription>
-                    Xem và thanh toán các khoản nợ.
+                    {t("portal.payCardDesc")}
                   </CardDescription>
                 </div>
               </CardHeader>
@@ -1066,9 +1072,9 @@ const PublicPortal = () => {
                     <TrendingUp className="h-6 w-6 text-white" />
                   </div>
                   <div>
-                    <CardTitle className="text-xl">Xem lịch sử trận</CardTitle>
+                    <CardTitle className="text-xl">{t("portal.ratingsCardTitle")}</CardTitle>
                     <CardDescription>
-                      Ratings, MVP/ấn tượng và live notes của các trận đã đấu.
+                      {t("portal.ratingsCardDesc")}
                     </CardDescription>
                   </div>
                 </CardHeader>

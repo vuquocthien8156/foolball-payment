@@ -43,6 +43,7 @@ import {
   Award
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface EloLeaderboardCardProps {
   maxDisplay?: number;
@@ -57,6 +58,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
 }) => {
   const { groupId, group } = useGroup();
   const groupPath = useGroupPath();
+  const { t, intlLocale } = useLanguage();
   const [snapshot, setSnapshot] = useState<GroupEloSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -96,7 +98,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
             const data = d.data();
             return {
               memberId: d.id,
-              name: data.name || "Cầu thủ",
+              name: data.name || t("common.player"),
               nickname: data.nickname || "",
               avatarUrl: data.avatarUrl,
               inactive: !!data.inactive,
@@ -165,7 +167,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
     return (
       <span
         key={idx}
-        title={isW ? "Thắng" : isD ? "Hòa" : "Thua"}
+        title={isW ? t("elo.winLabel") : isD ? t("elo.drawLabel") : t("elo.lossLabel")}
         className={cn(
           "inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold shadow-xs",
           isW && "bg-emerald-500 text-white",
@@ -191,14 +193,14 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-xl font-bold tracking-tight">
-                    Bảng Xếp Hạng ELO
+                    {t("elo.title")}
                   </h2>
                   <Badge variant="secondary" className="bg-white/25 text-white border-none text-[11px] font-medium">
-                    Toàn bộ Active
+                    {t("elo.allActive")}
                   </Badge>
                 </div>
                 <p className="text-xs text-white/90 mt-0.5">
-                  Điểm số phong độ cộng/trừ theo kết quả thắng, thua, hoà từng trận
+                  {t("elo.subtitle")}
                 </p>
               </div>
             </div>
@@ -211,7 +213,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                 className="bg-white/95 hover:bg-white text-orange-950 font-semibold shadow-sm w-fit self-end sm:self-auto"
               >
                 <Link to={groupPath("public/elo")}>
-                  <span>Xem BXH Chi tiết</span>
+                  <span>{t("elo.viewFullBtn")}</span>
                   <ChevronRight className="ml-1 h-4 w-4" />
                 </Link>
               </Button>
@@ -225,12 +227,12 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
               <div className="inline-block animate-spin">
                 <Sparkles className="h-6 w-6 text-amber-500" />
               </div>
-              <p className="text-sm">Đang tải bảng xếp hạng ELO...</p>
+              <p className="text-sm">{t("elo.loading")}</p>
             </div>
           ) : rankings.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
               <Shield className="h-8 w-8 mx-auto mb-2 opacity-40" />
-              <p className="text-sm">Chưa có dữ liệu ELO cho nhóm này.</p>
+              <p className="text-sm">{t("elo.empty")}</p>
             </div>
           ) : (
             <>
@@ -266,7 +268,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           </span>
                         </div>
                         <p className="text-[10px] text-muted-foreground mt-1 font-medium">
-                          {top3[1].winRate}% WR ({top3[1].wins}T)
+                          {top3[1].winRate}% WR ({top3[1].wins}{t("elo.winShort")})
                         </p>
                       </div>
                     )}
@@ -284,7 +286,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           {top3[0].name.charAt(0)}
                         </div>
                         <Badge className="bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40 text-[10px] font-semibold py-0 px-1.5 mb-1">
-                          Quán quân
+                          {t("elo.champion")}
                         </Badge>
                         <div className="min-h-[2.75rem] sm:min-h-[3rem] flex flex-col items-center justify-center w-full px-0.5">
                           <p className="font-extrabold text-xs sm:text-base text-foreground text-center break-words leading-tight max-w-full">
@@ -302,7 +304,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-400 mt-1">
-                          {top3[0].winRate}% WR ({top3[0].wins}T)
+                          {top3[0].winRate}% WR ({top3[0].wins}{t("elo.winShort")})
                         </p>
                       </div>
                     )}
@@ -335,7 +337,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           </span>
                         </div>
                         <p className="text-[10px] text-muted-foreground mt-1 font-medium">
-                          {top3[2].winRate}% WR ({top3[2].wins}T)
+                          {top3[2].winRate}% WR ({top3[2].wins}{t("elo.winShort")})
                         </p>
                       </div>
                     )}
@@ -347,7 +349,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Tìm thành viên theo tên..."
+                  placeholder={t("elo.searchPlaceholder")}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="pl-9 h-9 text-sm bg-muted/30"
@@ -397,7 +399,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                                 tier.bgBadge
                               )}
                             >
-                              {tier.label}
+                              {t(`elo.tiers.${member.tier}` as any)}
                             </Badge>
                           </div>
 
@@ -424,13 +426,13 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                         {/* Row 2: Match stats on left | Recent Form badges on right */}
                         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                           <div className="flex items-center gap-1.5 min-w-0 text-[11px] sm:text-xs">
-                            <span className="whitespace-nowrap font-medium">{member.matchesPlayed} trận</span>
+                            <span className="whitespace-nowrap font-medium">{member.matchesPlayed} {t("common.matches")}</span>
                             <span>•</span>
                             <span className="whitespace-nowrap text-emerald-600 dark:text-emerald-400 font-semibold">
-                              {member.wins}T
+                              {member.wins}{t("elo.winShort")}
                             </span>
-                            <span className="whitespace-nowrap">{member.draws}H</span>
-                            <span className="whitespace-nowrap text-rose-500">{member.losses}B</span>
+                            <span className="whitespace-nowrap">{member.draws}{t("elo.drawShort")}</span>
+                            <span className="whitespace-nowrap text-rose-500">{member.losses}{t("elo.lossShort")}</span>
                             <span>•</span>
                             <span className="whitespace-nowrap font-medium text-foreground">
                               {member.winRate}% WR
@@ -454,7 +456,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                 <div className="pt-2 text-center border-t">
                   <Button asChild variant="ghost" size="sm" className="w-full text-xs font-semibold text-primary">
                     <Link to={groupPath("public/elo")}>
-                      Xem toàn bộ {rankings.length} thành viên & lịch sử phong độ
+                      {t("elo.viewAllMembers", { count: rankings.length })}
                       <ChevronRight className="ml-1 h-3.5 w-3.5" />
                     </Link>
                   </Button>
@@ -486,12 +488,12 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           TIER_CONFIG[selectedMember.tier]?.bgBadge
                         )}
                       >
-                        {TIER_CONFIG[selectedMember.tier]?.icon} {TIER_CONFIG[selectedMember.tier]?.label}
+                        {TIER_CONFIG[selectedMember.tier]?.icon} {t(`elo.tiers.${selectedMember.tier}` as any)}
                       </Badge>
                     </div>
                     {selectedMember.nickname && (
                       <DialogDescription className="text-xs">
-                        Biệt danh: {selectedMember.nickname}
+                        {t("elo.nickname", { nickname: selectedMember.nickname })}
                       </DialogDescription>
                     )}
                   </div>
@@ -501,21 +503,21 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
               {/* Stats Overview Grid */}
               <div className="grid grid-cols-3 gap-2.5 my-3">
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-center">
-                  <p className="text-xs text-muted-foreground">Hạng hiện tại</p>
+                  <p className="text-xs text-muted-foreground">{t("elo.currentRank")}</p>
                   <p className="text-2xl font-black text-amber-600 dark:text-amber-400">
                     #{selectedMember.rank}
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 text-center">
-                  <p className="text-xs text-muted-foreground">Điểm ELO</p>
+                  <p className="text-xs text-muted-foreground">{t("elo.eloPoints")}</p>
                   <p className="text-2xl font-black text-primary">
                     {selectedMember.elo}
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-center">
-                  <p className="text-xs text-muted-foreground">Tỉ lệ Thắng</p>
+                  <p className="text-xs text-muted-foreground">{t("elo.winRate")}</p>
                   <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
                     {selectedMember.winRate}%
                   </p>
@@ -525,26 +527,26 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
               {/* Detailed Breakdown */}
               <div className="space-y-2 text-sm bg-muted/40 p-3 rounded-xl border">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground">Tổng số trận tham gia:</span>
-                  <span className="font-bold">{selectedMember.matchesPlayed} trận</span>
+                  <span className="text-muted-foreground">{t("elo.totalMatches")}</span>
+                  <span className="font-bold">{selectedMember.matchesPlayed} {t("common.matches")}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground">Kết quả chi tiết:</span>
+                  <span className="text-muted-foreground">{t("elo.detailedResults")}</span>
                   <div className="flex items-center gap-2 font-medium">
-                    <span className="text-emerald-600">{selectedMember.wins} Thắng</span>
+                    <span className="text-emerald-600">{selectedMember.wins} {t("elo.winLabel")}</span>
                     <span>•</span>
-                    <span className="text-amber-600">{selectedMember.draws} Hòa</span>
+                    <span className="text-amber-600">{selectedMember.draws} {t("elo.drawLabel")}</span>
                     <span>•</span>
-                    <span className="text-rose-600">{selectedMember.losses} Thua</span>
+                    <span className="text-rose-600">{selectedMember.losses} {t("elo.lossLabel")}</span>
                   </div>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground">Phong độ 5 trận gần nhất:</span>
+                  <span className="text-muted-foreground">{t("elo.recentForm5")}</span>
                   <div className="flex items-center gap-1">
                     {selectedMember.recentForm.length > 0 ? (
                       selectedMember.recentForm.map((f, i) => renderFormBadge(f, i))
                     ) : (
-                      <span className="text-muted-foreground">Chưa có</span>
+                      <span className="text-muted-foreground">{t("elo.noneYet")}</span>
                     )}
                   </div>
                 </div>
@@ -554,7 +556,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
               <div className="space-y-2 mt-4">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <History className="h-4 w-4 text-primary" />
-                  <span>Lịch sử thay đổi ELO qua các trận</span>
+                  <span>{t("elo.historyTitle")}</span>
                 </div>
 
                 {selectedMember.history && selectedMember.history.length > 0 ? (
@@ -578,15 +580,15 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                                   !isWin && !isDraw && "bg-rose-600 hover:bg-rose-600 text-white"
                                 )}
                               >
-                                {isWin ? "THẮNG" : isDraw ? "HÒA" : "THUA"}
+                                {isWin ? t("elo.winUpper") : isDraw ? t("elo.drawUpper") : t("elo.lossUpper")}
                               </Badge>
                               <span className="font-medium text-foreground truncate">
                                 {h.teamName} vs {h.opponentName}
                               </span>
                             </div>
                             <p className="text-[11px] text-muted-foreground mt-0.5">
-                              {h.date ? new Date(h.date).toLocaleDateString("vi-VN") : "Trận đấu"}
-                              {h.scoreLabel && ` • Tỉ lệ tiền: ${h.scoreLabel}`}
+                              {h.date ? new Date(h.date).toLocaleDateString(intlLocale) : t("common.match")}
+                              {h.scoreLabel && ` • ${t("elo.scoreRatio", { label: h.scoreLabel })}`}
                             </p>
                           </div>
 
@@ -613,7 +615,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground text-center py-4">
-                    Chưa có lịch sử đấu được ghi nhận.
+                    {t("elo.noHistory")}
                   </p>
                 )}
               </div>

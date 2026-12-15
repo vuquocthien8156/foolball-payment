@@ -7,11 +7,14 @@ import { Loader2, CheckCircle2, XCircle, ArrowLeft, Calendar, ShieldCheck } from
 import { postApiJson } from "@/lib/api";
 import { MATCH_TZ } from "@/lib/utils";
 import { FireConfetti } from "@/components/FireConfetti";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 
 type Status = "loading" | "success" | "error";
 
 const TeamLocked = () => {
   const groupPath = useGroupPath();
+  const { t, intlLocale } = useLanguage();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [status, setStatus] = useState<Status>("loading");
@@ -24,7 +27,7 @@ const TeamLocked = () => {
 
     if (!token || !matchId) {
       setStatus("error");
-      setErrorMsg("Thiếu thông tin xác thực trong liên kết. Vui lòng kiểm tra lại link Slack.");
+      setErrorMsg(t("teamLocked.missingParams"));
       return;
     }
 
@@ -36,10 +39,10 @@ const TeamLocked = () => {
         const ts = (data as any)?.lockedTeam?.lockedAt;
         if (ts?._seconds) {
           const d = new Date(ts._seconds * 1000);
-          setLockedAt(d.toLocaleString("vi-VN", { timeZone: MATCH_TZ }));
+          setLockedAt(d.toLocaleString(intlLocale, { timeZone: MATCH_TZ }));
         } else if (ts) {
           setLockedAt(
-            new Date().toLocaleString("vi-VN", { timeZone: MATCH_TZ })
+            new Date().toLocaleString(intlLocale, { timeZone: MATCH_TZ })
           );
         }
         setStatus("success");
@@ -47,7 +50,7 @@ const TeamLocked = () => {
         if (cancelled) return;
         setStatus("error");
         setErrorMsg(
-          err instanceof Error ? err.message : "Không thể chốt đội hình. Vui lòng thử lại sau."
+          err instanceof Error ? err.message : t("teamLocked.lockFailed")
         );
       }
     })();
@@ -58,7 +61,10 @@ const TeamLocked = () => {
   }, [searchParams]);
 
   return (
-    <div className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 overflow-hidden">
+    <div className="relative min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center px-4 gap-4 overflow-hidden">
+      <div className="relative z-10 max-w-md w-full flex justify-end">
+        <PublicLanguageSwitcher variant="on-primary" />
+      </div>
       {/* Decorative ambient background glows */}
       <div className="absolute top-1/4 left-1/4 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 translate-x-1/2 translate-y-1/2 w-[400px] h-[400px] bg-amber-500/10 rounded-full blur-[150px] pointer-events-none" />
@@ -75,10 +81,10 @@ const TeamLocked = () => {
               </div>
               <div className="space-y-2">
                 <h1 className="text-xl font-bold tracking-tight text-white animate-pulse">
-                  Đang chốt đội hình...
+                  {t("teamLocked.lockingTitle")}
                 </h1>
                 <p className="text-sm text-slate-400">
-                  Hệ thống đang ghi nhận danh sách đội hình trận đấu. Vui lòng đợi trong giây lát.
+                  {t("teamLocked.lockingDesc")}
                 </p>
               </div>
             </div>
@@ -97,10 +103,10 @@ const TeamLocked = () => {
 
               <div className="space-y-2">
                 <h1 className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-300 tracking-tight">
-                  Chốt đội hình thành công!
+                  {t("teamLocked.successTitle")}
                 </h1>
                 <p className="text-sm text-slate-300 leading-relaxed max-w-sm mx-auto">
-                  Danh sách đội hình đề xuất đã được chính thức xác nhận và lưu vào cấu hình trận đấu.
+                  {t("teamLocked.successDesc")}
                 </p>
               </div>
 
@@ -109,14 +115,14 @@ const TeamLocked = () => {
                 <div className="bg-slate-950/60 border border-slate-800/60 rounded-lg py-3 px-4 flex items-center justify-center gap-3 text-slate-300 mx-auto max-w-[280px]">
                   <Calendar className="h-4 w-4 text-emerald-400" />
                   <span className="text-xs font-mono font-medium">
-                    Lúc: {lockedAt}
+                    {t("teamLocked.atTime", { time: lockedAt })}
                   </span>
                 </div>
               )}
 
               <div className="flex items-center justify-center gap-2 text-xs text-slate-400 bg-slate-950/30 py-2 px-3 rounded-full w-fit mx-auto border border-slate-900/50">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Một thông báo xác nhận đã được gửi vào Slack</span>
+                <span>{t("teamLocked.slackSent")}</span>
               </div>
 
               <div className="pt-2">
@@ -125,7 +131,7 @@ const TeamLocked = () => {
                   className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold shadow-[0_4px_14px_rgba(16,185,129,0.3)] transition-all duration-300 group"
                 >
                   <ArrowLeft className="h-4 w-4 mr-2 transition-transform group-hover:-translate-x-1" />
-                  Về trang điểm danh
+                  {t("teamLocked.backToAttendance")}
                 </Button>
               </div>
             </div>
@@ -142,7 +148,7 @@ const TeamLocked = () => {
 
               <div className="space-y-2">
                 <h1 className="text-2xl font-bold text-red-400 tracking-tight">
-                  Không thể chốt đội hình
+                  {t("teamLocked.errorTitle")}
                 </h1>
                 <p className="text-sm text-slate-300 leading-relaxed px-2">
                   {errorMsg}
@@ -156,7 +162,7 @@ const TeamLocked = () => {
                   className="w-full border-slate-800 bg-slate-950/50 hover:bg-slate-900 text-slate-300 hover:text-white transition-all duration-300 group"
                 >
                   <ArrowLeft className="h-4 w-4 mr-2 transition-transform group-hover:-translate-x-1" />
-                  Về trang điểm danh
+                  {t("teamLocked.backToAttendance")}
                 </Button>
               </div>
             </div>

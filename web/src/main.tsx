@@ -3,12 +3,15 @@ import App from "./App.tsx";
 import "./index.css";
 import { AuthProvider } from "./contexts/AuthContext";
 import { PWAInstallProvider } from "./contexts/PWAInstallContext";
+import { LanguageProvider } from "./contexts/LanguageContext";
 
 
 createRoot(document.getElementById("root")!).render(
-  <AuthProvider>
-    <PWAInstallProvider>
-      <App />
-    </PWAInstallProvider>
-  </AuthProvider>
+  <LanguageProvider>
+    <AuthProvider>
+      <PWAInstallProvider>
+        <App />
+      </PWAInstallProvider>
+    </AuthProvider>
+  </LanguageProvider>
 );

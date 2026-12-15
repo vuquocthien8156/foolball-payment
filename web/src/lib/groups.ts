@@ -37,7 +37,28 @@ export function getGroupEmoji(group?: { id?: string; sport?: string; kind?: stri
   return "🏆";
 }
 
-export function getMatchNoun(sport?: string | null): { single: string; capitalized: string; venue: string } {
+export function getMatchNoun(
+  sport?: string | null,
+  lang: "vi" | "en" | "zh" = "vi"
+): { single: string; capitalized: string; venue: string } {
+  if (lang === "en") {
+    if (sport === "badminton") {
+      return { single: "badminton session", capitalized: "Badminton session", venue: "badminton court" };
+    }
+    if (sport === "pickleball") {
+      return { single: "pickleball session", capitalized: "Pickleball session", venue: "pickleball court" };
+    }
+    return { single: "match", capitalized: "Match", venue: "pitch" };
+  }
+  if (lang === "zh") {
+    if (sport === "badminton") {
+      return { single: "羽毛球场次", capitalized: "羽毛球场次", venue: "羽毛球馆" };
+    }
+    if (sport === "pickleball") {
+      return { single: "匹克球场次", capitalized: "匹克球场次", venue: "匹克球场" };
+    }
+    return { single: "比赛", capitalized: "比赛", venue: "球场" };
+  }
   if (sport === "badminton") {
     return { single: "buổi cầu", capitalized: "Buổi cầu", venue: "sân cầu lông" };
   }

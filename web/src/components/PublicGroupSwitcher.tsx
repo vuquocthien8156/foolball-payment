@@ -21,6 +21,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 export interface VisitedGroupItem {
   id: string;
@@ -96,6 +97,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
 }) => {
   const navigate = useNavigate();
   const { groupId, group } = useGroup();
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [visitedGroups, setVisitedGroups] = useState<VisitedGroupItem[]>([]);
 
@@ -150,7 +152,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
             : "bg-background/90 hover:bg-background text-foreground border border-border/80 hover:border-primary/50 shadow-xs",
           className
         )}
-        title="Chuyển đổi giữa các nhóm bạn đã tham gia"
+        title={t("switcher.tooltip")}
       >
         <span className="text-sm shrink-0">{currentEmoji}</span>
         <span className="max-w-[130px] sm:max-w-[200px] truncate font-semibold">
@@ -165,7 +167,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
                 : "bg-primary/10 text-primary"
             )}
           >
-            {visitedGroups.length} nhóm
+            {t("switcher.groupsCount", { count: visitedGroups.length })}
           </span>
         )}
         <ChevronDown
@@ -186,14 +188,14 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
             <div className="flex items-center justify-between">
               <SheetTitle className="text-base sm:text-lg font-bold flex items-center gap-2">
                 <Layers className="h-5 w-5 text-primary" />
-                <span>Nhóm của bạn</span>
+                <span>{t("switcher.yourGroups")}</span>
               </SheetTitle>
               <Badge variant="outline" className="text-xs bg-muted/50">
-                {visitedGroups.length} nhóm trên thiết bị
+                {t("switcher.onDeviceCount", { count: visitedGroups.length })}
               </Badge>
             </div>
             <SheetDescription className="text-xs text-muted-foreground">
-              Danh sách các nhóm bạn đã mở trên máy này. Chạm để chuyển nhanh mà không cần tìm lại link chat.
+              {t("switcher.description")}
             </SheetDescription>
           </SheetHeader>
 
@@ -201,7 +203,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
           <div className="space-y-2 overflow-y-auto max-h-[50vh] pr-1 py-1">
             {visitedGroups.length === 0 ? (
               <div className="text-center p-6 border border-dashed rounded-xl text-xs text-muted-foreground">
-                Chưa có nhóm nào được lưu. Khi bạn mở các link nhóm qua Zalo hay Telegram, nhóm sẽ tự động xuất hiện ở đây.
+                {t("switcher.empty")}
               </div>
             ) : (
               visitedGroups.map((g) => {
@@ -234,11 +236,11 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
                         <div className="flex items-center gap-2 text-muted-foreground text-[11px] truncate">
                           {savedMemberName ? (
                             <span className="text-primary font-medium truncate">
-                              Bạn: {savedMemberName}
+                              {t("switcher.youPrefix", { name: savedMemberName })}
                             </span>
                           ) : (
                             <span className="truncate">
-                              {g.kind === "shared_bills" ? "Chia tiền dùng chung" : "Thể thao"}
+                              {g.kind === "shared_bills" ? t("switcher.sharedBills") : t("switcher.sports")}
                             </span>
                           )}
                           <span>•</span>
@@ -251,7 +253,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
                       {isCurrent ? (
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                           <Check className="h-3 w-3" />
-                          Đang xem
+                          {t("switcher.viewing")}
                         </span>
                       ) : (
                         <Button
@@ -260,7 +262,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
                           className="h-8 px-2 text-xs font-medium text-primary hover:bg-primary/10"
                           onClick={() => handleSwitch(g.id)}
                         >
-                          Chuyển <ArrowRight className="h-3 w-3 ml-1" />
+                          {t("switcher.switchBtn")} <ArrowRight className="h-3 w-3 ml-1" />
                         </Button>
                       )}
 
@@ -269,7 +271,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
                           size="icon"
                           variant="ghost"
                           className="h-8 w-8 text-muted-foreground hover:text-destructive rounded-full"
-                          title="Xóa nhóm khỏi danh sách máy này"
+                          title={t("switcher.removeTitle")}
                           onClick={(e) => handleRemove(e, g.id)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -284,7 +286,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
 
           <div className="pt-2 border-t text-[11px] text-muted-foreground flex items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-            <span>Mở bất kỳ link nhóm công khai nào trên Zalo/Telegram để tự động thêm nhóm đó vào app.</span>
+            <span>{t("switcher.footerHint")}</span>
           </div>
         </SheetContent>
       </Sheet>

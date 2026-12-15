@@ -53,6 +53,8 @@ import {
 } from "@/components/ui/collapsible";
 import { AggregatedStat, aggregateLiveStats } from "@/lib/liveStats";
 import { useActionConfigs } from "@/hooks/useActionConfigs";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 
 interface Match {
   id: string;
@@ -116,17 +118,17 @@ interface CombinedRatingData extends RatingData {
 
 const MIN_MVP_VOTES = 2;
 
-const eventLabels: Record<string, string> = {
-  goal: "Bàn thắng",
-  assist: "Kiến tạo",
-  save_gk: "Cản phá GK",
-  tackle: "Tackle/Chặn",
-  dribble: "Qua người",
-  foul: "Phạm lỗi",
-  yellow: "Thẻ vàng",
-  red: "Thẻ đỏ",
-  note: "Ghi chú",
-};
+const EVENT_KEYS = new Set([
+  "goal",
+  "assist",
+  "save_gk",
+  "tackle",
+  "dribble",
+  "foul",
+  "yellow",
+  "red",
+  "note",
+]);
 
 const topByField = (
   stats: (AggregatedStat & { name: string })[],
@@ -139,10 +141,14 @@ const topByField = (
 
 const PublicRatings = () => {
   const { groupId } = useGroup();
+  const { t, lang, intlLocale } = useLanguage();
   const { labelMap, weights, loading: actionsLoading } = useActionConfigs();
   const labelFor = useCallback(
-    (key: string) => labelMap.get(key) || eventLabels[key] || key,
-    [labelMap]
+    (key: string) =>
+      EVENT_KEYS.has(key)
+        ? t(`ratings.events.${key}` as any)
+        : labelMap.get(key) || key,
+    [labelMap, t]
   );
   const positiveExtras = useMemo(
     () =>
@@ -274,7 +280,7 @@ const PublicRatings = () => {
       )
       .map(([memberId, rating]) => ({
         memberId,
-        name: members.get(memberId) || "Không rõ",
+        name: members.get(memberId) || t("common.unknown"),
         final: rating.finalScore,
         peer: rating.averageScore,
         admin: rating.adminScore,
@@ -321,7 +327,7 @@ const PublicRatings = () => {
           typeof first.date === "string"
             ? new Date(first.date)
             : first.date.toDate();
-        setLatestMatchDateLabel(formatMatchDateTime(latestDate));
+        setLatestMatchDateLabel(formatMatchDateTime(latestDate, lang));
       } else {
         setMatches([]);
         setSelectedMatchId(null);
@@ -381,7 +387,7 @@ const PublicRatings = () => {
     const statsList = Array.from(statsMap.values())
       .map((stat) => ({
         ...stat,
-        name: members.get(stat.memberId) || "Không rõ",
+        name: members.get(stat.memberId) || t("common.unknown"),
       }))
       .filter((s) => s.total > 0 || s.foul > 0 || s.yellow > 0 || s.red > 0)
       .sort((a, b) => {
@@ -479,7 +485,7 @@ const PublicRatings = () => {
 
         ratingsSnapshot.forEach((doc) => {
           const rating = doc.data();
-          const ratedByName = members.get(rating.ratedByMemberId) || "Không rõ";
+          const ratedByName = members.get(rating.ratedByMemberId) || t("common.unknown");
 
           rating.playerRatings.forEach(
             (playerRating: { memberId: string; score: number }) => {
@@ -525,7 +531,7 @@ const PublicRatings = () => {
         const sortedMvp = validMvpEntries
           .map(([mvpId, data]) => ({
             mvpId,
-            mvpName: members.get(mvpId) || "Không rõ",
+            mvpName: members.get(mvpId) || t("common.unknown"),
             voteCount: data.count,
             votedBy: data.voters,
           }))
@@ -596,9 +602,9 @@ const PublicRatings = () => {
       const startOfPrevWeek = new Date(startOfThisWeek);
       startOfPrevWeek.setDate(startOfPrevWeek.getDate() - 7);
       const endOfPrevWeek = new Date(startOfThisWeek.getTime() - 1);
-      const prevWeekLabel = `${startOfPrevWeek.toLocaleDateString("vi-VN", {
+      const prevWeekLabel = `${startOfPrevWeek.toLocaleDateString(intlLocale, {
         timeZone: MATCH_TZ,
-      })} - ${endOfPrevWeek.toLocaleDateString("vi-VN", { timeZone: MATCH_TZ })}`;
+      })} - ${endOfPrevWeek.toLocaleDateString(intlLocale, { timeZone: MATCH_TZ })}`;
 
       const matchesQuery = query(
         collection(db, "matches"),
@@ -759,7 +765,7 @@ const PublicRatings = () => {
             const admin = data.adminTotal / matches;
             return {
               memberId,
-              memberName: members.get(memberId) || "Không rõ",
+              memberName: members.get(memberId) || t("common.unknown"),
               finalScore: Math.min(data.finalTotal / matches, 10),
               peerScore: peer,
               adminScore: admin,
@@ -773,7 +779,7 @@ const PublicRatings = () => {
       const sortedMvp = Array.from(allMvpVotes.entries())
         .map(([memberId, voteCount]) => ({
           memberId,
-          memberName: members.get(memberId) || "Không rõ",
+          memberName: members.get(memberId) || t("common.unknown"),
           voteCount,
         }))
         .filter((entry) => entry.voteCount >= MIN_MVP_VOTES)
@@ -785,7 +791,7 @@ const PublicRatings = () => {
       const topWeekMvp = Array.from(weekMvpVotes.entries())
         .map(([memberId, voteCount]) => ({
           memberId,
-          memberName: members.get(memberId) || "Không rõ",
+          memberName: members.get(memberId) || t("common.unknown"),
           voteCount,
         }))
         .filter((entry) => entry.voteCount >= MIN_MVP_VOTES)
@@ -834,12 +840,15 @@ const PublicRatings = () => {
   return (
     <div className="min-h-screen animated-gradient p-4 sm:p-6 lg:p-8">
       <div className="max-w-4xl mx-auto">
+        <div className="flex justify-end mb-4">
+          <PublicLanguageSwitcher />
+        </div>
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold text-foreground">
-            Bảng xếp hạng & Ấn tượng
+            {t("ratings.pageTitle")}
           </h1>
           <p className="text-muted-foreground mt-2">
-            Trận gần nhất: {latestMatchDateLabel || "Chưa có dữ liệu"}
+            {t("ratings.latestMatch", { date: latestMatchDateLabel || t("ratings.noData") })}
           </p>
         </div>
 
@@ -847,11 +856,10 @@ const PublicRatings = () => {
           <Card className="shadow-card">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <TrendingUp className="w-5 h-5 text-blue-500" /> Top 3 MVP (điểm
-                cao)
+                <TrendingUp className="w-5 h-5 text-blue-500" /> {t("ratings.top3MvpTitle")}
               </CardTitle>
               <CardDescription>
-                Tính trên tất cả các trận đã đấu
+                {t("ratings.allMatchesDesc")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -877,13 +885,13 @@ const PublicRatings = () => {
                           variant={index === 0 ? "default" : "secondary"}
                           className="mb-1"
                         >
-                          {player.finalScore.toFixed(2)} điểm /10
+                          {t("ratings.scoreOutOf10", { score: player.finalScore.toFixed(2) })}
                         </Badge>
                         <div className="text-[11px] text-muted-foreground">
                           Peer: {player.peerScore.toFixed(2)} /5 • Admin:{" "}
                           {player.adminScore > 0
                             ? `${player.adminScore.toFixed(2)} /5`
-                            : "Chưa chấm"}
+                            : t("ratings.notGraded")}
                         </div>
                       </div>
                     </div>
@@ -895,11 +903,10 @@ const PublicRatings = () => {
           <Card className="shadow-card">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-yellow-500" /> Top 3 Ấn tượng
-                (vote)
+                <Trophy className="w-5 h-5 text-yellow-500" /> {t("ratings.top3ImpressionTitle")}
               </CardTitle>
               <CardDescription>
-                Tính trên tất cả các trận đã đấu
+                {t("ratings.allMatchesDesc")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -921,7 +928,7 @@ const PublicRatings = () => {
                         {index + 1}. {player.memberName}
                       </span>
                       <Badge variant={index === 0 ? "default" : "secondary"}>
-                        {player.voteCount} phiếu
+                        {t("ratings.votesCount", { count: player.voteCount })}
                       </Badge>
                     </div>
                   ))}
@@ -940,10 +947,10 @@ const PublicRatings = () => {
             <CardContent className="p-12 text-center">
               <Calendar className="h-12 w-12 mx-auto text-muted-foreground opacity-50" />
               <h3 className="mt-4 text-lg font-semibold">
-                Chưa có trận đấu nào
+                {t("ratings.noMatchesTitle")}
               </h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                Chưa có trận đấu nào được công khai để xem đánh giá.
+                {t("ratings.noMatchesDesc")}
               </p>
             </CardContent>
           </Card>
@@ -952,7 +959,7 @@ const PublicRatings = () => {
             <div className="col-span-12 md:col-span-4">
               <Card className="shadow-card">
                 <CardHeader>
-                  <CardTitle>Chi tiết từng trận</CardTitle>
+                  <CardTitle>{t("ratings.matchDetailsListTitle")}</CardTitle>
                 </CardHeader>
                 <CardContent className="p-2 space-y-1">
                   {matches.map((match) => (
@@ -971,7 +978,7 @@ const PublicRatings = () => {
                           : "hover:bg-muted"
                       )}
                     >
-                      Trận ngày {formatMatchDateTime(match.date)}
+                      {t("ratings.matchOnDate", { date: formatMatchDateTime(match.date, lang) })}
                     </button>
                   ))}
                 </CardContent>
@@ -983,10 +990,10 @@ const PublicRatings = () => {
                   <CardContent className="p-12 text-center flex flex-col items-center justify-center h-full">
                     <Calendar className="h-12 w-12 mx-auto text-muted-foreground opacity-50" />
                     <h3 className="mt-4 text-lg font-semibold">
-                      Xem chi tiết trận đấu
+                      {t("ratings.viewMatchDetailsTitle")}
                     </h3>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Hãy chọn một trận từ danh sách bên trái.
+                      {t("ratings.selectMatchHint")}
                     </p>
                   </CardContent>
                 </Card>
@@ -995,7 +1002,7 @@ const PublicRatings = () => {
                   <CardContent className="p-12 text-center flex flex-col items-center justify-center h-full">
                     <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                     <p className="mt-4 text-sm text-muted-foreground">
-                      Đang tải chi tiết...
+                      {t("ratings.loadingDetails")}
                     </p>
                   </CardContent>
                 </Card>
@@ -1003,9 +1010,9 @@ const PublicRatings = () => {
                 <div className="space-y-4">
                   <Card className="shadow-card">
                     <CardHeader>
-                      <CardTitle>Live notes & Thống kê nhanh</CardTitle>
+                      <CardTitle>{t("ratings.liveNotesTitle")}</CardTitle>
                       <CardDescription>
-                        Tổng hợp sự kiện của trận đấu (chỉ xem).
+                        {t("ratings.liveNotesDesc")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -1028,12 +1035,12 @@ const PublicRatings = () => {
                         <div className="text-center">
                           <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
                           <p className="text-sm text-muted-foreground mt-2">
-                            Đang tải live notes...
+                            {t("ratings.loadingLiveNotes")}
                           </p>
                         </div>
                       ) : liveEvents.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
-                          Chưa có live notes cho trận đấu này.
+                          {t("ratings.noLiveNotes")}
                         </p>
                       ) : (
                         <>
@@ -1063,7 +1070,7 @@ const PublicRatings = () => {
                                   </div>
                                   {top.length === 0 ? (
                                     <p className="text-xs text-muted-foreground">
-                                      Chưa có dữ liệu.
+                                      {t("ratings.noStatData")}
                                     </p>
                                   ) : (
                                     <div className="space-y-2">
@@ -1109,8 +1116,8 @@ const PublicRatings = () => {
                                           }}
                                         >
                                           {expandedStats.has(item.key)
-                                            ? "Thu gọn"
-                                            : `Xem thêm (${remainingCount})`}
+                                            ? t("ratings.collapse")
+                                            : t("ratings.seeMore", { count: remainingCount })}
                                         </Button>
                                       )}
                                     </div>
@@ -1121,11 +1128,11 @@ const PublicRatings = () => {
                           </div>
 
                           <div className="space-y-2">
-                            <h4 className="font-semibold">Sự kiện</h4>
+                            <h4 className="font-semibold">{t("ratings.eventsTitle")}</h4>
                             <div className="space-y-1 max-h-72 overflow-y-auto text-sm">
                               {liveEvents.slice(0, 20).map((ev) => {
                                 const name =
-                                  members.get(ev.memberId || "") || "Không rõ";
+                                  members.get(ev.memberId || "") || t("common.unknown");
                                 return (
                                   <div
                                     key={ev.id}
@@ -1167,21 +1174,20 @@ const PublicRatings = () => {
                       <CardContent className="p-12 text-center flex flex-col items-center justify-center h-full">
                         <Info className="h-12 w-12 mx-auto text-muted-foreground opacity-50" />
                         <h3 className="mt-4 text-lg font-semibold">
-                          Chưa công khai đánh giá
+                          {t("ratings.notPublishedTitle")}
                         </h3>
                         <p className="mt-2 text-sm text-muted-foreground">
-                          Đánh giá sẽ được công khai sau khi trận đấu hoàn thành
-                          thanh toán.
+                          {t("ratings.notPublishedDesc")}
                         </p>
                       </CardContent>
                     ) : mvpData.length === 0 && combinedRatings.size === 0 ? (
                       <CardContent className="p-12 text-center flex flex-col items-center justify-center h-full">
                         <Info className="h-12 w-12 mx-auto text-muted-foreground opacity-50" />
                         <h3 className="mt-4 text-lg font-semibold">
-                          Chưa có dữ liệu đánh giá
+                          {t("ratings.noRatingsTitle")}
                         </h3>
                         <p className="mt-2 text-sm text-muted-foreground">
-                          Trận đấu này chưa có thông tin về vote hoặc điểm số.
+                          {t("ratings.noRatingsDesc")}
                         </p>
                       </CardContent>
                     ) : (
@@ -1193,7 +1199,7 @@ const PublicRatings = () => {
                                 <TrendingUp className="w-5 h-5 text-blue-500" />
                                 <div className="space-y-1">
                                   <div className="font-semibold">
-                                    MVP (top tổng điểm)
+                                    {t("ratings.mvpTopScoreTitle")}
                                   </div>
                                   <div className="text-sm text-muted-foreground">
                                     {topScoreEntries
@@ -1205,9 +1211,9 @@ const PublicRatings = () => {
                                     Admin:{" "}
                                     {topScoreEntries[0].hasAdmin
                                       ? `${topScoreEntries[0].admin.toFixed(2)} /5`
-                                      : "Chưa chấm"}
+                                      : t("ratings.notGraded")}
                                     {topScoreEntries.length > 1 &&
-                                      " (Đồng MVP)"}
+                                      ` ${t("ratings.coMvp")}`}
                                   </div>
                                 </div>
                               </div>
@@ -1232,7 +1238,7 @@ const PublicRatings = () => {
                                 <div className="flex items-center gap-2">
                                   <Trophy className="w-5 h-5 text-yellow-500" />
                                   <h4 className="font-semibold">
-                                    Cầu thủ ấn tượng (vote)
+                                    {t("ratings.impressionVotesTitle")}
                                   </h4>
                                 </div>
                                 <ChevronDown
@@ -1267,14 +1273,14 @@ const PublicRatings = () => {
                                               : "secondary"
                                           }
                                         >
-                                          {mvp.voteCount} phiếu
+                                          {t("ratings.votesCount", { count: mvp.voteCount })}
                                         </Badge>
                                       </div>
                                     </DialogTrigger>
                                     <DialogContent>
                                       <DialogHeader>
                                         <DialogTitle>
-                                          Danh sách bình chọn cho {mvp.mvpName}
+                                          {t("ratings.votersFor", { name: mvp.mvpName })}
                                         </DialogTitle>
                                       </DialogHeader>
                                       <ul className="text-sm space-y-2 max-h-60 overflow-y-auto">
@@ -1293,7 +1299,7 @@ const PublicRatings = () => {
                                     className="p-0 h-auto"
                                     onClick={() => setShowAllMvp(!showAllMvp)}
                                   >
-                                    {showAllMvp ? "Thu gọn" : "Xem tất cả"}
+                                    {showAllMvp ? t("ratings.collapse") : t("ratings.seeAll")}
                                   </Button>
                                 </div>
                               )}
@@ -1302,8 +1308,7 @@ const PublicRatings = () => {
                         )}
                         {mvpData.length === 0 && (
                           <div className="p-3 text-sm text-muted-foreground">
-                            Vote sẽ hiển thị khi đủ phiếu hợp lệ (không tính tự
-                            vote).
+                            {t("ratings.notEnoughVotes")}
                           </div>
                         )}
 
@@ -1312,14 +1317,14 @@ const PublicRatings = () => {
                             <div className="flex items-center gap-2">
                               <TrendingUp className="w-5 h-5 text-blue-500" />
                               <h4 className="font-semibold">
-                                Bảng điểm trận đấu (final)
+                                {t("ratings.finalTableTitle")}
                               </h4>
                             </div>
                             <Table>
                               <TableHeader>
                                 <TableRow>
-                                  <TableHead>Hạng</TableHead>
-                                  <TableHead>Cầu thủ</TableHead>
+                                  <TableHead>{t("ratings.colRank")}</TableHead>
+                                  <TableHead>{t("ratings.colPlayer")}</TableHead>
                                   <TableHead className="text-right">
                                     Peer /5
                                   </TableHead>
@@ -1327,7 +1332,7 @@ const PublicRatings = () => {
                                     Admin /5
                                   </TableHead>
                                   <TableHead className="text-right">
-                                    Điểm cuối /10
+                                    {t("ratings.colFinal")}
                                   </TableHead>
                                 </TableRow>
                               </TableHeader>
@@ -1347,7 +1352,7 @@ const PublicRatings = () => {
                                             </TableCell>
                                             <TableCell>
                                               {members.get(memberId) ||
-                                                "Không rõ"}
+                                                t("common.unknown")}
                                             </TableCell>
                                             <TableCell className="text-right">
                                               {ratingData.ratingCount > 0 ? (
@@ -1356,7 +1361,7 @@ const PublicRatings = () => {
                                                 </Badge>
                                               ) : (
                                                 <span className="text-xs text-muted-foreground">
-                                                  Chưa có
+                                                  {t("ratings.noneYet")}
                                                 </span>
                                               )}
                                             </TableCell>
@@ -1367,7 +1372,7 @@ const PublicRatings = () => {
                                                 </Badge>
                                               ) : (
                                                 <span className="text-xs text-muted-foreground">
-                                                  Chưa chấm
+                                                  {t("ratings.notGraded")}
                                                 </span>
                                               )}
                                             </TableCell>
@@ -1381,14 +1386,14 @@ const PublicRatings = () => {
                                         <DialogContent>
                                           <DialogHeader>
                                             <DialogTitle>
-                                              Chi tiết điểm của{" "}
-                                              {members.get(memberId) ||
-                                                "Không rõ"}
+                                              {t("ratings.scoreDetailsTitle", {
+                                                name: members.get(memberId) || t("common.unknown"),
+                                              })}
                                             </DialogTitle>
                                           </DialogHeader>
                                           <div className="space-y-3 text-sm">
                                             <div className="flex items-center justify-between">
-                                              <span>Điểm cuối</span>
+                                              <span>{t("ratings.finalScoreLabel")}</span>
                                               <Badge>
                                                 {finalScore.toFixed(2)} / 10
                                               </Badge>
@@ -1407,19 +1412,18 @@ const PublicRatings = () => {
                                                 </Badge>
                                               ) : (
                                                 <span className="text-xs text-muted-foreground">
-                                                  Chưa chấm
+                                                  {t("ratings.notGraded")}
                                                 </span>
                                               )}
                                             </div>
                                             <div className="pt-2 border-t">
                                               <div className="font-medium mb-2">
-                                                Chi tiết điểm từ thành viên khác
+                                                {t("ratings.peerDetailsTitle")}
                                               </div>
                                               {ratingData.details.length ===
                                               0 ? (
                                                 <p className="text-xs text-muted-foreground">
-                                                  Chưa có đánh giá từ thành viên
-                                                  khác.
+                                                  {t("ratings.noPeerRatings")}
                                                 </p>
                                               ) : (
                                                 <ul className="space-y-2 max-h-60 overflow-y-auto">
@@ -1431,7 +1435,7 @@ const PublicRatings = () => {
                                                       >
                                                         <span>{d.ratedBy}</span>
                                                         <strong>
-                                                          {d.score} điểm
+                                                          {t("ratings.pointsValue", { score: d.score })}
                                                         </strong>
                                                       </li>
                                                     )

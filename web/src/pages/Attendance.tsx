@@ -71,6 +71,8 @@ import useLocalStorage from "@/hooks/useLocalStorage";
 import { ensureNotificationToken } from "@/lib/notifications";
 import { postApiJson } from "@/lib/api";
 import { MATCH_TZ, getMatchTimeParts, formatMatchDateTime, cn } from "@/lib/utils";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 import {
   EloTier,
   TIER_CONFIG,
@@ -194,6 +196,7 @@ const Attendance = () => {
   const groupPath = useGroupPath();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { t, lang, intlLocale } = useLanguage();
 
   const [members, setMembers] = useState<Member[]>([]);
   const [pendingMatches, setPendingMatches] = useState<Match[]>([]);
@@ -273,7 +276,7 @@ const Attendance = () => {
 
       let label = "";
       if (days >= 1) {
-        label = hours > 0 ? `${days} ngày ${hours}h` : `${days} ngày`;
+        label = hours > 0 ? t("attendance.daysHoursLeft", { days, hours }) : t("attendance.daysLeft", { days });
       } else if (totalHours >= 1) {
         label = `${totalHours}h ${minutes}'`;
       } else {
@@ -375,8 +378,8 @@ const Attendance = () => {
       console.error("Error fetching data: ", error);
       toast({
         variant: "destructive",
-        title: "Error",
-        description: "Could not load match data. Please try again.",
+        title: t("common.error"),
+        description: t("attendance.loadError"),
       });
     } finally {
       if (version === fetchVersion.current) setIsLoading(false);
@@ -403,7 +406,7 @@ const Attendance = () => {
       return (
         knownMember || {
           id: memberId,
-          name: record?.memberName || "Ẩn danh",
+          name: record?.memberName || t("attendance.anonymous"),
         }
       );
     });
@@ -449,8 +452,8 @@ const Attendance = () => {
       if (token) {
         setNotifPermission("granted");
         toast({
-          title: "Đã bật thông báo!",
-          description: "Bạn sẽ nhận được thông báo về các trận đấu.",
+          title: t("attendance.notifEnabledTitle"),
+          description: t("attendance.notifEnabledDesc"),
         });
       } else {
         setNotifPermission(
@@ -458,15 +461,15 @@ const Attendance = () => {
         );
         toast({
           variant: "destructive",
-          title: "Không thể bật thông báo",
-          description: "Vui lòng cho phép thông báo trong cài đặt trình duyệt.",
+          title: t("attendance.notifBlockedTitle"),
+          description: t("attendance.notifBlockedDesc"),
         });
       }
     } catch {
       toast({
         variant: "destructive",
-        title: "Lỗi",
-        description: "Không thể đăng ký thông báo.",
+        title: t("common.error"),
+        description: t("attendance.notifErrorDesc"),
       });
     } finally {
       setIsRegisteringNotif(false);
@@ -519,8 +522,8 @@ const Attendance = () => {
           return newMap;
         });
         toast({
-          title: "Điểm danh thành công!",
-          description: `Cảm ơn ${memberName} đã xác nhận tham gia.`,
+          title: t("attendance.attendSuccessTitle"),
+          description: t("attendance.attendSuccessDesc", { name: memberName }),
         });
       } else {
         setNotAttendance((prev) => {
@@ -538,16 +541,16 @@ const Attendance = () => {
           return newMap;
         });
         toast({
-          title: "Đã xác nhận không tham gia",
-          description: `Đã ghi nhận ${memberName} vắng mặt.`,
+          title: t("attendance.absentSuccessTitle"),
+          description: t("attendance.absentSuccessDesc", { name: memberName }),
         });
       }
     } catch (error) {
       console.error("Error updating status:", error);
       toast({
         variant: "destructive",
-        title: "Lỗi",
-        description: "Không thể cập nhật trạng thái. Vui lòng thử lại.",
+        title: t("common.error"),
+        description: t("attendance.updateErrorDesc"),
       });
     } finally {
       setIsSubmitting((prev) => {
@@ -586,7 +589,7 @@ const Attendance = () => {
 
       return {
         id: configTeam?.id || teamId,
-        name: configTeam?.name || `Đội ${teamId}`,
+        name: configTeam?.name || t("attendance.teamDefaultName", { id: teamId }),
         members: memberList,
       };
     });
@@ -695,8 +698,8 @@ const Attendance = () => {
     if (teams.length === 0) {
       toast({
         variant: "destructive",
-        title: "Chưa có đội",
-        description: "Trận đấu chưa có cấu hình đội để phân chia.",
+        title: t("attendance.noTeamsTitle"),
+        description: t("attendance.noTeamsDesc"),
       });
       return;
     }
@@ -711,8 +714,8 @@ const Attendance = () => {
     if (playersToBalance.length === 0) {
       toast({
         variant: "destructive",
-        title: "Chưa có ai điểm danh",
-        description: "Cần ít nhất 1 thành viên điểm danh để chia đội.",
+        title: t("attendance.noAttendeesTitle"),
+        description: t("attendance.noAttendeesDesc"),
       });
       return;
     }
@@ -731,8 +734,12 @@ const Attendance = () => {
     setTeamPool([]);
 
     toast({
-      title: "⚡ Đã chia đều theo ELO",
-      description: `Đã phân chia ${playersToBalance.length} người vào ${teams.length} đội (Độ chênh lệch: ${deltaElo} ELO).`,
+      title: t("attendance.balancedTitle"),
+      description: t("attendance.balancedDesc", {
+        players: playersToBalance.length,
+        teams: teams.length,
+        delta: deltaElo,
+      }),
     });
   };
 
@@ -748,14 +755,14 @@ const Attendance = () => {
     if (teamsWithMembers.length === 0) {
       toast({
         variant: "destructive",
-        title: "Chưa có đội nào",
-        description: "Vui lòng kéo người vào ít nhất 1 đội trước khi gửi.",
+        title: t("attendance.noTeamSelectedTitle"),
+        description: t("attendance.noTeamSelectedDesc"),
       });
       return;
     }
     if (teamPool.length > 0) {
       const proceed = window.confirm(
-        `Còn ${teamPool.length} người chưa được chia đội. Bạn vẫn muốn gửi đề xuất?`
+        t("attendance.confirmUnassigned", { count: teamPool.length })
       );
       if (!proceed) return;
     }
@@ -786,18 +793,17 @@ const Attendance = () => {
       setIsPasscodeDialogOpen(false);
       setPasscode("");
       toast({
-        title: "Đã gửi đề xuất!",
-        description:
-          "Đội hình đã được gửi lên Slack. Bấm nút trong Slack để chốt.",
+        title: t("attendance.proposeSuccessTitle"),
+        description: t("attendance.proposeSuccessDesc"),
       });
     } catch (err) {
       toast({
         variant: "destructive",
-        title: "Lỗi",
+        title: t("common.error"),
         description:
           err instanceof Error
             ? err.message
-            : "Không thể gửi đội hình lên Slack.",
+            : t("attendance.proposeErrorDesc"),
       });
     } finally {
       setIsSendingTeams(false);
@@ -827,15 +833,18 @@ const Attendance = () => {
   if (!match) {
     return (
       <div className="flex flex-col justify-center items-center min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background text-center px-4">
+        <div className="mb-6">
+          <PublicLanguageSwitcher />
+        </div>
         <h1 className="text-3xl font-bold text-foreground mb-4">
-          Chưa có trận đấu nào để điểm danh
+          {t("attendance.noPendingTitle")}
         </h1>
         <p className="text-muted-foreground mb-8">
-          Vui lòng chờ quản trị viên tạo trận đấu mới.
+          {t("attendance.noPendingDesc")}
         </p>
         <Button onClick={() => navigate(groupPath("public"))}>
           <ArrowLeft className="h-4 w-4 mr-2" />
-          Quay lại
+          {t("common.back")}
         </Button>
       </div>
     );
@@ -844,9 +853,12 @@ const Attendance = () => {
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background">
       <div className="container mx-auto px-4 py-8 max-w-4xl">
+        <div className="flex justify-end mb-4">
+          <PublicLanguageSwitcher />
+        </div>
         {pendingMatches.length > 1 && (
           <div className="mb-6 space-y-2">
-            <label htmlFor="attendance-match" className="text-sm font-medium">Choose a match</label>
+            <label htmlFor="attendance-match" className="text-sm font-medium">{t("attendance.chooseMatch")}</label>
             <select
               id="attendance-match"
               value={matchId || ""}
@@ -856,7 +868,7 @@ const Attendance = () => {
             >
               {pendingMatches.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {formatMatchDateTime(item.date)}{item.venueName ? ` · ${item.venueName}` : ""}
+                  {formatMatchDateTime(item.date, lang)}{item.venueName ? ` · ${item.venueName}` : ""}
                 </option>
               ))}
             </select>
@@ -866,9 +878,9 @@ const Attendance = () => {
           {(() => {
             const matchDate = new Date(match.date.seconds * 1000);
             const weekdayLabel = matchDate
-              .toLocaleDateString("vi-VN", { weekday: "long", timeZone: MATCH_TZ })
+              .toLocaleDateString(intlLocale, { weekday: "long", timeZone: MATCH_TZ })
               .replace(/^./, (c) => c.toUpperCase());
-            const dayMonthYear = matchDate.toLocaleDateString("vi-VN", {
+            const dayMonthYear = matchDate.toLocaleDateString(intlLocale, {
               day: "2-digit",
               month: "2-digit",
               year: "numeric",
@@ -878,7 +890,7 @@ const Attendance = () => {
               getMatchTimeParts(matchDate);
             const hasTime = !(matchHour === 0 && matchMinute === 0);
             const timeLabel = hasTime
-              ? matchDate.toLocaleTimeString("vi-VN", {
+              ? matchDate.toLocaleTimeString(intlLocale, {
                   hour: "2-digit",
                   minute: "2-digit",
                   timeZone: MATCH_TZ,
@@ -906,7 +918,9 @@ const Attendance = () => {
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <span className="text-base leading-none">{getGroupEmoji(group)}</span>
                       <span className="text-xs font-semibold uppercase tracking-wider">
-                        Điểm danh ra {getMatchNoun(group?.sport).venue.includes("cầu lông") ? "sân cầu" : "sân"}
+                        {group?.sport === "badminton"
+                          ? t("attendance.headerVenueBadminton")
+                          : t("attendance.headerVenueDefault")}
                       </span>
                     </div>
                     {isAttendanceClosed ? (
@@ -915,12 +929,12 @@ const Attendance = () => {
                         className="gap-1 px-2.5 py-1"
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                        Đã đóng cổng
+                        {t("attendance.statusClosed")}
                       </Badge>
                     ) : (
                       <Badge className="gap-1 px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 text-white">
                         <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                        Đang mở
+                        {t("attendance.statusOpen")}
                       </Badge>
                     )}
                   </div>
@@ -963,7 +977,7 @@ const Attendance = () => {
                             ) : (
                               <ChevronDown className="h-3 w-3 mr-1" />
                             )}
-                            {mapExpanded ? "Ẩn bản đồ" : "Xem bản đồ"}
+                            {mapExpanded ? t("attendance.hideMap") : t("attendance.showMap")}
                           </Button>
                         )}
                       </div>
@@ -987,7 +1001,7 @@ const Attendance = () => {
                         {attendance.size}
                       </span>
                       <span className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                        Tham gia
+                        {t("attendance.statAttending")}
                       </span>
                     </div>
                     <div className="flex flex-col items-center justify-center px-3 py-4">
@@ -1001,7 +1015,7 @@ const Attendance = () => {
                         {notAttendance.size}
                       </span>
                       <span className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                        Vắng
+                        {t("attendance.statAbsent")}
                       </span>
                     </div>
                     <div className="flex flex-col items-center justify-center px-3 py-4">
@@ -1011,7 +1025,7 @@ const Attendance = () => {
                             ✕
                           </span>
                           <span className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Đã đóng
+                            {t("attendance.statClosed")}
                           </span>
                         </>
                       ) : (
@@ -1025,10 +1039,14 @@ const Attendance = () => {
                                 : "text-emerald-600"
                             }`}
                           >
-                            {timeUntilClose?.label ?? (isReminderOnly ? "Mở" : "--")}
+                            {timeUntilClose?.label ?? (isReminderOnly ? t("attendance.statOpen") : "--")}
                           </span>
                           <span className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            {isReminderOnly ? (timeUntilClose ? "Nhắc chốt" : "Điểm danh") : "Còn lại"}
+                            {isReminderOnly
+                              ? timeUntilClose
+                                ? t("attendance.statReminder")
+                                : t("attendance.statAttendance")
+                              : t("attendance.statRemaining")}
                           </span>
                         </>
                       )}
@@ -1039,10 +1057,10 @@ const Attendance = () => {
                   {isAttendanceClosed ? (
                     <div className={`border-t px-5 py-3 text-center text-sm ${countdownToneClass}`}>
                       <p className="font-semibold">
-                        Cổng điểm danh đã đóng để chốt số lượng.
+                        {t("attendance.closedNoticeTitle")}
                       </p>
                       <p className="mt-0.5 text-xs opacity-90">
-                        Liên hệ admin nếu cần hỗ trợ.
+                        {t("attendance.closedNoticeDesc")}
                       </p>
                     </div>
                   ) : (
@@ -1051,9 +1069,9 @@ const Attendance = () => {
                         {isReminderOnly ? (
                           now > closingTime ? (
                             <span>
-                              Đã qua mốc nhắc chốt sân (
+                              {t("attendance.reminderPassedPrefix")}
                               <span className="font-bold tabular-nums">
-                                {closingTime.toLocaleString("vi-VN", {
+                                {closingTime.toLocaleString(intlLocale, {
                                   hour: "2-digit",
                                   minute: "2-digit",
                                   day: "2-digit",
@@ -1061,13 +1079,13 @@ const Attendance = () => {
                                   timeZone: MATCH_TZ,
                                 })}
                               </span>
-                              ). Cổng vẫn nhận điểm danh.
+                              {t("attendance.reminderPassedSuffix")}
                             </span>
                           ) : (
                             <span>
-                              Mốc nhắc chốt sân lúc{" "}
+                              {t("attendance.reminderAtPrefix")}{" "}
                               <span className="font-bold tabular-nums">
-                                {closingTime.toLocaleString("vi-VN", {
+                                {closingTime.toLocaleString(intlLocale, {
                                   hour: "2-digit",
                                   minute: "2-digit",
                                   day: "2-digit",
@@ -1075,14 +1093,14 @@ const Attendance = () => {
                                   timeZone: MATCH_TZ,
                                 })}
                               </span>{" "}
-                              (vẫn nhận điểm danh sau mốc này)
+                              {t("attendance.reminderAtSuffix")}
                             </span>
                           )
                         ) : (
                           <span>
-                            Cổng đóng lúc{" "}
+                            {t("attendance.closesAtPrefix")}{" "}
                             <span className="font-bold tabular-nums">
-                              {closingTime.toLocaleString("vi-VN", {
+                              {closingTime.toLocaleString(intlLocale, {
                                 hour: "2-digit",
                                 minute: "2-digit",
                                 day: "2-digit",
@@ -1106,28 +1124,28 @@ const Attendance = () => {
               <DialogTrigger asChild>
                 <Button variant="outline" size="sm">
                   <History className="h-4 w-4 mr-2" />
-                  Lịch sử điểm danh
+                  {t("attendance.historyBtn")}
                 </Button>
               </DialogTrigger>
               <DialogContent className="max-w-md sm:max-w-2xl">
                 <DialogHeader>
                   <DialogTitle>
-                    Lịch sử điểm danh ({attendanceHistory.length})
+                    {t("attendance.historyTitle", { count: attendanceHistory.length })}
                   </DialogTitle>
                 </DialogHeader>
                 <div className="max-h-[60vh] overflow-y-auto">
                   {attendanceHistory.length === 0 ? (
                     <p className="text-sm text-muted-foreground text-center py-6">
-                      Chưa có hoạt động nào.
+                      {t("attendance.noHistory")}
                     </p>
                   ) : (
                     <Table>
                       <TableHeader className="sticky top-0 bg-background/95 backdrop-blur-sm">
                         <TableRow>
-                          <TableHead className="w-[110px]">Hành động</TableHead>
-                          <TableHead>Thành viên</TableHead>
-                          <TableHead>Thiết bị & Mạng</TableHead>
-                          <TableHead className="w-[120px]">Thời gian</TableHead>
+                          <TableHead className="w-[110px]">{t("attendance.colAction")}</TableHead>
+                          <TableHead>{t("attendance.colMember")}</TableHead>
+                          <TableHead>{t("attendance.colDevice")}</TableHead>
+                          <TableHead className="w-[120px]">{t("attendance.colTime")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1137,22 +1155,22 @@ const Attendance = () => {
                             { label: string; className: string }
                           > = {
                             ATTEND: {
-                              label: "✅ Điểm danh",
+                              label: t("attendance.actAttend"),
                               className:
                                 "bg-emerald-100 text-emerald-700 hover:bg-emerald-100",
                             },
                             NOT_ATTEND: {
-                              label: "🚫 Báo vắng",
+                              label: t("attendance.actNotAttend"),
                               className:
                                 "bg-red-100 text-red-700 hover:bg-red-100",
                             },
                             CANCEL_ATTEND: {
-                              label: "↩️ Hủy điểm danh",
+                              label: t("attendance.actCancelAttend"),
                               className:
                                 "bg-amber-100 text-amber-800 hover:bg-amber-100",
                             },
                             CANCEL_NOT_ATTEND: {
-                              label: "↩️ Hủy báo vắng",
+                              label: t("attendance.actCancelNotAttend"),
                               className:
                                 "bg-slate-100 text-slate-700 hover:bg-slate-100",
                             },
@@ -1180,13 +1198,13 @@ const Attendance = () => {
                                 <div>{entry.memberName}</div>
                                 {entry.isProxyAction && entry.actorName && (
                                   <div className="text-[11px] text-amber-600 dark:text-amber-400 font-normal mt-0.5">
-                                    ⚠️ Bấm bởi: <b>{entry.actorName}</b>
+                                    {t("attendance.proxyBy")} <b>{entry.actorName}</b>
                                   </div>
                                 )}
                               </TableCell>
                               <TableCell className="text-xs text-muted-foreground">
                                 <div className="font-medium text-foreground">
-                                  {entry.deviceModel || (entry.userAgent ? "Thiết bị di động" : "—")}
+                                  {entry.deviceModel || (entry.userAgent ? t("attendance.mobileDevice") : "—")}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                                   {entry.clientIp && (
@@ -1194,7 +1212,7 @@ const Attendance = () => {
                                   )}
                                   {sameDeviceCount > 1 && (
                                     <Badge variant="outline" className="text-[10px] px-1 py-0 border-amber-500/50 text-amber-600 dark:text-amber-400">
-                                      {sameDeviceCount} lượt từ máy này
+                                      {t("attendance.sameDeviceCount", { count: sameDeviceCount })}
                                     </Badge>
                                   )}
                                 </div>
@@ -1203,7 +1221,7 @@ const Attendance = () => {
                                 {entry.timestamp?.seconds
                                   ? new Date(
                                       entry.timestamp.seconds * 1000
-                                    ).toLocaleString("vi-VN", {
+                                    ).toLocaleString(intlLocale, {
                                       hour: "2-digit",
                                       minute: "2-digit",
                                       day: "2-digit",
@@ -1233,7 +1251,7 @@ const Attendance = () => {
                 ) : (
                   <Bell className="h-4 w-4 mr-2" />
                 )}
-                Bật thông báo
+                {t("attendance.enableNotifBtn")}
               </Button>
             )}
           </div>
@@ -1244,7 +1262,7 @@ const Attendance = () => {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Tìm tên của bạn..."
+                placeholder={t("attendance.searchPlaceholder")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-10"
@@ -1257,9 +1275,9 @@ const Attendance = () => {
           <p className="text-sm text-muted-foreground flex items-center gap-2">
             <Repeat className="h-4 w-4" />
             <span>
-              Nhấn icon{" "}
-              <span className="font-medium text-foreground">lặp lại</span> để tự
-              động điểm danh cho các trận đấu tiếp theo.
+              {t("attendance.autoAttendHintPrefix")}{" "}
+              <span className="font-medium text-foreground">{t("attendance.autoAttendHintHighlight")}</span>{" "}
+              {t("attendance.autoAttendHintSuffix")}
             </span>
           </p>
         </div>
@@ -1310,7 +1328,7 @@ const Attendance = () => {
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="top">
-                      <p>{member.autoAttendance ? "Tắt tự động điểm danh" : "Bật tự động điểm danh"}</p>
+                      <p>{member.autoAttendance ? t("attendance.disableAutoAttend") : t("attendance.enableAutoAttend")}</p>
                     </TooltipContent>
                   </Tooltip>
 
@@ -1330,7 +1348,7 @@ const Attendance = () => {
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="top">
-                      <p>{isPinned ? "Bỏ ghim thành viên" : "Ghim lên đầu danh sách"}</p>
+                      <p>{isPinned ? t("attendance.unpinMember") : t("attendance.pinMember")}</p>
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -1378,7 +1396,7 @@ const Attendance = () => {
                               tier.bgBadge
                             )}
                           >
-                            {tier.icon} {tier.label}
+                            {tier.icon} {t(`elo.tiers.${tierKey}` as any)}
                           </Badge>
                         );
                       })()}
@@ -1402,10 +1420,10 @@ const Attendance = () => {
                       ) : isAttending ? (
                         <>
                           <Check className="h-4 w-4 mr-1" />
-                          Có
+                          {t("attendance.btnYes")}
                         </>
                       ) : (
-                        "Tham gia"
+                        t("attendance.btnAttend")
                       )}
                     </Button>
                     <Button
@@ -1429,10 +1447,10 @@ const Attendance = () => {
                       ) : isNotAttending ? (
                         <>
                           <X className="h-4 w-4 mr-1" />
-                          Vắng
+                          {t("attendance.btnAbsent")}
                         </>
                       ) : (
-                        "Không"
+                        t("attendance.btnNo")
                       )}
                     </Button>
                   </div>
@@ -1444,7 +1462,7 @@ const Attendance = () => {
         {filteredMembers.length === 0 && !isLoading && (
           <div className="text-center py-12 text-muted-foreground col-span-full">
             <Users className="h-12 w-12 mx-auto mb-3 opacity-50" />
-            <p>Không tìm thấy thành viên nào.</p>
+            <p>{t("attendance.noMembersFound")}</p>
           </div>
         )}
 
@@ -1454,10 +1472,10 @@ const Attendance = () => {
               <div className="space-y-1.5">
                 <CardTitle className="flex items-center gap-2">
                   <Users className="h-5 w-5" />
-                  Chia đội kéo thả
+                  {t("attendance.teamBuilderTitle")}
                 </CardTitle>
                 <CardDescription>
-                  Kéo người đã điểm danh vào từng đội để tự chia sân nhanh chóng.
+                  {t("attendance.teamBuilderDesc")}
                 </CardDescription>
               </div>
               <Button
@@ -1470,18 +1488,18 @@ const Attendance = () => {
                 ) : (
                   <Bell className="h-4 w-4 mr-2" />
                 )}
-                Gửi đội hình lên Slack
+                {t("attendance.sendToSlackBtn")}
               </Button>
 
               {/* Passcode dialog */}
               <Dialog open={isPasscodeDialogOpen} onOpenChange={setIsPasscodeDialogOpen}>
                 <DialogContent className="max-w-sm">
                   <DialogHeader>
-                    <DialogTitle>Nhập passcode</DialogTitle>
+                    <DialogTitle>{t("attendance.passcodeTitle")}</DialogTitle>
                   </DialogHeader>
                   <div className="space-y-4 py-2">
                     <p className="text-sm text-muted-foreground">
-                      Vui lòng nhập passcode để gửi đội hình lên Slack.
+                      {t("attendance.passcodeDesc")}
                     </p>
                     <div className="relative">
                       <Input
@@ -1513,7 +1531,7 @@ const Attendance = () => {
                         onClick={() => setIsPasscodeDialogOpen(false)}
                         disabled={isSendingTeams}
                       >
-                        Hủy
+                        {t("common.cancel")}
                       </Button>
                       <Button
                         onClick={handleSendTeamsToSlack}
@@ -1524,7 +1542,7 @@ const Attendance = () => {
                         ) : (
                           <Bell className="h-4 w-4 mr-2" />
                         )}
-                        Gửi
+                        {t("attendance.sendBtn")}
                       </Button>
                     </div>
                   </div>
@@ -1537,7 +1555,7 @@ const Attendance = () => {
               <div className="relative w-full sm:max-w-xs">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Tìm trong danh sách kéo thả..."
+                  placeholder={t("attendance.searchPoolPlaceholder")}
                   value={teamSearch}
                   onChange={(e) => setTeamSearch(e.target.value)}
                   className="pl-10"
@@ -1545,7 +1563,7 @@ const Attendance = () => {
               </div>
               <div className="flex flex-wrap items-center gap-2 justify-between sm:justify-end">
                 <Badge variant="outline" className="py-2">
-                  {teamPool.length} người chờ
+                  {t("attendance.waitingCount", { count: teamPool.length })}
                 </Badge>
                 <Button
                   variant="outline"
@@ -1553,7 +1571,7 @@ const Attendance = () => {
                   className="bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30 font-semibold"
                 >
                   <Sparkles className="h-4 w-4 mr-1.5 text-amber-500" />
-                  Tự động chia theo ELO
+                  {t("attendance.autoBalanceBtn")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -1561,7 +1579,7 @@ const Attendance = () => {
                   className="inline-flex"
                 >
                   <RotateCcw className="h-4 w-4 mr-2" />
-                  Đưa tất cả về danh sách
+                  {t("attendance.resetPoolBtn")}
                 </Button>
               </div>
             </div>
@@ -1574,16 +1592,16 @@ const Attendance = () => {
               >
                 <CardHeader>
                   <CardTitle className="text-lg">
-                    Người đã điểm danh ({filteredTeamPool.length})
+                    {t("attendance.poolTitle", { count: filteredTeamPool.length })}
                   </CardTitle>
                   <CardDescription>
-                    Kéo tên sang các cột đội bên cạnh.
+                    {t("attendance.poolDesc")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2 min-h-[220px] max-h-[420px] overflow-y-auto">
                   {filteredTeamPool.length === 0 ? (
                     <div className="text-sm text-muted-foreground">
-                      Chưa có ai trong danh sách kéo thả.
+                      {t("attendance.poolEmpty")}
                     </div>
                   ) : (
                     filteredTeamPool.map((member) => (
@@ -1616,7 +1634,7 @@ const Attendance = () => {
                             </div>
                           </div>
                           <Badge variant="outline" className="text-[10px] shrink-0">
-                            Kéo
+                            {t("attendance.dragLabel")}
                           </Badge>
                         </div>
                       </div>
@@ -1628,8 +1646,7 @@ const Attendance = () => {
               {teams.length === 0 ? (
                 <Card className="shadow-card lg:col-span-2 xl:col-span-3">
                   <CardContent className="p-6 text-muted-foreground">
-                    Chưa có cấu hình đội cho trận này. Danh sách sẽ tự tạo khi
-                    có điểm danh.
+                    {t("attendance.noTeamConfig")}
                   </CardContent>
                 </Card>
               ) : (
@@ -1644,25 +1661,25 @@ const Attendance = () => {
                       <CardTitle className="flex items-center justify-between text-base sm:text-lg">
                         <span>{team.name}</span>
                         <div className="flex items-center gap-1.5">
-                          <Badge variant="secondary">{team.members.length} người</Badge>
+                          <Badge variant="secondary">{t("attendance.peopleCount", { count: team.members.length })}</Badge>
                           {team.members.length > 0 && (
                             <Badge
                               variant="outline"
                               className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/30"
                             >
-                              TB: {Math.round(team.members.reduce((sum, m) => sum + (m.elo ?? 1000), 0) / team.members.length)} ELO
+                              {t("attendance.avgElo", { elo: Math.round(team.members.reduce((sum, m) => sum + (m.elo ?? 1000), 0) / team.members.length) })}
                             </Badge>
                           )}
                         </div>
                       </CardTitle>
                       <CardDescription>
-                        Kéo thành viên vào để hoàn thiện đội hình.
+                        {t("attendance.dropHereDesc")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2 min-h-[220px]">
                       {team.members.length === 0 ? (
                         <div className="text-sm text-muted-foreground">
-                          Chưa có ai trong đội này.
+                          {t("attendance.teamEmpty")}
                         </div>
                       ) : (
                         team.members.map((member) => (

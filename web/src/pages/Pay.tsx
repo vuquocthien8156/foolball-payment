@@ -100,6 +100,8 @@ import {
 import { cn, MATCH_TZ, formatMatchDateTime } from "@/lib/utils";
 import { Rating } from "@/components/Rating";
 import { Badge } from "@/components/ui/badge";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 
 interface Member {
   id: string;
@@ -179,6 +181,7 @@ declare global {
 
 const Pay = () => {
   const { groupId, group } = useGroup();
+  const { t, lang, intlLocale } = useLanguage();
   const usesTeams = group?.sport !== "badminton";
   const [members, setMembers] = useState<Member[]>([]);
   const [selectedMemberId, setSelectedMemberId] = useState<string>("");
@@ -300,8 +303,8 @@ const Pay = () => {
         console.error("Error fetching members:", error);
         toast({
           variant: "destructive",
-          title: "Lỗi",
-          description: "Không thể tải danh sách thành viên.",
+          title: t("common.error"),
+          description: t("pay.loadMembersError"),
         });
       } finally {
         setIsLoadingMembers(false);
@@ -370,10 +373,10 @@ const Pay = () => {
           const team = match.teamsConfig?.find((item: { id: string }) => item.id === data.teamId);
           return [{
             id: snapshot.ref.path, memberId: data.memberId,
-            memberName: members.find((member) => member.id === data.memberId)?.name || "Unknown member",
-            matchId, matchDate: formatMatchDateTime(match.date), amount: data.amount,
+            memberName: members.find((member) => member.id === data.memberId)?.name || t("pay.unknownMember"),
+            matchId, matchDate: formatMatchDateTime(match.date, lang), amount: data.amount,
             teamId: data.teamId, status: "PENDING", matchTotalAmount: match.totalAmount || 0,
-            teamPercent: team?.percent || 0, teamName: team?.name || "Team",
+            teamPercent: team?.percent || 0, teamName: team?.name || t("pay.teamDefault"),
             teamMemberCount: team?.members?.length || 0, teamShares: [],
             expenseBreakdown: data.expenseBreakdown || [], calculationDetails: data.calculationDetails,
           }];
@@ -383,7 +386,7 @@ const Pay = () => {
       } catch (error) {
         if (cancelled) return;
         console.error("Error fetching group debts:", error);
-        toast({ title: "Error", description: "Could not load selected members' debts. Please try again.", variant: "destructive" });
+        toast({ title: t("common.error"), description: t("pay.loadGroupDebtsError"), variant: "destructive" });
       } finally {
         if (!cancelled) setIsLoadingShares(false);
       }
@@ -481,8 +484,8 @@ const Pay = () => {
           );
           const dateObj = matchData.date;
           const formattedDate = dateObj?.toDate
-            ? formatMatchDateTime(dateObj)
-            : "Không rõ";
+            ? formatMatchDateTime(dateObj, lang)
+            : t("common.unknown");
 
           pendingShares.push({
             id: shareDoc.id,
@@ -494,7 +497,7 @@ const Pay = () => {
             channel: shareData.channel,
             matchTotalAmount: matchData.totalAmount || 0,
             teamPercent: teamConfig?.percent || 0,
-            teamName: teamConfig?.name || "Đội",
+            teamName: teamConfig?.name || t("pay.teamDefault"),
             teamMemberCount: teamConfig?.members?.length || 0,
             teamShares: [],
             expenseBreakdown: shareData.expenseBreakdown || [],
@@ -561,8 +564,8 @@ const Pay = () => {
             (t: { id: string }) => t.id === shareData.teamId
           );
           const formattedDate = dateObj?.toDate
-            ? formatMatchDateTime(dateObj)
-            : "Không rõ";
+            ? formatMatchDateTime(dateObj, lang)
+            : t("common.unknown");
 
           manualPaidShares.push({
             id: shareDoc.id,
@@ -574,7 +577,7 @@ const Pay = () => {
             channel: shareData.channel,
             matchTotalAmount: matchData.totalAmount || 0,
             teamPercent: teamConfig?.percent || 0,
-            teamName: teamConfig?.name || "Đội",
+            teamName: teamConfig?.name || t("pay.teamDefault"),
             teamMemberCount: teamConfig?.members?.length || 0,
             teamShares: [],
             expenseBreakdown: shareData.expenseBreakdown || [],
@@ -623,8 +626,8 @@ const Pay = () => {
 
             const dateObj = matchData.date;
             const formattedDate = dateObj?.toDate
-              ? formatMatchDateTime(dateObj)
-              : "Không rõ";
+              ? formatMatchDateTime(dateObj, lang)
+              : t("common.unknown");
 
             ratingOnlyShares.push({
               id: `${matchDoc.id}-rating-${selectedMemberId}`,
@@ -635,10 +638,10 @@ const Pay = () => {
               status: "PAID",
               channel: "EXEMPT",
               isRatingOnly: true,
-              ratingOnlyReason: "Miễn chia tiền",
+              ratingOnlyReason: t("pay.exemptReason"),
               matchTotalAmount: matchData.totalAmount || 0,
               teamPercent: teamFound.percent || 0,
-              teamName: teamFound.name || "Đội",
+              teamName: teamFound.name || t("pay.teamDefault"),
               teamMemberCount: teamFound.members?.length || 0,
               teamShares: [],
               calculationDetails: undefined,
@@ -667,8 +670,8 @@ const Pay = () => {
         console.error("Error fetching unpaid shares:", error);
         toast({
           variant: "destructive",
-          title: "Lỗi",
-          description: "Không thể tải các khoản nợ chưa thanh toán.",
+          title: t("common.error"),
+          description: t("pay.loadDebtsError"),
         });
       } finally {
         if (!cancelled) setIsLoadingShares(false);
@@ -744,7 +747,7 @@ const Pay = () => {
       const formattedTeamShares: TeamShareInfo[] = teamSharesData
         .map((s) => ({
           memberId: s.memberId,
-          memberName: membersMap.get(s.memberId) || "Không rõ",
+          memberName: membersMap.get(s.memberId) || t("common.unknown"),
           amount: s.amount,
           reason: s.calculationDetails?.reason,
           isCurrentUser: s.memberId === (share.memberId || selectedMemberId),
@@ -755,8 +758,8 @@ const Pay = () => {
     } catch (error) {
       console.error("Error fetching team details:", error);
       toast({
-        title: "Lỗi",
-        description: "Không thể tải chi tiết đội hình.",
+        title: t("common.error"),
+        description: t("pay.loadTeamDetailsError"),
         variant: "destructive",
       });
     } finally {
@@ -873,8 +876,8 @@ const Pay = () => {
 
     if (payableShareIds.length === 0) {
       toast({
-        title: "Chưa chọn khoản thanh toán",
-        description: "Vui lòng chọn ít nhất một khoản để thanh toán.",
+        title: t("pay.noSelectionTitle"),
+        description: t("pay.noSelectionDesc"),
         variant: "destructive",
       });
       return;
@@ -900,21 +903,19 @@ const Pay = () => {
         data = raw ? JSON.parse(raw) : null;
       } catch (err) {
         console.error("Invalid JSON from server:", raw);
-        throw new Error(
-          "Server trả về nội dung không hợp lệ (không phải JSON). Kiểm tra lại VITE_API_URL hoặc cấu hình proxy."
-        );
+        throw new Error(t("pay.invalidJsonError"));
       }
 
       if (!response.ok) {
         if (data?.error?.includes("changed")) {
           toast({
-            title: "Dữ liệu đã thay đổi",
-            description: "Một số khoản nợ vừa được cập nhật hoặc đã được thanh toán. Đang tự động làm mới danh sách...",
+            title: t("pay.dataChangedTitle"),
+            description: t("pay.dataChangedDesc"),
           });
           triggerRefresh();
           return;
         }
-        throw new Error(data?.error || "Yêu cầu thất bại.");
+        throw new Error(data?.error || t("pay.requestFailed"));
       }
 
       if (data.checkoutUrl) {
@@ -926,7 +927,7 @@ const Pay = () => {
           returnUrl: data.returnUrl,
         });
       } else {
-        throw new Error("Không tìm thấy URL thanh toán.");
+        throw new Error(t("pay.noPaymentUrl"));
       }
     } catch (error) {
       console.error("Error creating payment link:", error);
@@ -934,10 +935,10 @@ const Pay = () => {
         triggerRefresh();
       }
       toast({
-        title: "Lỗi",
-        description: `Không thể tạo link thanh toán: ${
-          error instanceof Error ? error.message : "Không rõ lỗi"
-        }`,
+        title: t("common.error"),
+        description: t("pay.createLinkError", {
+          msg: error instanceof Error ? error.message : t("pay.unknownError"),
+        }),
         variant: "destructive",
       });
     } finally {
@@ -971,13 +972,11 @@ const Pay = () => {
           data = raw ? JSON.parse(raw) : null;
         } catch (err) {
           console.error("Invalid JSON from server:", raw);
-          throw new Error(
-            "Server trả về nội dung không hợp lệ (không phải JSON). Kiểm tra lại VITE_API_URL hoặc cấu hình proxy."
-          );
+          throw new Error(t("pay.invalidJsonError"));
         }
 
         if (!response.ok) {
-          throw new Error(data?.error || "Yêu cầu thất bại.");
+          throw new Error(data?.error || t("pay.requestFailed"));
         }
         return data;
       };
@@ -1016,8 +1015,8 @@ const Pay = () => {
           })
         );
         toast({
-          title: "Đã gửi đánh giá",
-          description: "Cảm ơn bạn đã đánh giá trận đấu.",
+          title: t("pay.ratingSentTitle"),
+          description: t("pay.ratingSentDesc"),
         });
       } else {
         const paymentLinkData = await postJson("/create-payment-link", {
@@ -1036,16 +1035,16 @@ const Pay = () => {
             returnUrl: paymentLinkData.returnUrl,
           });
         } else {
-          throw new Error("Không tìm thấy URL thanh toán.");
+          throw new Error(t("pay.noPaymentUrl"));
         }
       }
     } catch (error) {
       console.error("Error creating payment link:", error);
       toast({
-        title: "Lỗi",
-        description: `Không thể xử lý yêu cầu: ${
-          error instanceof Error ? error.message : "Không rõ lỗi"
-        }`,
+        title: t("common.error"),
+        description: t("pay.processRequestError", {
+          msg: error instanceof Error ? error.message : t("pay.unknownError"),
+        }),
         variant: "destructive",
       });
     } finally {
@@ -1105,8 +1104,9 @@ const Pay = () => {
   return (
     <div className="min-h-screen bg-primary flex justify-center p-2 sm:p-4">
       <div className="w-full max-w-2xl py-8 space-y-4">
-        <div className="flex justify-between items-center px-1">
+        <div className="flex flex-wrap justify-between items-center gap-2 px-1">
           <PublicGroupSwitcher currentSubPath="public/pay" variant="on-primary" />
+          <PublicLanguageSwitcher variant="on-primary" />
         </div>
         <PWAInstallPrompt
           variant="banner"
@@ -1118,10 +1118,10 @@ const Pay = () => {
               <Users className="h-7 w-7 sm:h-8 sm:w-8 text-white" />
             </div>
             <CardTitle className="text-2xl sm:text-3xl">
-              Chia tiền sân
+              {t("pay.pageTitle")}
             </CardTitle>
             <CardDescription className="text-sm sm:text-base mt-1 sm:mt-2">
-              Chọn tên của bạn để xem và thanh toán các trận chưa trả tiền.
+              {t("pay.pageSubtitle")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 sm:space-y-6 px-4 pb-4 sm:px-6 sm:pb-6">
@@ -1192,7 +1192,7 @@ const Pay = () => {
                 */}
 
                 <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                  <Label htmlFor="group-payment">Pay for multiple people</Label>
+                  <Label htmlFor="group-payment">{t("pay.groupPayLabel")}</Label>
                   <Switch id="group-payment" checked={isGroupPayment} onCheckedChange={handlePaymentModeChange} disabled={isCreatingPayment} />
                 </div>
                 <div className="space-y-2">
@@ -1200,7 +1200,7 @@ const Pay = () => {
                     htmlFor="member-selector"
                     className="text-base font-semibold text-foreground"
                   >
-                    {isGroupPayment ? "1. Choose people to pay for" : "1. Chọn tên của bạn"}
+                    {isGroupPayment ? t("pay.step1Group") : t("pay.step1Single")}
                   </Label>
                   <Popover
                     open={isComboboxOpen}
@@ -1216,14 +1216,14 @@ const Pay = () => {
                         disabled={isLoadingMembers || isCreatingPayment}
                       >
                         {isGroupPayment
-                          ? `${groupMemberIds.length} ${groupMemberIds.length === 1 ? "person" : "people"} selected`
+                          ? t("pay.selectedPeopleCount", { count: groupMemberIds.length })
                           : selectedMemberId
                           ? (() => {
                               const m = members.find((member) => member.id === selectedMemberId);
-                              if (!m) return "Chọn tên của bạn...";
+                              if (!m) return t("pay.selectYourNamePlaceholder");
                               return m.nickname ? `${m.name} (${m.nickname})` : m.name;
                             })()
-                          : "Chọn tên của bạn..."}
+                          : t("pay.selectYourNamePlaceholder")}
                         <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                       </Button>
                     </PopoverTrigger>
@@ -1241,10 +1241,10 @@ const Pay = () => {
                             : 0;
                         }}
                       >
-                        <CommandInput placeholder="Tìm tên thành viên..." />
+                        <CommandInput placeholder={t("pay.searchMemberPlaceholder")} />
                         <CommandList>
                           <CommandEmpty>
-                            Không tìm thấy thành viên.
+                            {t("pay.noMemberFound")}
                           </CommandEmpty>
                           <CommandGroup>
                             {members.map((member) => (
@@ -1253,7 +1253,7 @@ const Pay = () => {
                                 value={`${member.name} ${member.nickname || ""}`}
                                 aria-label={
                                   isGroupPayment
-                                    ? `${member.name}${member.nickname ? ` (${member.nickname})` : ""}, ${groupMemberIds.includes(member.id) ? "selected" : "not selected"}`
+                                    ? `${member.name}${member.nickname ? ` (${member.nickname})` : ""}, ${groupMemberIds.includes(member.id) ? t("pay.selectedLabel") : t("pay.notSelectedLabel")}`
                                     : `${member.name}${member.nickname ? ` (${member.nickname})` : ""}`
                                 }
                                 onSelect={() => {
@@ -1301,9 +1301,9 @@ const Pay = () => {
                   (isGroupPayment ? groupMemberIds.length > 0 : selectedMemberId) &&
                   unpaidShares.length === 0 && (
                     <div className="text-center p-8 bg-gradient-card rounded-xl border">
-                      <h3 className="text-lg font-semibold">Tuyệt vời!</h3>
+                      <h3 className="text-lg font-semibold">{t("pay.awesomeTitle")}</h3>
                       <p className="text-muted-foreground">
-                        {isGroupPayment ? "The selected people have no unpaid debts." : "Bạn không có khoản nợ nào chưa thanh toán."}
+                        {isGroupPayment ? t("pay.groupNoDebtsDesc") : t("pay.singleNoDebtsDesc")}
                       </p>
                       {/* [RATING_FLOW_DISABLED] — Rating-only button hidden
                       {hasRatingOnlyShares && (
@@ -1326,7 +1326,7 @@ const Pay = () => {
                     <div className="mb-4">
                       <div className="flex items-center justify-between">
                         <h3 className="text-base sm:text-lg font-semibold">
-                          {isGroupPayment ? "Các khoản của người đã chọn" : usesTeams ? "Các trận cần xử lý / đánh giá" : "Các khoản cần thanh toán"}
+                          {isGroupPayment ? t("pay.groupDebtsTitle") : usesTeams ? t("pay.matchesToProcessTitle") : t("pay.itemsToPayTitle")}
                         </h3>
                         <Button
                           variant="link"
@@ -1340,8 +1340,8 @@ const Pay = () => {
                                 share.isRatingOnly ||
                                 share.channel === "MANUAL"
                             ).length && selectedShares.length > 0
-                            ? "Bỏ chọn tất cả trận"
-                            : "Chọn tất cả trận"}
+                            ? t("pay.unselectAllMatches")
+                            : t("pay.selectAllMatches")}
                         </Button>
                       </div>
                     </div>
@@ -1375,7 +1375,7 @@ const Pay = () => {
                                     <div>
                                       <p className="font-medium text-sm sm:text-base text-left">
                                         {isGroupPayment && <span className="block text-sm text-primary">{share.memberName}</span>}
-                                        Trận ngày {share.matchDate}
+                                        {t("pay.matchOnDate", { date: share.matchDate })}
                                       </p>
                                       <div className="flex flex-wrap items-center gap-2 mt-1">
                                         {share.status === "PAID" &&
@@ -1384,7 +1384,7 @@ const Pay = () => {
                                               variant="outline"
                                               className="border-amber-200 bg-amber-50 text-amber-700"
                                             >
-                                              {usesTeams ? "Đã đánh dấu đã trả · chỉ đánh giá" : "Đã thanh toán"}
+                                              {usesTeams ? t("pay.manualPaidRatingOnly") : t("pay.manualPaid")}
                                             </Badge>
                                           )}
                                         {share.isRatingOnly && (
@@ -1392,13 +1392,13 @@ const Pay = () => {
                                             variant="secondary"
                                             className="bg-emerald-100 text-emerald-700"
                                           >
-                                            {usesTeams ? "Miễn chia tiền · chỉ đánh giá" : "Miễn chia tiền"}
+                                            {usesTeams ? t("pay.exemptRatingOnly") : t("pay.exemptOnly")}
                                           </Badge>
                                         )}
                                       </div>
                                     </div>
                                     <span className="font-semibold text-base sm:text-lg">
-                                      {share.amount.toLocaleString()}{" "}
+                                      {share.amount.toLocaleString(intlLocale)}{" "}
                                       <span className="text-xs sm:text-sm font-normal text-muted-foreground">
                                         VND
                                       </span>
@@ -1411,34 +1411,32 @@ const Pay = () => {
                                     <div>
                                       <h4 className="font-semibold text-foreground mb-2 flex items-center gap-2 text-sm sm:text-base">
                                         <Info className="h-4 w-4" />
-                                        {usesTeams ? "Tóm tắt trận đấu" : "Chi phí buổi chơi"}
+                                        {usesTeams ? t("pay.matchSummaryTitle") : t("pay.sessionCostTitle")}
                                       </h4>
                                       <div className="flex justify-between">
-                                        <span>Tổng chi phí:</span>
+                                        <span>{t("pay.totalCostLabel")}</span>
                                         <span className="font-medium text-foreground">
-                                          {share.matchTotalAmount.toLocaleString()}
+                                          {share.matchTotalAmount.toLocaleString(intlLocale)}
                                           đ
                                         </span>
                                       </div>
                                       {usesTeams && <>
                                       <div className="flex justify-between">
                                         <span>
-                                          Đội {share.teamName} (
-                                          {share.teamPercent}
-                                          %):
+                                          {t("pay.teamShareLabel", { name: share.teamName, percent: share.teamPercent })}
                                         </span>
                                         <span className="font-medium text-foreground">
                                           {(
                                             (share.matchTotalAmount *
                                               share.teamPercent) /
                                             100
-                                          ).toLocaleString()}
+                                          ).toLocaleString(intlLocale)}
                                           đ
                                         </span>
                                       </div>
                                       <div className="flex justify-between text-xs text-muted-foreground mt-1">
-                                        <span>Số người chia trong đội:</span>
-                                        <span>{share.teamMemberCount} người</span>
+                                        <span>{t("pay.teamMemberCountLabel")}</span>
+                                        <span>{t("pay.peopleUnit", { count: share.teamMemberCount })}</span>
                                       </div>
                                       </>}
                                     </div>
@@ -1448,17 +1446,17 @@ const Pay = () => {
                                       <div>
                                         <h4 className="font-semibold text-foreground my-2 flex items-center gap-2 text-sm sm:text-base">
                                           <Users className="h-4 w-4" />
-                                          Phương thức chia tiền
+                                          {t("pay.splitMethodTitle")}
                                         </h4>
 
                                         {/* Type Badge */}
                                         <div className="flex gap-2 mb-2">
                                           {share.calculationDetails.memberPercent ? (
                                             <Badge variant="default" className="bg-green-600">
-                                              Đặt riêng {share.calculationDetails.memberPercent}%
+                                              {t("pay.fixedPercentBadge", { percent: share.calculationDetails.memberPercent })}
                                             </Badge>
                                           ) : (
-                                            <Badge variant="secondary">Chia đều</Badge>
+                                            <Badge variant="secondary">{t("pay.equalSplitBadge")}</Badge>
                                           )}
                                         </div>
 
@@ -1466,9 +1464,9 @@ const Pay = () => {
                                         {usesTeams && share.calculationDetails.teamTotal !== undefined && (
                                           <div className="space-y-1 text-xs sm:text-sm">
                                             <div className="flex justify-between">
-                                              <span>Tổng tiền đội:</span>
+                                              <span>{t("pay.teamTotalLabel")}</span>
                                               <span className="font-medium">
-                                                {share.calculationDetails.teamTotal.toLocaleString()}đ
+                                                {share.calculationDetails.teamTotal.toLocaleString(intlLocale)}đ
                                               </span>
                                             </div>
 
@@ -1476,21 +1474,19 @@ const Pay = () => {
                                               share.calculationDetails.totalFixedAmount > 0 && (
                                                 <>
                                                   <div className="flex justify-between text-amber-600">
-                                                    <span>Tiền cho người đặt riêng:</span>
+                                                    <span>{t("pay.fixedAmountLabel")}</span>
                                                     <span className="font-medium">
-                                                      {share.calculationDetails.totalFixedAmount.toLocaleString()}đ
+                                                      {share.calculationDetails.totalFixedAmount.toLocaleString(intlLocale)}đ
                                                     </span>
                                                   </div>
                                                   <div className="flex justify-between">
                                                     <span>
-                                                      Còn lại chia đều (
-                                                      {share.calculationDetails.regularMemberCount || 0}{" "}
-                                                      người):
+                                                      {t("pay.remainingSplitLabel", { count: share.calculationDetails.regularMemberCount || 0 })}
                                                     </span>
                                                     <span className="font-medium">
                                                       {(
                                                         share.calculationDetails.remainingAmount || 0
-                                                      ).toLocaleString()}đ
+                                                      ).toLocaleString(intlLocale)}đ
                                                     </span>
                                                   </div>
                                                 </>
@@ -1500,7 +1496,7 @@ const Pay = () => {
 
                                         {share.calculationDetails.reason && (
                                           <div className="flex justify-between text-amber-600 italic mt-2 text-xs sm:text-sm">
-                                            <span>Lý do:</span>
+                                            <span>{t("pay.reasonLabel")}</span>
                                             <span className="font-medium">
                                               {share.calculationDetails.reason}
                                             </span>
@@ -1514,21 +1510,21 @@ const Pay = () => {
                                       <div>
                                         <h4 className="font-semibold text-foreground my-2 flex items-center gap-2 text-sm sm:text-base">
                                           <DollarSign className="h-4 w-4" />
-                                          Chi tiết số tiền của bạn
+                                          {t("pay.yourExpenseDetailsTitle")}
                                         </h4>
                                         {share.expenseBreakdown.map((expense) => (
                                           <div key={expense.expenseId} className="flex justify-between text-xs sm:text-sm">
                                             <span>{expense.description}:</span>
                                             <span className="font-medium text-foreground">
-                                              {expense.amount.toLocaleString()}đ
+                                              {expense.amount.toLocaleString(intlLocale)}đ
                                             </span>
                                           </div>
                                         ))}
                                         <hr className="my-2 border-dashed" />
                                         <div className="flex justify-between text-sm sm:text-base font-semibold">
-                                          <span>Tổng cộng:</span>
+                                          <span>{t("pay.totalLabel")}</span>
                                           <span className="text-primary">
-                                            {share.amount.toLocaleString()}đ
+                                            {share.amount.toLocaleString(intlLocale)}đ
                                           </span>
                                         </div>
                                       </div>
@@ -1548,18 +1544,16 @@ const Pay = () => {
                                           }
                                         >
                                           <UsersRound className="mr-2 h-4 w-4" />
-                                          Xem đội hình
+                                          {t("pay.viewTeamLineupBtn")}
                                         </Button>
                                       </DialogTrigger>
                                       <DialogContent>
                                         <DialogHeader>
                                           <DialogTitle>
-                                            Công nợ {share.teamName} - Trận{" "}
-                                            {share.matchDate}
+                                            {t("pay.teamDebtsTitle", { team: share.teamName, date: share.matchDate })}
                                           </DialogTitle>
                                           <DialogDescription>
-                                            Danh sách số tiền phải trả của các
-                                            thành viên trong đội.
+                                            {t("pay.teamDebtsDesc")}
                                           </DialogDescription>
                                         </DialogHeader>
                                         {isLoadingDetails ? (
@@ -1571,10 +1565,10 @@ const Pay = () => {
                                             <TableHeader>
                                               <TableRow>
                                                 <TableHead>
-                                                  Thành viên
+                                                  {t("pay.colMember")}
                                                 </TableHead>
-                                                <TableHead>Số tiền</TableHead>
-                                                <TableHead>Lý do</TableHead>
+                                                <TableHead>{t("pay.colAmount")}</TableHead>
+                                                <TableHead>{t("pay.colReason")}</TableHead>
                                               </TableRow>
                                             </TableHeader>
                                             <TableBody>
@@ -1591,7 +1585,7 @@ const Pay = () => {
                                                     {s.memberName}
                                                   </TableCell>
                                                   <TableCell className="font-semibold">
-                                                    {s.amount.toLocaleString()}đ
+                                                    {s.amount.toLocaleString(intlLocale)}đ
                                                   </TableCell>
                                                   <TableCell className="text-right italic text-muted-foreground">
                                                     {s.reason}
@@ -1618,12 +1612,12 @@ const Pay = () => {
                         <div className="p-4 sm:p-6 rounded-xl bg-gradient-card border">
                           <div className="flex items-center justify-between">
                             <span className="text-muted-foreground text-sm sm:text-base">
-                              Tổng cộng
+                              {t("pay.grandTotalLabel")}
                             </span>
                             <div className="flex items-baseline gap-1 sm:gap-2">
                               <DollarSign className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
                               <span className="text-2xl sm:text-3xl font-bold text-primary">
-                                {totalAmount.toLocaleString()}
+                                {totalAmount.toLocaleString(intlLocale)}
                               </span>
                               <span className="text-sm sm:text-base text-muted-foreground">
                                 VND
@@ -1640,13 +1634,14 @@ const Pay = () => {
                           {isCreatingPayment ? (
                             <>
                               <Loader2 className="h-5 w-5 mr-2 animate-spin" />
-                              Đang xử lý...
+                              {t("pay.processingBtn")}
                             </>
                           ) : (
                             <>
                               <CreditCard className="h-5 w-5 mr-2" />
-                              {/* [RATING_FLOW_DISABLED] — Changed from "Đánh giá & Thanh toán" */}
-                              {isGroupPayment ? `Pay selected debts (${selectedPeopleCount} ${selectedPeopleCount === 1 ? "person" : "people"})` : `Thanh toán (${selectedShares.length} trận)`}
+                              {isGroupPayment
+                                ? t("pay.paySelectedGroupBtn", { count: selectedPeopleCount })
+                                : t("pay.payMatchesBtn", { count: selectedShares.length })}
                             </>
                           )}
                         </Button>
@@ -1669,8 +1664,8 @@ const Pay = () => {
           returnUrl={checkoutModal.returnUrl}
           onSuccess={() => {
             toast({
-              title: "Thanh toán thành công!",
-              description: "Giao dịch đã được xác nhận vào hệ thống.",
+              title: t("pay.paymentSuccessTitle"),
+              description: t("pay.paymentSuccessDesc"),
             });
             triggerRefresh();
           }}

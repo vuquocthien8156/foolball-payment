@@ -35,6 +35,7 @@ import { Share } from "@/pages/Pay";
 import { db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { Switch } from "@/components/ui/switch";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface RatingProps {
   sharesToRate: Share[];
@@ -67,6 +68,7 @@ export const Rating = ({
   onRatingComplete,
   ratedByMemberId,
 }: RatingProps) => {
+  const { t } = useLanguage();
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
   const [teams, setTeams] = useState<Team[]>([]);
   const [playerRatings, setPlayerRatings] = useState<{ [key: string]: string }>(
@@ -154,9 +156,8 @@ export const Rating = ({
 
     if (!skipRatings && unratedPlayers.length > 0) {
       toast({
-        title: "Chưa hoàn tất chấm điểm",
-        description:
-          'Bạn có thể bật "Bỏ qua chấm điểm" hoặc chấm điểm cho tất cả cầu thủ.',
+        title: t("rating.incompleteTitle"),
+        description: t("rating.incompleteDesc"),
         variant: "destructive",
       });
       return;
@@ -164,8 +165,8 @@ export const Rating = ({
 
     if (!mvp) {
       toast({
-        title: "Chưa chọn cầu thủ ấn tượng",
-        description: "Vui lòng chọn cầu thủ ấn tượng nhất trận (bắt buộc).",
+        title: t("rating.noMvpTitle"),
+        description: t("rating.noMvpDesc"),
         variant: "destructive",
       });
       return;
@@ -201,7 +202,7 @@ export const Rating = ({
   };
 
   if (isLoading) {
-    return <div>Loading...</div>;
+    return <div>{t("common.loading")}</div>;
   }
 
   const allPlayers = teams.flatMap((t) => t.members);
@@ -210,20 +211,19 @@ export const Rating = ({
     <Card>
       <CardHeader>
         <CardTitle>
-          Đánh giá trận đấu ({currentMatchIndex + 1}/{sharesToRate.length})
+          {t("rating.title", { current: currentMatchIndex + 1, total: sharesToRate.length })}
         </CardTitle>
-        <CardDescription>Trận ngày: {currentShare.matchDate}</CardDescription>
+        <CardDescription>{t("rating.matchDate", { date: currentShare.matchDate })}</CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-6">
         {/* Vote cầu thủ ấn tượng */}
         <div className="space-y-2">
           <h3 className="font-semibold flex items-center">
-            <Trophy className="w-4 h-4 mr-2" /> Cầu thủ ấn tượng nhất (vote)
+            <Trophy className="w-4 h-4 mr-2" /> {t("rating.mvpTitle")}
           </h3>
           <p className="text-xs text-muted-foreground">
-            Đây là vote "ấn tượng"; MVP sẽ tính theo điểm số. Không tự chọn bản
-            thân.
+            {t("rating.mvpHint")}
           </p>
           <Popover open={isMvpComboboxOpen} onOpenChange={setIsMvpComboboxOpen}>
             <PopoverTrigger asChild>
@@ -234,7 +234,7 @@ export const Rating = ({
               >
                 {mvp
                   ? allPlayers.find((player) => player.id === mvp)?.name
-                  : "Chọn cầu thủ ấn tượng nhất (không chọn bản thân)..."}
+                  : t("rating.mvpPlaceholder")}
                 <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
               </Button>
             </PopoverTrigger>
@@ -248,9 +248,9 @@ export const Rating = ({
                   return normalizedValue.includes(normalizedSearch) ? 1 : 0;
                 }}
               >
-                <CommandInput placeholder="Tìm cầu thủ..." />
+                <CommandInput placeholder={t("rating.searchPlayer")} />
                 <CommandList>
-                  <CommandEmpty>Không tìm thấy cầu thủ.</CommandEmpty>
+                  <CommandEmpty>{t("rating.noPlayerFound")}</CommandEmpty>
                   <CommandGroup>
                     {allPlayers.map((player) => (
                       <CommandItem
@@ -270,7 +270,7 @@ export const Rating = ({
                         {player.name}
                         {player.id === ratedByMemberId && (
                           <span className="ml-2 text-[11px] text-muted-foreground">
-                            (không tự chọn)
+                            {t("rating.cannotSelfSelect")}
                           </span>
                         )}
                       </CommandItem>
@@ -286,8 +286,7 @@ export const Rating = ({
 
         <div className="flex flex-col gap-3 p-3 rounded-lg bg-muted/50">
           <div className="text-sm text-muted-foreground">
-            Bạn có thể bỏ qua chấm điểm (điểm không tính). Nếu bật chấm điểm,
-            vui lòng chấm đủ tất cả cầu thủ. Vote ấn tượng vẫn bắt buộc.
+            {t("rating.skipBoxDesc")}
           </div>
           <div className="flex items-center gap-2">
             <Switch
@@ -295,17 +294,17 @@ export const Rating = ({
               checked={skipRatings}
               onCheckedChange={setSkipRatings}
             />
-            <Label htmlFor="skip-ratings">Bỏ qua chấm điểm trận này</Label>
+            <Label htmlFor="skip-ratings">{t("rating.skipSwitchLabel")}</Label>
           </div>
         </div>
         {/* Player Ratings */}
         {!skipRatings && (
           <div className="space-y-4">
             <h3 className="font-semibold flex items-center">
-              <Star className="w-4 h-4 mr-2" /> Chấm điểm cầu thủ
+              <Star className="w-4 h-4 mr-2" /> {t("rating.ratePlayersTitle")}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Bạn không thể tự chấm điểm mình; danh sách dưới đã ẩn tên bạn.
+              {t("rating.ratePlayersHint")}
             </p>
             {teams.map((team) => (
               <div key={team.id}>
@@ -332,7 +331,7 @@ export const Rating = ({
                           handleRatingChange(member.id, e.target.value)
                         }
                         className="w-[80px]"
-                        placeholder="Điểm"
+                        placeholder={t("rating.scorePlaceholder")}
                         disabled={skipRatings}
                       />
                     </div>
@@ -347,9 +346,9 @@ export const Rating = ({
           {isSubmitting ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           ) : currentMatchIndex < sharesToRate.length - 1 ? (
-            "Tiếp tục"
+            t("rating.nextBtn")
           ) : (
-            "Hoàn tất đánh giá"
+            t("rating.submitBtn")
           )}
         </Button>
       </CardContent>

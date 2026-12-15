@@ -61,19 +61,21 @@ const toDate = (input: DateLike): Date | null => {
   return isNaN(d.getTime()) ? null : d;
 };
 
-export const formatMatchDate = (input: DateLike): string => {
+export const formatMatchDate = (input: DateLike, lang: "vi" | "en" | "zh" = "vi"): string => {
   const d = toDate(input);
-  if (!d) return "Không rõ";
-  return d.toLocaleDateString("vi-VN", { timeZone: MATCH_TZ });
+  if (!d) return lang === "en" ? "Unknown" : lang === "zh" ? "未知" : "Không rõ";
+  const locale = lang === "en" ? "en-GB" : lang === "zh" ? "zh-CN" : "vi-VN";
+  return d.toLocaleDateString(locale, { timeZone: MATCH_TZ });
 };
 
-export const formatMatchDateTime = (input: DateLike): string => {
+export const formatMatchDateTime = (input: DateLike, lang: "vi" | "en" | "zh" = "vi"): string => {
   const d = toDate(input);
-  if (!d) return "Không rõ";
-  const dateLabel = d.toLocaleDateString("vi-VN", { timeZone: MATCH_TZ });
+  if (!d) return lang === "en" ? "Unknown" : lang === "zh" ? "未知" : "Không rõ";
+  const locale = lang === "en" ? "en-GB" : lang === "zh" ? "zh-CN" : "vi-VN";
+  const dateLabel = d.toLocaleDateString(locale, { timeZone: MATCH_TZ });
   const { hour, minute } = getMatchTimeParts(d);
   if (hour === 0 && minute === 0) return dateLabel;
-  const timeLabel = d.toLocaleTimeString("vi-VN", {
+  const timeLabel = d.toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
     timeZone: MATCH_TZ,

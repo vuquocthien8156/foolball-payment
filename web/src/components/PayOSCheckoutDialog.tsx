@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Loader2, ExternalLink, QrCode, CheckCircle2, ShieldCheck, RefreshCw } from "lucide-react";
 import { verifyPayment } from "@/lib/api";
 import { toast } from "@/hooks/use-toast";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface PayOSCheckoutDialogProps {
   open: boolean;
@@ -32,6 +33,7 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
   onSuccess,
   onClose,
 }) => {
+  const { t, intlLocale } = useLanguage();
   const [isLoading, setIsLoading] = useState(true);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isPaid, setIsPaid] = useState(false);
@@ -68,8 +70,8 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
     if (isPaid) return;
     setIsPaid(true);
     toast({
-      title: "Thanh toán thành công!",
-      description: "Giao dịch đã được hệ thống ghi nhận.",
+      title: t("payos.paidToastTitle"),
+      description: t("payos.paidToastDesc"),
     });
 
     closeTimerRef.current = setTimeout(() => {
@@ -147,14 +149,14 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
         handlePaymentSuccess();
       } else {
         toast({
-          title: "Chưa nhận được giao dịch",
-          description: "Hệ thống đang kiểm tra. Nếu bạn vừa chuyển khoản, vui lòng đợi 5-10 giây rồi thử lại.",
+          title: t("payos.notReceivedTitle"),
+          description: t("payos.notReceivedDesc"),
         });
       }
     } catch {
       toast({
-        title: "Kiểm tra thất bại",
-        description: "Không thể kết nối đến máy chủ để kiểm tra thanh toán. Vui lòng thử lại.",
+        title: t("payos.verifyFailedTitle"),
+        description: t("payos.verifyFailedDesc"),
         variant: "destructive",
       });
     } finally {
@@ -190,20 +192,20 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
             <div className="flex flex-col text-left">
               <div className="flex items-center gap-2">
                 <DialogTitle className="text-sm sm:text-base font-semibold tracking-tight">
-                  Thanh toán VietQR
+                  {t("payos.dialogTitle")}
                 </DialogTitle>
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300/40">
                   <span className="relative flex h-1.5 w-1.5">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
                   </span>
-                  Trực tiếp
+                  {t("payos.liveBadge")}
                 </span>
               </div>
               {amount ? (
                 <DialogDescription className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
                   <span className="font-bold text-foreground">
-                    {amount.toLocaleString("vi-VN")} VND
+                    {amount.toLocaleString(intlLocale)} VND
                   </span>
                   {orderCode && <span className="text-[11px] opacity-80">· #{orderCode}</span>}
                 </DialogDescription>
@@ -218,10 +220,10 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
               size="sm"
               className="h-7 text-xs rounded-full px-2.5 mr-7 gap-1 border-muted-foreground/20 hover:border-primary/50 text-muted-foreground hover:text-foreground"
               onClick={() => window.open(checkoutUrl, "_blank", "noopener,noreferrer")}
-              title="Mở trong tab mới"
+              title={t("payos.openNewTabTitle")}
             >
               <ExternalLink className="h-3 w-3" />
-              <span>Tab mới</span>
+              <span>{t("payos.newTabBtn")}</span>
             </Button>
           )}
         </DialogHeader>
@@ -238,9 +240,9 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
                 <Loader2 className="absolute -bottom-1 -right-1 h-5 w-5 animate-spin text-primary" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-medium text-foreground">Đang tải mã VietQR thanh toán...</p>
+                <p className="text-sm font-medium text-foreground">{t("payos.loadingQr")}</p>
                 <p className="text-xs text-muted-foreground">
-                  Mở ứng dụng ngân hàng bất kỳ để quét mã chuyển khoản
+                  {t("payos.loadingQrSub")}
                 </p>
               </div>
             </div>
@@ -255,9 +257,9 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
                 </div>
                 <span className="animate-ping absolute inset-0 rounded-full bg-emerald-400/20"></span>
               </div>
-              <h3 className="text-lg font-bold text-foreground tracking-tight">Thanh toán thành công!</h3>
+              <h3 className="text-lg font-bold text-foreground tracking-tight">{t("payos.paidTitle")}</h3>
               <p className="text-xs text-muted-foreground mt-1 max-w-[260px]">
-                Giao dịch đã được hệ thống xác nhận. Đang cập nhật dữ liệu...
+                {t("payos.paidDesc")}
               </p>
             </div>
           )}
@@ -275,7 +277,7 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
             />
           ) : (
             <div className="flex flex-col items-center justify-center h-full p-6 text-center text-muted-foreground">
-              <p className="text-sm">Không tìm thấy liên kết thanh toán.</p>
+              <p className="text-sm">{t("payos.noCheckoutUrl")}</p>
             </div>
           )}
         </div>
@@ -287,7 +289,7 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
-            <span className="truncate">Tự động nhận diện thanh toán...</span>
+            <span className="truncate">{t("payos.autoDetecting")}</span>
           </div>
           {orderCode ? (
             <Button
@@ -303,7 +305,7 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
               ) : (
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
               )}
-              <span>Đã chuyển tiền</span>
+              <span>{t("payos.transferredBtn")}</span>
             </Button>
           ) : null}
         </div>
