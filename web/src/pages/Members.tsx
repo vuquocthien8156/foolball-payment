@@ -310,6 +310,7 @@ const Members = () => {
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [detailsMember, setDetailsMember] = useState<Member | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   // Multi-select state for bulk actions.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -578,20 +579,23 @@ const Members = () => {
     }
   };
 
-  const handleToggleExemption = async (
+  const handleToggleMemberField = async (
     memberId: string,
-    currentStatus: boolean
+    field: "isExemptFromPayment" | "inactive" | "isPriority" | "autoAttendance",
+    currentValue: boolean,
+    label: string
   ) => {
-    const memberRef = doc(db, "members", memberId);
     try {
-      await updateDoc(memberRef, { isExemptFromPayment: !currentStatus });
+      await updateDoc(doc(db, "members", memberId), { [field]: !currentValue });
+      setMembers((prev) =>
+        prev.map((m) => (m.id === memberId ? { ...m, [field]: !currentValue } : m))
+      );
       toast({
         title: "Thành công",
-        description: "Đã cập nhật trạng thái miễn trừ thanh toán.",
+        description: `Đã ${!currentValue ? "bật" : "tắt"} "${label}".`,
       });
-      fetchMembersAndStats(); // Refresh list
     } catch (error) {
-      console.error("Error toggling payment exemption:", error);
+      console.error(`Error toggling ${field}:`, error);
       toast({
         variant: "destructive",
         title: "Lỗi",
@@ -777,20 +781,6 @@ const Members = () => {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSyncElo}
-              disabled={isSyncingElo}
-              className="h-9 px-3 text-xs sm:text-sm text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/10 gap-1.5"
-            >
-              {isSyncingElo ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Trophy className="h-4 w-4 text-amber-500" />
-              )}
-              <span>Đồng bộ ELO</span>
-            </Button>
-            <Button
               size="sm"
               onClick={() => setIsAddModalOpen(true)}
               className="h-9 px-3.5 gap-1.5"
@@ -798,6 +788,31 @@ const Members = () => {
               <Plus className="h-4 w-4" />
               <span>Thêm thành viên</span>
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9"
+                  aria-label="Tùy chọn nâng cao"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem
+                  onClick={handleSyncElo}
+                  disabled={isSyncingElo}
+                >
+                  {isSyncingElo ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Trophy className="h-4 w-4 mr-2 text-amber-500" />
+                  )}
+                  {isSyncingElo ? "Đang đồng bộ ELO..." : "Đồng bộ ELO"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -894,22 +909,6 @@ const Members = () => {
               </div>
               <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 shrink-0">
                 <select
-                  aria-label="Lọc theo hoạt động"
-                  value={activityFilter}
-                  onChange={(e) =>
-                    setActivityFilter(
-                      e.target.value as "all" | "30d" | "60d" | "90d" | "never"
-                    )
-                  }
-                  className="h-9 rounded-md border border-input bg-background px-2.5 text-xs sm:text-sm text-foreground"
-                >
-                  <option value="all">Tất cả hoạt động</option>
-                  <option value="30d">≥ 30 ngày chưa đá</option>
-                  <option value="60d">≥ 60 ngày chưa đá</option>
-                  <option value="90d">≥ 90 ngày chưa đá</option>
-                  <option value="never">Chưa đá trận nào</option>
-                </select>
-                <select
                   aria-label="Sắp xếp thành viên"
                   value={sortBy}
                   onChange={(e) =>
@@ -944,6 +943,35 @@ const Members = () => {
                   </label>
                 )}
               </div>
+            </div>
+
+            {/* 1-tap Activity Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {(
+                [
+                  { id: "all", label: "Tất cả" },
+                  { id: "30d", label: "≥ 30 ngày chưa đá" },
+                  { id: "60d", label: "≥ 60 ngày chưa đá" },
+                  { id: "90d", label: "≥ 90 ngày chưa đá" },
+                  { id: "never", label: "Chưa đá trận nào" },
+                ] as const
+              ).map((pill) => {
+                const active = activityFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setActivityFilter(pill.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors border ${
+                      active
+                        ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                        : "bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Bulk action bar — sticky when items are selected */}
@@ -1078,9 +1106,18 @@ const Members = () => {
                           aria-label={`Chọn ${member.name}`}
                           className="mt-1 sm:mt-0 shrink-0"
                         />
-                        <Dialog>
-                          <DialogTrigger asChild>
-                            <div className="flex items-start sm:items-center gap-3 cursor-pointer flex-1 min-w-0">
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setDetailsMember(member)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setDetailsMember(member);
+                            }
+                          }}
+                          className="flex items-start sm:items-center gap-3 cursor-pointer flex-1 min-w-0"
+                        >
                               <div className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-full bg-primary flex items-center justify-center text-white font-semibold shadow-sm text-sm sm:text-base">
                                 {member.name.charAt(0).toUpperCase()}
                               </div>
@@ -1151,20 +1188,7 @@ const Members = () => {
                                   )}
                                 </div>
                               </div>
-                            </div>
-                          </DialogTrigger>
-                          <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-                            <DialogHeader>
-                              <DialogTitle>
-                                Lịch sử tham gia của {member.name}
-                              </DialogTitle>
-                              <DialogDescription>
-                                Tất cả các trận đấu đã thanh toán của thành viên.
-                              </DialogDescription>
-                            </DialogHeader>
-                            <MemberDetails memberId={member.id} />
-                          </DialogContent>
-                        </Dialog>
+                        </div>
                       </div>
 
                       <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-7 sm:pl-0 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0">
@@ -1178,73 +1202,120 @@ const Members = () => {
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingMember(member);
-                              setIsEditModalOpen(true);
-                            }}
-                            className="h-8 px-2.5 gap-1.5 text-xs"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>Sửa</span>
-                          </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              aria-label={`Thao tác cho ${member.name}`}
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-56">
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setEditingMember(member);
+                                setIsEditModalOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4 mr-2 text-muted-foreground" />
+                              Chỉnh sửa thông tin
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setDetailsMember(member)}>
+                              <Calendar className="h-4 w-4 mr-2 text-muted-foreground" />
+                              Lịch sử tham gia trận
+                            </DropdownMenuItem>
 
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                aria-label={`Thao tác cho ${member.name}`}
-                              >
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52">
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleToggleMemberField(
+                                  member.id,
+                                  "inactive",
+                                  !!member.inactive,
+                                  "Inactive"
+                                )
+                              }
+                            >
+                              <UserX className="h-4 w-4 mr-2 text-slate-500" />
+                              {member.inactive ? "Kích hoạt lại (Active)" : "Đánh dấu Inactive"}
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleToggleMemberField(
+                                  member.id,
+                                  "isExemptFromPayment",
+                                  !!member.isExemptFromPayment,
+                                  "Miễn chia tiền"
+                                )
+                              }
+                            >
+                              <BadgePercent className="h-4 w-4 mr-2 text-emerald-600" />
+                              {member.isExemptFromPayment ? "Tắt miễn chia tiền" : "Bật miễn chia tiền"}
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleToggleMemberField(
+                                  member.id,
+                                  "isPriority",
+                                  !!member.isPriority,
+                                  "Ưu tiên"
+                                )
+                              }
+                            >
+                              <ArrowUp className="h-4 w-4 mr-2 text-amber-600" />
+                              {member.isPriority ? "Tắt ưu tiên" : "Bật ưu tiên"}
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleToggleMemberField(
+                                  member.id,
+                                  "autoAttendance",
+                                  !!member.autoAttendance,
+                                  "Auto điểm danh"
+                                )
+                              }
+                            >
+                              <Repeat className="h-4 w-4 mr-2 text-blue-500" />
+                              {member.autoAttendance ? "Tắt Auto điểm danh" : "Bật Auto điểm danh"}
+                            </DropdownMenuItem>
+
+                            {user && !member.accountUid && (
                               <DropdownMenuItem
-                                onClick={() =>
-                                  handleToggleExemption(member.id, !!member.isExemptFromPayment)
-                                }
+                                disabled={claimingId === member.id}
+                                onClick={() => handleClaimSelf(member.id)}
                               >
-                                <BadgePercent className="h-4 w-4 mr-2 text-emerald-600" />
-                                {member.isExemptFromPayment ? "Tắt miễn chia tiền" : "Bật miễn chia tiền"}
+                                <UserCheck className="h-4 w-4 mr-2 text-indigo-600" />
+                                Tôi là thành viên này
                               </DropdownMenuItem>
+                            )}
 
-                              {user && !member.accountUid && (
-                                <DropdownMenuItem
-                                  disabled={claimingId === member.id}
-                                  onClick={() => handleClaimSelf(member.id)}
-                                >
-                                  <UserCheck className="h-4 w-4 mr-2 text-indigo-600" />
-                                  Tôi là thành viên này
-                                </DropdownMenuItem>
-                              )}
-
-                              {isSelf && (
-                                <DropdownMenuItem
-                                  disabled={claimingId === member.id}
-                                  onClick={() => handleUnclaimSelf(member.id)}
-                                >
-                                  <X className="h-4 w-4 mr-2 text-muted-foreground" />
-                                  Hủy liên kết tài khoản
-                                </DropdownMenuItem>
-                              )}
-
-                              <DropdownMenuSeparator />
+                            {isSelf && (
                               <DropdownMenuItem
-                                onClick={() => handleDeleteMember(member.id, member.name)}
-                                className="text-destructive focus:text-destructive"
+                                disabled={claimingId === member.id}
+                                onClick={() => handleUnclaimSelf(member.id)}
                               >
-                                <Trash2 className="h-4 w-4 mr-2" />
-                                Xoá thành viên
+                                <X className="h-4 w-4 mr-2 text-muted-foreground" />
+                                Hủy liên kết tài khoản
                               </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
+                            )}
+
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => handleDeleteMember(member.id, member.name)}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4 mr-2" />
+                              Xoá thành viên
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </div>
                   );
@@ -1253,6 +1324,26 @@ const Members = () => {
             </div>
           </CardContent>
         </Card>
+        {detailsMember && (
+          <Dialog
+            open={!!detailsMember}
+            onOpenChange={(open) => {
+              if (!open) setDetailsMember(null);
+            }}
+          >
+            <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>
+                  Lịch sử tham gia của {detailsMember.name}
+                </DialogTitle>
+                <DialogDescription>
+                  Tất cả các trận đấu đã thanh toán của thành viên.
+                </DialogDescription>
+              </DialogHeader>
+              <MemberDetails memberId={detailsMember.id} />
+            </DialogContent>
+          </Dialog>
+        )}
         {editingMember && (
           <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
             <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
