@@ -49,6 +49,7 @@ import {
   ChevronDown,
   MoreHorizontal,
   UserCheck,
+  Calendar,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -120,6 +121,22 @@ interface Member {
 
 interface MemberStats {
   totalPaid: number;
+  lastMatchDate?: Date;
+  matchCount: number;
+}
+
+function parseFirestoreDate(value: unknown): Date | null {
+  if (!value) return null;
+  if (typeof value === "object" && value !== null && "toDate" in value && typeof (value as Timestamp).toDate === "function") {
+    const d = (value as Timestamp).toDate();
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(value as string | number);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function getDaysSince(date: Date, now: Date = new Date()): number {
+  return Math.max(0, Math.floor((now.getTime() - date.getTime()) / 86_400_000));
 }
 
 interface Share {
@@ -279,6 +296,8 @@ const Members = () => {
   const [members, setMembers] = useState<Member[]>([]);
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<"all" | "30d" | "60d" | "90d" | "never">("all");
+  const [sortBy, setSortBy] = useState<"default" | "oldest_active" | "recent_active">("default");
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberNickname, setNewMemberNickname] = useState("");
   const [newMemberIsExempt, setNewMemberIsExempt] = useState(false);
@@ -369,29 +388,59 @@ const Members = () => {
   const fetchMembersAndStats = useCallback(async () => {
     setIsLoading(true);
     try {
-      // Fetch members
-      const membersCollectionRef = collection(db, "members");
-      const membersSnapshot = await getDocs(query(membersCollectionRef, where("groupId", "==", groupId)));
+      const [membersSnapshot, matchesSnapshot, sharesSnapshot] = await Promise.all([
+        getDocs(query(collection(db, "members"), where("groupId", "==", groupId))),
+        getDocs(query(collection(db, "matches"), where("groupId", "==", groupId))),
+        getDocs(query(collectionGroup(db, "shares"), where("groupId", "==", groupId))),
+      ]);
+
       const membersList = membersSnapshot.docs.map(
         (doc) => ({ id: doc.id, ...doc.data() } as Member)
       );
       setMembers(membersList);
 
-      // Fetch all paid shares to calculate stats
-      const paidSharesQuery = query(
-        collectionGroup(db, "shares"),
-        where("groupId", "==", groupId),
-        where("status", "==", "PAID")
-      );
-      const paidSharesSnapshot = await getDocs(paidSharesQuery);
-      const stats = new Map<string, MemberStats>();
-
-      paidSharesSnapshot.forEach((doc) => {
-        const share = doc.data();
-        const currentStats = stats.get(share.memberId) || { totalPaid: 0 };
-        currentStats.totalPaid += share.amount;
-        stats.set(share.memberId, currentStats);
+      const matchDateMap = new Map<string, Date>();
+      matchesSnapshot.forEach((mDoc) => {
+        const parsed = parseFirestoreDate(mDoc.data().date);
+        if (parsed) matchDateMap.set(mDoc.id, parsed);
       });
+
+      const stats = new Map<string, MemberStats>();
+      const memberMatchSets = new Map<string, Set<string>>();
+
+      sharesSnapshot.forEach((shareDoc) => {
+        const share = shareDoc.data();
+        const memberId = share.memberId as string | undefined;
+        if (!memberId) return;
+
+        const currentStats = stats.get(memberId) || { totalPaid: 0, matchCount: 0 };
+        if (share.status === "PAID") {
+          currentStats.totalPaid += Number(share.amount || 0);
+        }
+
+        const matchId = shareDoc.ref.parent.parent?.id;
+        if (matchId) {
+          let matchSet = memberMatchSets.get(memberId);
+          if (!matchSet) {
+            matchSet = new Set<string>();
+            memberMatchSets.set(memberId, matchSet);
+          }
+          matchSet.add(matchId);
+
+          const matchDate = matchDateMap.get(matchId);
+          if (matchDate && (!currentStats.lastMatchDate || matchDate > currentStats.lastMatchDate)) {
+            currentStats.lastMatchDate = matchDate;
+          }
+        }
+
+        stats.set(memberId, currentStats);
+      });
+
+      memberMatchSets.forEach((set, memberId) => {
+        const currentStats = stats.get(memberId);
+        if (currentStats) currentStats.matchCount = set.size;
+      });
+
       setMemberStats(stats);
     } catch (error) {
       console.error("Error fetching members and stats: ", error);
@@ -417,28 +466,54 @@ const Members = () => {
       .replace(/Đ/g, "D");
   };
 
-  const filteredMembers = useMemo(
-    () =>
-      members
-        .filter((m) => {
-          if (!showInactive && m.inactive) return false;
-          const lowerCaseSearch = removeDiacritics(search.toLowerCase());
-          return (
-            removeDiacritics(m.name.toLowerCase()).includes(lowerCaseSearch) ||
-            (m.nickname &&
-              removeDiacritics(m.nickname.toLowerCase()).includes(
-                lowerCaseSearch
-              ))
-          );
-        })
-        .sort((a, b) => {
-          // Priority first, then normal, then inactive
-          const rankOf = (m: Member) =>
-            m.inactive ? 2 : m.isPriority ? 0 : 1;
-          return rankOf(a) - rankOf(b);
-        }),
-    [members, search, showInactive]
-  );
+  const filteredMembers = useMemo(() => {
+    const now = new Date();
+    const minDays =
+      activityFilter === "30d"
+        ? 30
+        : activityFilter === "60d"
+        ? 60
+        : activityFilter === "90d"
+        ? 90
+        : null;
+
+    return members
+      .filter((m) => {
+        if (!showInactive && m.inactive) return false;
+        const lowerCaseSearch = removeDiacritics(search.toLowerCase());
+        const matchesSearch =
+          removeDiacritics(m.name.toLowerCase()).includes(lowerCaseSearch) ||
+          (m.nickname &&
+            removeDiacritics(m.nickname.toLowerCase()).includes(lowerCaseSearch));
+        if (!matchesSearch) return false;
+
+        if (activityFilter !== "all") {
+          const lastDate = memberStats.get(m.id)?.lastMatchDate;
+          if (activityFilter === "never") return !lastDate;
+          if (minDays !== null) {
+            if (!lastDate) return true;
+            return getDaysSince(lastDate, now) >= minDays;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === "oldest_active") {
+          const aTime = memberStats.get(a.id)?.lastMatchDate?.getTime() ?? 0;
+          const bTime = memberStats.get(b.id)?.lastMatchDate?.getTime() ?? 0;
+          return aTime - bTime;
+        }
+        if (sortBy === "recent_active") {
+          const aTime = memberStats.get(a.id)?.lastMatchDate?.getTime() ?? 0;
+          const bTime = memberStats.get(b.id)?.lastMatchDate?.getTime() ?? 0;
+          return bTime - aTime;
+        }
+        // Priority first, then normal, then inactive
+        const rankOf = (m: Member) =>
+          m.inactive ? 2 : m.isPriority ? 0 : 1;
+        return rankOf(a) - rankOf(b);
+      });
+  }, [members, search, showInactive, activityFilter, sortBy, memberStats]);
 
   const handleAddMember = async () => {
     if (!newMemberName.trim()) {
@@ -817,7 +892,37 @@ const Members = () => {
                   className="pl-10"
                 />
               </div>
-              <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 shrink-0">
+                <select
+                  aria-label="Lọc theo hoạt động"
+                  value={activityFilter}
+                  onChange={(e) =>
+                    setActivityFilter(
+                      e.target.value as "all" | "30d" | "60d" | "90d" | "never"
+                    )
+                  }
+                  className="h-9 rounded-md border border-input bg-background px-2.5 text-xs sm:text-sm text-foreground"
+                >
+                  <option value="all">Tất cả hoạt động</option>
+                  <option value="30d">≥ 30 ngày chưa đá</option>
+                  <option value="60d">≥ 60 ngày chưa đá</option>
+                  <option value="90d">≥ 90 ngày chưa đá</option>
+                  <option value="never">Chưa đá trận nào</option>
+                </select>
+                <select
+                  aria-label="Sắp xếp thành viên"
+                  value={sortBy}
+                  onChange={(e) =>
+                    setSortBy(
+                      e.target.value as "default" | "oldest_active" | "recent_active"
+                    )
+                  }
+                  className="h-9 rounded-md border border-input bg-background px-2.5 text-xs sm:text-sm text-foreground"
+                >
+                  <option value="default">Sắp xếp: Mặc định</option>
+                  <option value="oldest_active">Lâu chưa đá nhất</option>
+                  <option value="recent_active">Mới đá gần đây</option>
+                </select>
                 <div className="flex items-center space-x-2">
                   <Switch
                     id="show-inactive"
@@ -948,7 +1053,11 @@ const Members = () => {
                 </div>
               ) : (
                 filteredMembers.map((member) => {
-                  const totalPaid = memberStats.get(member.id)?.totalPaid || 0;
+                  const stats = memberStats.get(member.id);
+                  const totalPaid = stats?.totalPaid || 0;
+                  const lastMatchDate = stats?.lastMatchDate;
+                  const matchCount = stats?.matchCount || 0;
+                  const daysSince = lastMatchDate ? getDaysSince(lastMatchDate) : null;
                   const isSelf = member.accountUid === user?.uid;
 
                   return (
@@ -1018,6 +1127,27 @@ const Members = () => {
                                       <UserX className="h-3 w-3 mr-0.5" />
                                       Inactive
                                     </Badge>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[11px] tabular-nums pt-0.5">
+                                  <Calendar className="h-3 w-3 shrink-0 text-muted-foreground" />
+                                  {lastMatchDate && daysSince !== null ? (
+                                    <span
+                                      className={
+                                        daysSince >= 60
+                                          ? "text-destructive font-medium"
+                                          : daysSince >= 30
+                                          ? "text-amber-600 dark:text-amber-400 font-medium"
+                                          : "text-muted-foreground"
+                                      }
+                                    >
+                                      Lần cuối: {lastMatchDate.toLocaleDateString("vi-VN")} (
+                                      {daysSince === 0 ? "hôm nay" : `${daysSince} ngày trước`}) · {matchCount} trận
+                                    </span>
+                                  ) : (
+                                    <span className="text-muted-foreground italic">
+                                      Chưa tham gia trận nào
+                                    </span>
                                   )}
                                 </div>
                               </div>
