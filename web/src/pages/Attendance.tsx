@@ -91,6 +91,12 @@ interface Member {
   elo?: number;
   eloTier?: EloTier;
   eloRank?: number;
+  matchesPlayed?: number;
+  wins?: number;
+  draws?: number;
+  losses?: number;
+  winRate?: number;
+  recentForm?: string[];
 }
 
 interface Match {
@@ -1386,25 +1392,57 @@ const Attendance = () => {
                     </div>
 
                     {/* ELO Rating & Tier Badge */}
-                    <div className="mt-1.5 mb-2 flex items-center justify-center gap-1.5 flex-wrap">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-black bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                        ⚡ {member.elo ?? 1000}
-                      </span>
-                      {(() => {
-                        const tierKey = member.eloTier || getEloTier(member.elo ?? 1000);
-                        const tier = TIER_CONFIG[tierKey] || TIER_CONFIG.silver;
-                        return (
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "text-[10px] px-1.5 py-0 h-4 font-normal",
-                              tier.bgBadge
-                            )}
-                          >
-                            {tier.icon} {t(`elo.tiers.${tierKey}` as any)}
-                          </Badge>
-                        );
-                      })()}
+                    <div className="mt-1.5 mb-2 flex flex-col items-center gap-1.5">
+                      <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-black bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 tabular-nums">
+                          {member.eloRank ? `#${member.eloRank} · ` : ""}⚡ {member.elo ?? 1000}
+                        </span>
+                        {(() => {
+                          const tierKey = member.eloTier || getEloTier(member.elo ?? 1000);
+                          const tier = TIER_CONFIG[tierKey] || TIER_CONFIG.silver;
+                          return (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "text-[10px] px-1.5 py-0 h-4 font-normal",
+                                tier.bgBadge
+                              )}
+                            >
+                              {tier.icon} {t(`elo.tiers.${tierKey}` as any)}
+                            </Badge>
+                          );
+                        })()}
+                      </div>
+
+                      {typeof member.matchesPlayed === "number" && member.matchesPlayed > 0 && (
+                        <div className="flex flex-col items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+                          <span>
+                            {t("attendance.matchesCount", { count: member.matchesPlayed })} · {member.wins ?? 0}W-{member.draws ?? 0}D-{member.losses ?? 0}L ·{" "}
+                            <strong className="text-foreground font-semibold">
+                              {t("attendance.winRatePct", { rate: Math.round(member.winRate ?? 0) })}
+                            </strong>
+                          </span>
+                          {Array.isArray(member.recentForm) && member.recentForm.length > 0 && (
+                            <div className="flex items-center gap-1">
+                              {member.recentForm.slice(0, 5).map((r, i) => (
+                                <span
+                                  key={i}
+                                  className={cn(
+                                    "inline-flex items-center justify-center w-4 h-4 rounded text-[9px] font-bold leading-none",
+                                    r === "W"
+                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                                      : r === "D"
+                                      ? "bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-400/30"
+                                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30"
+                                  )}
+                                >
+                                  {r}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="flex gap-2 w-full mt-auto">
@@ -1663,17 +1701,32 @@ const Attendance = () => {
                     onDrop={(e) => handleTeamDrop(e, team.id)}
                   >
                     <CardHeader>
-                      <CardTitle className="flex items-center justify-between text-base sm:text-lg">
+                      <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base sm:text-lg">
                         <span>{team.name}</span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Badge variant="secondary">{t("attendance.peopleCount", { count: team.members.length })}</Badge>
                           {team.members.length > 0 && (
-                            <Badge
-                              variant="outline"
-                              className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/30"
-                            >
-                              {t("attendance.avgElo", { elo: Math.round(team.members.reduce((sum, m) => sum + (m.elo ?? 1000), 0) / team.members.length) })}
-                            </Badge>
+                            <>
+                              <Badge
+                                variant="outline"
+                                className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/30 tabular-nums"
+                              >
+                                {t("attendance.avgElo", { elo: Math.round(team.members.reduce((sum, m) => sum + (m.elo ?? 1000), 0) / team.members.length) })}
+                              </Badge>
+                              {team.members.some((m) => (m.matchesPlayed ?? 0) > 0) && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border-emerald-500/30 tabular-nums"
+                                >
+                                  {t("attendance.winRatePct", {
+                                    rate: Math.round(
+                                      team.members.reduce((sum, m) => sum + (m.winRate ?? 0), 0) /
+                                        team.members.length
+                                    ),
+                                  })}
+                                </Badge>
+                              )}
+                            </>
                           )}
                         </div>
                       </CardTitle>

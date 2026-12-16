@@ -374,6 +374,8 @@ export const zh: TranslationDict = {
     noTeamConfig: "本场比赛暂无队伍配置，有人签到后将自动生成列表。",
     peopleCount: "{{count}} 人",
     avgElo: "均分: {{elo}} ELO",
+    matchesCount: "{{count}} 场",
+    winRatePct: "{{rate}}% 胜率",
     dropHereDesc: "将成员拖到此处以完善阵容。",
     teamEmpty: "该队伍暂无成员。",
   },

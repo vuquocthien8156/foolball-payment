@@ -374,6 +374,8 @@ export const en: TranslationDict = {
     noTeamConfig: "No team configuration for this match yet. Lists will appear once players check in.",
     peopleCount: "{{count}} players",
     avgElo: "Avg: {{elo}} ELO",
+    matchesCount: "{{count}} matches",
+    winRatePct: "{{rate}}% win",
     dropHereDesc: "Drop players here to build this team.",
     teamEmpty: "No players in this team yet.",
   },

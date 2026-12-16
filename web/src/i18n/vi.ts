@@ -372,6 +372,8 @@ export const vi = {
     noTeamConfig: "Chưa có cấu hình đội cho trận này. Danh sách sẽ tự tạo khi có điểm danh.",
     peopleCount: "{{count}} người",
     avgElo: "TB: {{elo}} ELO",
+    matchesCount: "{{count}} trận",
+    winRatePct: "{{rate}}% thắng",
     dropHereDesc: "Kéo thành viên vào để hoàn thiện đội hình.",
     teamEmpty: "Chưa có ai trong đội này.",
   },
