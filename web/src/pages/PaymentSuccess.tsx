@@ -3,18 +3,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useGroupPath } from "@/contexts/GroupContext";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
+import { PublicPageShell } from "@/components/PublicPageShell";
 import { Link } from "react-router-dom";
 
 const PaymentSuccess = () => {
   const groupPath = useGroupPath();
   const { t } = useLanguage();
   return (
-    <div className="min-h-screen bg-primary flex flex-col items-center justify-center p-4 gap-4">
-      <div className="w-full max-w-md flex justify-end">
-        <PublicLanguageSwitcher variant="on-primary" />
-      </div>
-      <Card className="w-full max-w-md text-center shadow-card-hover">
+    <PublicPageShell
+      backTo={groupPath("public")}
+      currentSubPath="public"
+      maxWidth="md"
+      centered
+    >
+      <Card className="w-full text-center shadow-card">
         <CardHeader>
           <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-green-100 flex items-center justify-center">
             <CheckCircle className="h-10 w-10 text-green-600" />
@@ -33,7 +35,7 @@ const PaymentSuccess = () => {
           </Button>
         </CardContent>
       </Card>
-    </div>
+    </PublicPageShell>
   );
 };
 

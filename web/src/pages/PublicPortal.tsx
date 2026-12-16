@@ -1,7 +1,7 @@
 import { groupIdOf, scopedKey, groupKindOf } from "@/lib/groups";
 import { hasFeature } from "@/lib/features";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
-import { PublicGroupSwitcher } from "@/components/PublicGroupSwitcher";
+import { PublicPageShell } from "@/components/PublicPageShell";
 import { getApiBaseUrl } from "@/lib/api";
 import { PayOSCheckoutDialog } from "@/components/PayOSCheckoutDialog";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
@@ -44,7 +44,6 @@ import { db } from "@/lib/firebase";
 import { ensureNotificationToken } from "@/lib/notifications";
 import { formatMatchDateTime } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 
 interface TopHighlight {
   mvpName: string;
@@ -227,17 +226,13 @@ const SharedBillsPublicPortal = ({
       : null;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
-      <div className="max-w-3xl mx-auto px-4 py-8 space-y-8">
-        <header className="text-center space-y-3">
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <PublicGroupSwitcher currentSubPath="public" />
-            <PublicLanguageSwitcher />
-          </div>
-          <h1 className="text-3xl font-extrabold tracking-tight">
+    <PublicPageShell currentSubPath="public" maxWidth="5xl">
+      <div className="space-y-6 sm:space-y-8">
+        <header className="space-y-1.5">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
             {group?.name || t("portal.sharedDefaultTitle")}
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted-foreground">
             {t("portal.sharedSubtitle")}
           </p>
         </header>
@@ -439,7 +434,8 @@ const SharedBillsPublicPortal = ({
               {t("portal.noOpenBills")}
             </Card>
           ) : (
-            bills.map((bill) => (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              {bills.map((bill) => (
               <Card key={bill.id} className="shadow-sm">
                 <CardHeader className="pb-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -495,6 +491,8 @@ const SharedBillsPublicPortal = ({
                 </CardContent>
               </Card>
             ))
+            }
+            </div>
           )}
         </div>
       </div>
@@ -511,7 +509,7 @@ const SharedBillsPublicPortal = ({
           loadData();
         }}
       />
-    </div>
+    </PublicPageShell>
   );
 };
 
@@ -827,24 +825,24 @@ const PublicPortal = () => {
     );
   }
 
+  const showElo = hasFeature(groupId, group, "elo");
+
   return (
-    <div className="min-h-screen animated-gradient flex items-center justify-center p-4">
-      <div className="w-full max-w-md space-y-6">
-        <div className="text-center mb-8 space-y-3">
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <PublicGroupSwitcher currentSubPath="public" />
-            <PublicLanguageSwitcher />
+    <PublicPageShell currentSubPath="public" maxWidth="5xl">
+      <div className="space-y-6 sm:space-y-8">
+        <header className="flex items-center gap-4">
+          <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-2xl bg-primary flex items-center justify-center shadow-card">
+            <Trophy className="h-6 w-6 sm:h-7 sm:w-7 text-white" />
           </div>
-          <div className="inline-flex items-center justify-center p-4 bg-primary rounded-2xl shadow-card">
-            <Trophy className="h-10 w-10 text-white" />
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground truncate">
+              {group?.name || "Bún Pay"}
+            </h1>
+            <p className="text-sm sm:text-base text-muted-foreground">
+              {t("portal.chooseAction")}
+            </p>
           </div>
-          <h1 className="text-4xl font-bold text-foreground">
-            {group?.name || "Bún Pay"}
-          </h1>
-          <p className="text-muted-foreground">
-            {t("portal.chooseAction")}
-          </p>
-        </div>
+        </header>
 
         {/* PWA Install Banner */}
         <PWAInstallPrompt variant="banner" />
@@ -1008,82 +1006,103 @@ const PublicPortal = () => {
           </Card>
         )}
 
-        {/* BẢNG XẾP HẠNG ELO (CHO TẤT CẢ THÀNH VIÊN ACTIVE) */}
-        {hasFeature(groupId, group, "elo") && (
-          <EloLeaderboardCard maxDisplay={8} />
-        )}
+        <div
+          className={
+            showElo
+              ? "grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+              : ""
+          }
+        >
+          <div
+            className={
+              showElo
+                ? "lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3.5"
+                : "grid grid-cols-1 sm:grid-cols-2 gap-4"
+            }
+          >
+            {/* Quick Action Link for Elo Leaderboard */}
+            {showElo && (
+              <Link to={groupPath("public/elo")} className="block">
+                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer border-amber-500/25 hover:border-amber-500/50 bg-white">
+                  <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
+                    <div className="h-11 w-11 shrink-0 rounded-xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 flex items-center justify-center shadow-sm text-white">
+                      <Trophy className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <CardTitle className="text-base sm:text-lg">{t("portal.eloCardTitle")}</CardTitle>
+                      <CardDescription className="text-xs sm:text-sm line-clamp-2">
+                        {t("portal.eloCardDesc")}
+                      </CardDescription>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                  </CardHeader>
+                </Card>
+              </Link>
+            )}
 
-        <div className="space-y-6">
-          {/* Quick Action Link for Elo Leaderboard */}
-          {hasFeature(groupId, group, "elo") && (
-            <Link to={groupPath("public/elo")} className="block">
-              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer group border-amber-500/20 hover:border-amber-500/40">
-                <CardHeader className="flex flex-row items-center gap-4">
-                  <div className="h-12 w-12 rounded-xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 flex items-center justify-center group-hover:scale-110 transition-transform shadow-card text-white">
-                    <Trophy className="h-6 w-6" />
+            <Link to={groupPath("public/attendance")} className="block">
+              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-white">
+                <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
+                  <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+                    <CalendarCheck className="h-5 w-5 text-white" />
                   </div>
-                  <div>
-                    <CardTitle className="text-xl">{t("portal.eloCardTitle")}</CardTitle>
-                    <CardDescription>
-                      {t("portal.eloCardDesc")}
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="text-base sm:text-lg">{t("portal.attendanceCardTitle")}</CardTitle>
+                    <CardDescription className="text-xs sm:text-sm line-clamp-2">
+                      {t("portal.attendanceCardDesc")}
                     </CardDescription>
                   </div>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </CardHeader>
               </Card>
             </Link>
-          )}
 
-          <Link to={groupPath("public/attendance")} className="block">
-            <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer group">
-              <CardHeader className="flex flex-row items-center gap-4">
-                <div className="h-12 w-12 rounded-xl bg-primary flex items-center justify-center group-hover:scale-110 transition-transform shadow-card">
-                  <CalendarCheck className="h-6 w-6 text-white" />
-                </div>
-                <div>
-                  <CardTitle className="text-xl">{t("portal.attendanceCardTitle")}</CardTitle>
-                  <CardDescription>
-                    {t("portal.attendanceCardDesc")}
-                  </CardDescription>
-                </div>
-              </CardHeader>
-            </Card>
-          </Link>
-
-          <Link to={groupPath("public/pay")} className="block">
-            <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer group">
-              <CardHeader className="flex flex-row items-center gap-4">
-                <div className="h-12 w-12 rounded-xl bg-primary flex items-center justify-center group-hover:scale-110 transition-transform shadow-card">
-                  <CreditCard className="h-6 w-6 text-white" />
-                </div>
-                <div>
-                  <CardTitle className="text-xl">{t("portal.payCardTitle")}</CardTitle>
-                  <CardDescription>
-                    {t("portal.payCardDesc")}
-                  </CardDescription>
-                </div>
-              </CardHeader>
-            </Card>
-          </Link>
-          {hasFeature(groupId, group, "ratings") && (
-            <Link to={groupPath("public/ratings")} className="block">
-              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer group">
-                <CardHeader className="flex flex-row items-center gap-4">
-                  <div className="h-12 w-12 rounded-xl bg-primary flex items-center justify-center group-hover:scale-110 transition-transform shadow-card">
-                    <TrendingUp className="h-6 w-6 text-white" />
+            <Link to={groupPath("public/pay")} className="block">
+              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-white">
+                <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
+                  <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+                    <CreditCard className="h-5 w-5 text-white" />
                   </div>
-                  <div>
-                    <CardTitle className="text-xl">{t("portal.ratingsCardTitle")}</CardTitle>
-                    <CardDescription>
-                      {t("portal.ratingsCardDesc")}
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="text-base sm:text-lg">{t("portal.payCardTitle")}</CardTitle>
+                    <CardDescription className="text-xs sm:text-sm line-clamp-2">
+                      {t("portal.payCardDesc")}
                     </CardDescription>
                   </div>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </CardHeader>
               </Card>
             </Link>
+
+            {hasFeature(groupId, group, "ratings") && (
+              <Link to={groupPath("public/ratings")} className="block">
+                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-white">
+                  <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
+                    <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+                      <TrendingUp className="h-5 w-5 text-white" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <CardTitle className="text-base sm:text-lg">{t("portal.ratingsCardTitle")}</CardTitle>
+                      <CardDescription className="text-xs sm:text-sm line-clamp-2">
+                        {t("portal.ratingsCardDesc")}
+                      </CardDescription>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                  </CardHeader>
+                </Card>
+              </Link>
+            )}
+          </div>
+
+          {/* BẢNG XẾP HẠNG ELO (CHO TẤT CẢ THÀNH VIÊN ACTIVE) */}
+          {showElo && (
+            <div className="lg:col-span-7 min-w-0">
+              <EloLeaderboardCard maxDisplay={8} />
+            </div>
           )}
         </div>
       </div>
-    </div>
+    </PublicPageShell>
   );
 };
 

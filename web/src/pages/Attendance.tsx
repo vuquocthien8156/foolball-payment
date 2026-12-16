@@ -72,7 +72,7 @@ import { ensureNotificationToken } from "@/lib/notifications";
 import { postApiJson } from "@/lib/api";
 import { MATCH_TZ, getMatchTimeParts, formatMatchDateTime, cn } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
+import { PublicPageShell } from "@/components/PublicPageShell";
 import {
   EloTier,
   TIER_CONFIG,
@@ -832,30 +832,35 @@ const Attendance = () => {
 
   if (!match) {
     return (
-      <div className="flex flex-col justify-center items-center min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background text-center px-4">
-        <div className="mb-6">
-          <PublicLanguageSwitcher />
+      <PublicPageShell
+        backTo={groupPath("public")}
+        currentSubPath="public/attendance"
+        maxWidth="5xl"
+        centered
+      >
+        <div className="text-center max-w-md mx-auto">
+          <h1 className="text-2xl sm:text-3xl font-bold text-foreground mb-3">
+            {t("attendance.noPendingTitle")}
+          </h1>
+          <p className="text-muted-foreground mb-6">
+            {t("attendance.noPendingDesc")}
+          </p>
+          <Button onClick={() => navigate(groupPath("public"))}>
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            {t("common.back")}
+          </Button>
         </div>
-        <h1 className="text-3xl font-bold text-foreground mb-4">
-          {t("attendance.noPendingTitle")}
-        </h1>
-        <p className="text-muted-foreground mb-8">
-          {t("attendance.noPendingDesc")}
-        </p>
-        <Button onClick={() => navigate(groupPath("public"))}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          {t("common.back")}
-        </Button>
-      </div>
+      </PublicPageShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background">
-      <div className="container mx-auto px-4 py-8 max-w-4xl">
-        <div className="flex justify-end mb-4">
-          <PublicLanguageSwitcher />
-        </div>
+    <PublicPageShell
+      backTo={groupPath("public")}
+      currentSubPath="public/attendance"
+      maxWidth="5xl"
+    >
+      <div>
         {pendingMatches.length > 1 && (
           <div className="mb-6 space-y-2">
             <label htmlFor="attendance-match" className="text-sm font-medium">{t("attendance.chooseMatch")}</label>
@@ -1584,7 +1589,7 @@ const Attendance = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <Card
                 className="shadow-card border-dashed"
                 onDragOver={(e) => e.preventDefault()}
@@ -1723,7 +1728,7 @@ const Attendance = () => {
           </CardContent>
         </Card>)}
       </div>
-    </div>
+    </PublicPageShell>
   );
 };
 

@@ -1,6 +1,6 @@
 import { groupIdOf, scopedKey } from "@/lib/groups";
-import { useGroup } from "@/contexts/GroupContext";
-import { PublicGroupSwitcher } from "@/components/PublicGroupSwitcher";
+import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { PublicPageShell } from "@/components/PublicPageShell";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -101,7 +101,6 @@ import { cn, MATCH_TZ, formatMatchDateTime } from "@/lib/utils";
 import { Rating } from "@/components/Rating";
 import { Badge } from "@/components/ui/badge";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 
 interface Member {
   id: string;
@@ -181,6 +180,7 @@ declare global {
 
 const Pay = () => {
   const { groupId, group } = useGroup();
+  const groupPath = useGroupPath();
   const { t, lang, intlLocale } = useLanguage();
   const usesTeams = group?.sport !== "badminton";
   const [members, setMembers] = useState<Member[]>([]);
@@ -1102,17 +1102,17 @@ const Pay = () => {
   };
 
   return (
-    <div className="min-h-screen bg-primary flex justify-center p-2 sm:p-4">
-      <div className="w-full max-w-2xl py-8 space-y-4">
-        <div className="flex flex-wrap justify-between items-center gap-2 px-1">
-          <PublicGroupSwitcher currentSubPath="public/pay" variant="on-primary" />
-          <PublicLanguageSwitcher variant="on-primary" />
-        </div>
+    <PublicPageShell
+      backTo={groupPath("public")}
+      currentSubPath="public/pay"
+      maxWidth="4xl"
+    >
+      <div className="max-w-2xl mx-auto space-y-4">
         <PWAInstallPrompt
           variant="banner"
-          className="bg-white/95 text-slate-900 border-white/20 shadow-md backdrop-blur-sm"
+          className="bg-white text-slate-900 border shadow-sm"
         />
-        <Card className="shadow-card-hover">
+        <Card className="shadow-card">
           <CardHeader className="text-center px-4 pt-6 sm:px-6 sm:pt-8">
             <div className="mx-auto mb-4 h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-primary flex items-center justify-center shadow-card">
               <Users className="h-7 w-7 sm:h-8 sm:w-8 text-white" />
@@ -1547,7 +1547,7 @@ const Pay = () => {
                                           {t("pay.viewTeamLineupBtn")}
                                         </Button>
                                       </DialogTrigger>
-                                      <DialogContent>
+                                      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
                                         <DialogHeader>
                                           <DialogTitle>
                                             {t("pay.teamDebtsTitle", { team: share.teamName, date: share.matchDate })}
@@ -1609,12 +1609,12 @@ const Pay = () => {
 
                     {selectedShares.length > 0 && (
                       <div className="mt-4 sm:mt-6 space-y-3 sm:space-y-4">
-                        <div className="p-4 sm:p-6 rounded-xl bg-gradient-card border">
-                          <div className="flex items-center justify-between">
+                        <div className="p-4 sm:p-5 rounded-xl bg-gradient-card border">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-muted-foreground text-sm sm:text-base">
                               {t("pay.grandTotalLabel")}
                             </span>
-                            <div className="flex items-baseline gap-1 sm:gap-2">
+                            <div className="flex items-baseline gap-1 sm:gap-2 tabular-nums">
                               <DollarSign className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
                               <span className="text-2xl sm:text-3xl font-bold text-primary">
                                 {totalAmount.toLocaleString(intlLocale)}
@@ -1671,7 +1671,7 @@ const Pay = () => {
           }}
         />
       </div>
-    </div>
+    </PublicPageShell>
   );
 };
 

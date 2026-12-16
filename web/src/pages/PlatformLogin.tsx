@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { apiRequest } from "@/lib/api";
 import { groupPath } from "@/lib/groups";
@@ -28,7 +29,16 @@ const PlatformLogin = () => {
       } else toast({ variant: "destructive", title: "Không thể đăng nhập", description: "Kiểm tra email, mật khẩu và thử lại." });
     } finally { setPassword(""); setBusy(false); }
   };
-  return <main className="min-h-screen flex items-center justify-center p-4 bg-background"><Card className="w-full max-w-md shadow-card">
+  return (
+    <main className="min-h-screen flex flex-col items-center justify-center p-4 bg-gradient-to-b from-[#FFF8FA] via-background to-[#FFF4F7]">
+      <div className="w-full max-w-md space-y-3">
+        <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground gap-1.5">
+          <Link to="/">
+            <ArrowLeft className="h-4 w-4" />
+            <span>Trang chủ</span>
+          </Link>
+        </Button>
+        <Card className="w-full shadow-card">
     <CardHeader>
       <div className="flex items-center gap-3 mb-2">
         <img src="/pwa-192x192.png" alt="Bún Pay" className="h-12 w-12 rounded-2xl object-cover shadow-sm" />
@@ -44,6 +54,9 @@ const PlatformLogin = () => {
       <div className="space-y-2"><Label htmlFor="platform-password">Mật khẩu</Label><Input id="platform-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></div>
       <Button className="w-full" disabled={busy} type="submit">{busy ? "Đang đăng nhập…" : "Đăng nhập"}</Button>
     </form></CardContent>
-  </Card></main>;
+        </Card>
+      </div>
+    </main>
+  );
 };
 export default PlatformLogin;

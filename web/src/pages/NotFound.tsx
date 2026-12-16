@@ -1,6 +1,9 @@
-import { useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { DEFAULT_GROUP_ID, groupPath, isValidGroupId } from "@/lib/groups";
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Home } from "lucide-react";
 
 const NotFound = () => {
   const { groupId } = useParams();
@@ -15,17 +18,24 @@ const NotFound = () => {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-100">
-      <div className="text-center">
-        <h1 className="mb-4 text-4xl font-bold">404</h1>
-        <p className="mb-4 text-xl text-gray-600">Oops! Page not found</p>
-        <a
-          href={home}
-          className="text-blue-500 underline hover:text-blue-700"
-        >
-          Return to Home
-        </a>
-      </div>
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-[#FFF8FA] via-background to-[#FFF4F7] p-4">
+      <Card className="w-full max-w-md text-center shadow-card">
+        <CardContent className="pt-10 pb-8 px-6 space-y-5">
+          <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary text-2xl font-extrabold tabular-nums">
+            404
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-bold text-foreground">Oops! Page not found</h1>
+            <p className="text-sm text-muted-foreground break-all">{location.pathname}</p>
+          </div>
+          <Button asChild size="lg" className="w-full">
+            <Link to={home}>
+              <Home className="mr-2 h-4 w-4" />
+              Return to Home
+            </Link>
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 };

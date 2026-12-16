@@ -50,7 +50,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
+import { PublicPageShell } from "@/components/PublicPageShell";
 
 const PublicElo: React.FC = () => {
   const { groupId, group } = useGroup();
@@ -223,36 +223,14 @@ const PublicElo: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background via-muted/20 to-background pb-16">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 space-y-6">
-        {/* Navigation Back */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground hover:text-foreground gap-1.5 -ml-2"
-          >
-            <Link to={groupPath("public")}>
-              <ArrowLeft className="h-4 w-4" />
-              <span>{t("publicElo.backToHome")}</span>
-            </Link>
-          </Button>
-
-          <div className="flex items-center gap-2">
-            <PublicLanguageSwitcher />
-            <Badge
-              variant="outline"
-              className="text-xs py-1 px-2.5 bg-background shadow-xs gap-1.5"
-            >
-              <span>{getGroupEmoji(group)}</span>
-              <span>{group?.name || t("publicElo.defaultSport")}</span>
-            </Badge>
-          </div>
-        </div>
-
+    <PublicPageShell
+      backTo={groupPath("public")}
+      currentSubPath="public/elo"
+      maxWidth="5xl"
+    >
+      <div className="space-y-6">
         {/* Hero Header */}
-        <div className="text-center space-y-3 py-2">
+        <div className="text-center space-y-3 py-1">
           <div className="inline-flex p-3 bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 rounded-2xl shadow-lg text-white">
             <Trophy className="h-9 w-9" />
           </div>
@@ -743,7 +721,7 @@ const PublicElo: React.FC = () => {
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </PublicPageShell>
   );
 };
 

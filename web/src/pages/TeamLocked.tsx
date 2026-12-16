@@ -8,7 +8,7 @@ import { postApiJson } from "@/lib/api";
 import { MATCH_TZ } from "@/lib/utils";
 import { FireConfetti } from "@/components/FireConfetti";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
+import { PublicPageShell } from "@/components/PublicPageShell";
 
 type Status = "loading" | "success" | "error";
 
@@ -61,17 +61,21 @@ const TeamLocked = () => {
   }, [searchParams]);
 
   return (
-    <div className="relative min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center px-4 gap-4 overflow-hidden">
-      <div className="relative z-10 max-w-md w-full flex justify-end">
-        <PublicLanguageSwitcher variant="on-primary" />
-      </div>
+    <PublicPageShell
+      backTo={groupPath("public")}
+      currentSubPath="public"
+      maxWidth="md"
+      variant="dark"
+      centered
+      className="relative overflow-hidden"
+    >
       {/* Decorative ambient background glows */}
       <div className="absolute top-1/4 left-1/4 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 translate-x-1/2 translate-y-1/2 w-[400px] h-[400px] bg-amber-500/10 rounded-full blur-[150px] pointer-events-none" />
 
       {status === "success" && <FireConfetti />}
 
-      <Card className="max-w-md w-full border border-slate-800/80 bg-slate-900/60 backdrop-blur-xl shadow-[0_8px_32px_0_rgba(0,0,0,0.5)] transition-all duration-500 transform hover:scale-[1.01]">
+      <Card className="w-full border border-slate-800/80 bg-slate-900/60 backdrop-blur-xl shadow-[0_8px_32px_0_rgba(0,0,0,0.5)]">
         <CardContent className="pt-10 pb-8 px-6 text-center space-y-6">
           {status === "loading" && (
             <div className="space-y-6 py-4">
@@ -169,7 +173,7 @@ const TeamLocked = () => {
           )}
         </CardContent>
       </Card>
-    </div>
+    </PublicPageShell>
   );
 };
 

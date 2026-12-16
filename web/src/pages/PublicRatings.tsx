@@ -1,4 +1,5 @@
-import { useGroup } from "@/contexts/GroupContext";
+import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { PublicPageShell } from "@/components/PublicPageShell";
 import { groupIdOf } from "@/lib/groups";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
@@ -54,7 +55,6 @@ import {
 import { AggregatedStat, aggregateLiveStats } from "@/lib/liveStats";
 import { useActionConfigs } from "@/hooks/useActionConfigs";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 
 interface Match {
   id: string;
@@ -141,6 +141,7 @@ const topByField = (
 
 const PublicRatings = () => {
   const { groupId } = useGroup();
+  const groupPath = useGroupPath();
   const { t, lang, intlLocale } = useLanguage();
   const { labelMap, weights, loading: actionsLoading } = useActionConfigs();
   const labelFor = useCallback(
@@ -838,16 +839,17 @@ const PublicRatings = () => {
   );
 
   return (
-    <div className="min-h-screen animated-gradient p-4 sm:p-6 lg:p-8">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex justify-end mb-4">
-          <PublicLanguageSwitcher />
-        </div>
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-foreground">
+    <PublicPageShell
+      backTo={groupPath("public")}
+      currentSubPath="public/ratings"
+      maxWidth="5xl"
+    >
+      <div>
+        <div className="text-center mb-6 sm:mb-8">
+          <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
             {t("ratings.pageTitle")}
           </h1>
-          <p className="text-muted-foreground mt-2">
+          <p className="text-sm sm:text-base text-muted-foreground mt-1.5">
             {t("ratings.latestMatch", { date: latestMatchDateLabel || t("ratings.noData") })}
           </p>
         </div>
@@ -955,7 +957,7 @@ const PublicRatings = () => {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
             <div className="col-span-12 md:col-span-4">
               <Card className="shadow-card">
                 <CardHeader>
@@ -1017,7 +1019,7 @@ const PublicRatings = () => {
                     </CardHeader>
                     <CardContent className="space-y-4">
                       {displayTeams.length >= 2 && (
-                        <div className={`grid gap-2 ${displayTeams.length >= 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                        <div className={`grid gap-2 ${displayTeams.length >= 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}>
                           {displayTeams
                             .map(([teamId, teamName]) => (
                               <Card key={teamId} className="p-3 border-dashed">
@@ -1462,7 +1464,7 @@ const PublicRatings = () => {
           </div>
         )}
       </div>
-    </div>
+    </PublicPageShell>
   );
 };
 

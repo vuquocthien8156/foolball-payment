@@ -47,6 +47,8 @@ import {
   X,
   Trophy,
   ChevronDown,
+  MoreHorizontal,
+  UserCheck,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -288,6 +290,7 @@ const Members = () => {
   );
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   // Multi-select state for bulk actions.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -464,6 +467,7 @@ const Members = () => {
       setNewMemberNickname("");
       setNewMemberIsExempt(false);
       setNewMemberAutoAttendance(false);
+      setIsAddModalOpen(false);
       fetchMembersAndStats(); // Refresh the list
     } catch (error) {
       console.error("Error adding member: ", error);
@@ -680,87 +684,114 @@ const Members = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background">
-      <div className="container mx-auto px-4 py-8 max-w-6xl">
+      <div className="container mx-auto px-3 sm:px-6 py-5 sm:py-8 max-w-5xl space-y-5">
         {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-3 bg-primary rounded-xl shadow-card">
-              <Users className="h-6 w-6 text-white" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 sm:p-3 bg-primary rounded-xl shadow-card shrink-0">
+              <Users className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
             </div>
-            <div>
-              <h1 className="text-3xl font-bold text-foreground">
+            <div className="min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-bold text-foreground truncate">
                 Quản lý thành viên
               </h1>
-              <p className="text-muted-foreground">
-                Danh sách thành viên nhóm
+              <p className="text-sm text-muted-foreground">
+                {filteredMembers.length} thành viên đang hiển thị
               </p>
             </div>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSyncElo}
+              disabled={isSyncingElo}
+              className="h-9 px-3 text-xs sm:text-sm text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/10 gap-1.5"
+            >
+              {isSyncingElo ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trophy className="h-4 w-4 text-amber-500" />
+              )}
+              <span>Đồng bộ ELO</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setIsAddModalOpen(true)}
+              className="h-9 px-3.5 gap-1.5"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Thêm thành viên</span>
+            </Button>
+          </div>
         </div>
 
-        {/* Add Member Card */}
-        <Card className="mb-6 shadow-card hover:shadow-card-hover transition-shadow">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Plus className="h-5 w-5" />
-              Thêm thành viên mới
-            </CardTitle>
-            <CardDescription>Nhập tên và biệt danh (tùy chọn)</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row gap-3">
+        {/* Add Member Dialog */}
+        <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
+          <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Plus className="h-5 w-5 text-primary" />
+                Thêm thành viên mới
+              </DialogTitle>
+              <DialogDescription>
+                Nhập tên đầy đủ và biệt danh (tùy chọn).
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 pt-2">
+              <div className="space-y-2">
+                <Label htmlFor="new-member-name">Tên đầy đủ *</Label>
                 <Input
-                  placeholder="Tên đầy đủ *"
+                  id="new-member-name"
+                  placeholder="Ví dụ: Nguyễn Văn A"
                   value={newMemberName}
                   onChange={(e) => setNewMemberName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleAddMember()}
-                  className="flex-1"
-                  disabled={isAdding}
-                />
-                <Input
-                  placeholder="Biệt danh"
-                  value={newMemberNickname}
-                  onChange={(e) => setNewMemberNickname(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleAddMember()}
-                  className="sm:w-48"
                   disabled={isAdding}
                 />
               </div>
-              <div className="flex flex-col sm:flex-row gap-4 justify-between items-center">
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center space-x-2">
-                    <Switch
-                      id="exempt-payment-new"
-                      checked={newMemberIsExempt}
-                      onCheckedChange={setNewMemberIsExempt}
-                    />
-                    <Label
-                      htmlFor="exempt-payment-new"
-                      className="whitespace-nowrap"
-                    >
-                      Miễn chia tiền
-                    </Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Switch
-                      id="auto-attendance-new"
-                      checked={newMemberAutoAttendance}
-                      onCheckedChange={setNewMemberAutoAttendance}
-                    />
-                    <Label
-                      htmlFor="auto-attendance-new"
-                      className="whitespace-nowrap"
-                    >
-                      Auto Điểm danh
-                    </Label>
-                  </div>
+              <div className="space-y-2">
+                <Label htmlFor="new-member-nickname">Biệt danh</Label>
+                <Input
+                  id="new-member-nickname"
+                  placeholder="Ví dụ: Bún"
+                  value={newMemberNickname}
+                  onChange={(e) => setNewMemberNickname(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleAddMember()}
+                  disabled={isAdding}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-5 pt-1">
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="exempt-payment-new"
+                    checked={newMemberIsExempt}
+                    onCheckedChange={setNewMemberIsExempt}
+                  />
+                  <Label htmlFor="exempt-payment-new" className="whitespace-nowrap">
+                    Miễn chia tiền
+                  </Label>
                 </div>
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="auto-attendance-new"
+                    checked={newMemberAutoAttendance}
+                    onCheckedChange={setNewMemberAutoAttendance}
+                  />
+                  <Label htmlFor="auto-attendance-new" className="whitespace-nowrap">
+                    Auto Điểm danh
+                  </Label>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
                 <Button
-                  onClick={handleAddMember}
-                  className="w-full sm:w-auto"
+                  variant="outline"
+                  onClick={() => setIsAddModalOpen(false)}
                   disabled={isAdding}
                 >
+                  Hủy
+                </Button>
+                <Button onClick={handleAddMember} disabled={isAdding}>
                   {isAdding ? (
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                   ) : (
@@ -770,13 +801,13 @@ const Members = () => {
                 </Button>
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </DialogContent>
+        </Dialog>
 
-        {/* Search */}
-        <Card className="mb-6 shadow-card">
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-3">
+        {/* Members List */}
+        <Card className="shadow-card">
+          <CardHeader className="space-y-3 p-4 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -786,58 +817,33 @@ const Members = () => {
                   className="pl-10"
                 />
               </div>
-              <div className="flex items-center space-x-2 shrink-0">
-                <Switch
-                  id="show-inactive"
-                  checked={showInactive}
-                  onCheckedChange={setShowInactive}
-                />
-                <Label htmlFor="show-inactive" className="whitespace-nowrap text-sm">
-                  Hiện inactive
-                </Label>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Members List */}
-        <Card className="shadow-card">
-          <CardHeader className="space-y-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-3">
-                <CardTitle>
-                  Danh sách thành viên ({filteredMembers.length})
-                </CardTitle>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleSyncElo}
-                  disabled={isSyncingElo}
-                  className="h-7 px-2.5 text-xs text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/10 gap-1.5"
-                >
-                  {isSyncingElo ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Trophy className="h-3.5 w-3.5 text-amber-500" />
-                  )}
-                  Đồng bộ ELO
-                </Button>
-              </div>
-              {filteredMembers.length > 0 && (
-                <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none">
-                  <Checkbox
-                    checked={allVisibleSelected}
-                    onCheckedChange={toggleSelectAllVisible}
-                    aria-label="Chọn tất cả"
+              <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="show-inactive"
+                    checked={showInactive}
+                    onCheckedChange={setShowInactive}
                   />
-                  Chọn tất cả
-                </label>
-              )}
+                  <Label htmlFor="show-inactive" className="whitespace-nowrap text-sm">
+                    Hiện inactive
+                  </Label>
+                </div>
+                {filteredMembers.length > 0 && (
+                  <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none whitespace-nowrap">
+                    <Checkbox
+                      checked={allVisibleSelected}
+                      onCheckedChange={toggleSelectAllVisible}
+                      aria-label="Chọn tất cả"
+                    />
+                    Chọn tất cả
+                  </label>
+                )}
+              </div>
             </div>
 
-            {/* Bulk action bar — visible only when there is a selection */}
+            {/* Bulk action bar — sticky when items are selected */}
             {selectedCount > 0 && (
-              <div className="flex items-center justify-between gap-2 flex-wrap rounded-lg border bg-primary/5 px-3 py-2">
+              <div className="sticky top-2 z-20 flex items-center justify-between gap-2 flex-wrap rounded-lg border bg-background/95 backdrop-blur-sm shadow-sm px-3 py-2">
                 <div className="flex items-center gap-2 text-sm">
                   <Badge variant="default" className="px-2 py-0.5">
                     Đã chọn {selectedCount}
@@ -928,240 +934,198 @@ const Members = () => {
               </div>
             )}
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-3 pb-4 sm:px-6 sm:pb-6">
             <div className="space-y-2">
               {isLoading ? (
                 <div className="text-center py-12 text-muted-foreground">
-                  <Loader2 className="h-12 w-12 mx-auto mb-3 animate-spin opacity-50" />
+                  <Loader2 className="h-10 w-10 mx-auto mb-3 animate-spin opacity-50" />
                   <p>Đang tải danh sách...</p>
                 </div>
               ) : filteredMembers.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
-                  <Users className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                  <Users className="h-10 w-10 mx-auto mb-3 opacity-50" />
                   <p>Chưa có thành viên nào</p>
                 </div>
               ) : (
-                filteredMembers.map((member) => (
-                  <div
-                    key={member.id}
-                    className={`flex items-center justify-between p-4 rounded-lg border hover:shadow-md transition-all ${
-                      selectedIds.has(member.id)
-                        ? "bg-primary/5 border-primary/40"
-                        : member.inactive
-                        ? "opacity-50 bg-muted/30"
-                        : "bg-gradient-card"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 flex-grow min-w-0">
-                      <Checkbox
-                        checked={selectedIds.has(member.id)}
-                        onCheckedChange={() => toggleSelect(member.id)}
-                        aria-label={`Chọn ${member.name}`}
-                        className="shrink-0"
-                      />
-                      <Dialog>
-                        <DialogTrigger asChild>
-                          <div className="flex items-center gap-4 cursor-pointer flex-grow min-w-0">
-                            <div className="h-12 w-12 shrink-0 rounded-full bg-primary flex items-center justify-center text-white font-semibold shadow-card">
-                              {member.name.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="space-y-1 min-w-0">
-                              <p className="font-semibold text-foreground truncate">
-                                {member.name}
-                              </p>
-                              {member.nickname && (
-                                <Badge variant="secondary" className="mt-1">
-                                  {member.nickname}
-                                </Badge>
-                              )}
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                                {typeof member.elo === "number" && !member.inactive && (
-                                  <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[11px] font-bold">
-                                    {member.eloRank ? `#${member.eloRank} • ` : ""}{member.elo} ELO
-                                  </Badge>
-                                )}
-                                {member.accountUid === user?.uid && (
-                                  <div className="flex items-center gap-1">
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 text-[11px] font-medium cursor-default">
-                                          ⭐ Bạn (Tài khoản của bạn)
-                                        </Badge>
-                                      </TooltipTrigger>
-                                      <TooltipContent className="max-w-xs text-xs">
-                                        Hồ sơ này đã liên kết với tài khoản đăng nhập của bạn. Khi bạn đứng ra ứng tiền sân cho trận đấu, hệ thống sẽ tự động nhận diện và tính đối soát cho bạn.
-                                      </TooltipContent>
-                                    </Tooltip>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleUnclaimSelf(member.id);
-                                      }}
-                                      disabled={claimingId === member.id}
-                                      className="text-[10px] text-muted-foreground hover:text-destructive underline"
-                                      title="Hủy liên kết tài khoản"
-                                    >
-                                      Hủy
-                                    </button>
-                                  </div>
-                                )}
+                filteredMembers.map((member) => {
+                  const totalPaid = memberStats.get(member.id)?.totalPaid || 0;
+                  const isSelf = member.accountUid === user?.uid;
 
-                                {!member.accountUid && user && (
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleClaimSelf(member.id);
-                                        }}
-                                        disabled={claimingId === member.id}
-                                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition-colors font-medium"
-                                      >
-                                        {claimingId === member.id ? (
-                                          <Loader2 className="h-3 w-3 animate-spin" />
-                                        ) : (
-                                          <span>⭐ Tôi là thành viên này</span>
-                                        )}
-                                      </button>
-                                    </TooltipTrigger>
-                                    <TooltipContent className="max-w-xs text-xs">
-                                      Bấm để nhận diện đây là hồ sơ của bạn trong nhóm này. Giúp hệ thống tự động ghi nhận các khoản bạn tự ứng tiền vào bảng đối soát.
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
-
-                                {member.isPriority && (
-                                  <Badge
-                                    variant="outline"
-                                    className="border-amber-500 text-amber-600"
-                                  >
-                                    <ArrowUp className="h-3 w-3 mr-0.5" />
-                                    Ưu tiên
-                                  </Badge>
-                                )}
-                                {member.inactive && (
-                                  <Badge
-                                    variant="outline"
-                                    className="border-slate-400 text-slate-500"
-                                  >
-                                    <UserX className="h-3 w-3 mr-0.5" />
-                                    Inactive
-                                  </Badge>
-                                )}
-                                {member.autoAttendance && (
-                                  <Badge
-                                    variant="outline"
-                                    className="border-blue-500 text-blue-500"
-                                  >
-                                    Auto
-                                  </Badge>
-                                )}
+                  return (
+                    <div
+                      key={member.id}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:p-4 rounded-xl border transition-colors ${
+                        selectedIds.has(member.id)
+                          ? "bg-primary/5 border-primary/40"
+                          : member.inactive
+                          ? "opacity-55 bg-muted/30"
+                          : "bg-card hover:border-primary/30"
+                      }`}
+                    >
+                      <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                        <Checkbox
+                          checked={selectedIds.has(member.id)}
+                          onCheckedChange={() => toggleSelect(member.id)}
+                          aria-label={`Chọn ${member.name}`}
+                          className="mt-1 sm:mt-0 shrink-0"
+                        />
+                        <Dialog>
+                          <DialogTrigger asChild>
+                            <div className="flex items-start sm:items-center gap-3 cursor-pointer flex-1 min-w-0">
+                              <div className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-full bg-primary flex items-center justify-center text-white font-semibold shadow-sm text-sm sm:text-base">
+                                {member.name.charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-semibold text-foreground truncate">
+                                    {member.name}
+                                  </p>
+                                  {member.nickname && (
+                                    <Badge variant="secondary" className="text-[11px] px-1.5 py-0">
+                                      {member.nickname}
+                                    </Badge>
+                                  )}
+                                  {isSelf && (
+                                    <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 text-[11px] font-medium">
+                                      ⭐ Bạn
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {typeof member.elo === "number" && !member.inactive && (
+                                    <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[11px] font-bold tabular-nums">
+                                      {member.eloRank ? `#${member.eloRank} • ` : ""}{member.elo} ELO
+                                    </Badge>
+                                  )}
+                                  {member.isExemptFromPayment && (
+                                    <Badge variant="outline" className="border-emerald-500/60 text-emerald-600 text-[11px]">
+                                      Miễn chia
+                                    </Badge>
+                                  )}
+                                  {member.isPriority && (
+                                    <Badge variant="outline" className="border-amber-500 text-amber-600 text-[11px]">
+                                      <ArrowUp className="h-3 w-3 mr-0.5" />
+                                      Ưu tiên
+                                    </Badge>
+                                  )}
+                                  {member.autoAttendance && (
+                                    <Badge variant="outline" className="border-blue-500 text-blue-500 text-[11px]">
+                                      Auto
+                                    </Badge>
+                                  )}
+                                  {member.inactive && (
+                                    <Badge variant="outline" className="border-slate-400 text-slate-500 text-[11px]">
+                                      <UserX className="h-3 w-3 mr-0.5" />
+                                      Inactive
+                                    </Badge>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </DialogTrigger>
-                        <DialogContent className="max-w-3xl">
-                          <DialogHeader>
-                            <DialogTitle>
-                              Lịch sử tham gia của {member.name}
-                            </DialogTitle>
-                            <DialogDescription>
-                              Tất cả các trận đấu đã thanh toán của thành viên.
-                            </DialogDescription>
-                          </DialogHeader>
-                          <MemberDetails memberId={member.id} />
-                        </DialogContent>
-                      </Dialog>
-                    </div>
-                    <div className="flex items-center gap-6">
-                      <div className="text-right">
-                        <p className="text-sm text-muted-foreground">
-                          Tổng đã trả
-                        </p>
-                        <p className="font-semibold text-green-500 flex items-center justify-end gap-1">
-                          <DollarSign className="h-4 w-4" />
-                          {(
-                            memberStats.get(member.id)?.totalPaid || 0
-                          ).toLocaleString()}
-                        </p>
+                          </DialogTrigger>
+                          <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+                            <DialogHeader>
+                              <DialogTitle>
+                                Lịch sử tham gia của {member.name}
+                              </DialogTitle>
+                              <DialogDescription>
+                                Tất cả các trận đấu đã thanh toán của thành viên.
+                              </DialogDescription>
+                            </DialogHeader>
+                            <MemberDetails memberId={member.id} />
+                          </DialogContent>
+                        </Dialog>
                       </div>
-                      <div className="flex gap-1">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditingMember(member);
-                                setIsEditModalOpen(true);
-                              }}
-                              className="h-8 w-8"
-                            >
-                              <Pencil className="h-4 w-4 text-muted-foreground hover:text-primary" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>Chỉnh sửa thành viên</TooltipContent>
-                        </Tooltip>
 
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleExemption(
-                                  member.id,
-                                  !!member.isExemptFromPayment
-                                );
-                              }}
-                              className="h-8 w-8"
-                            >
-                              <BadgePercent
-                                className={`h-5 w-5 transition-colors ${
-                                  member.isExemptFromPayment
-                                    ? "text-green-500 fill-green-500/20"
-                                    : "text-muted-foreground hover:text-green-500"
-                                }`}
-                              />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {member.isExemptFromPayment
-                              ? "Tắt miễn chia tiền"
-                              : "Bật miễn chia tiền"}
-                          </TooltipContent>
-                        </Tooltip>
+                      <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-7 sm:pl-0 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0">
+                        <div className="sm:text-right">
+                          <p className="text-[11px] text-muted-foreground leading-none mb-0.5">
+                            Tổng đã trả
+                          </p>
+                          <p className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center sm:justify-end gap-0.5 text-sm tabular-nums">
+                            <DollarSign className="h-3.5 w-3.5 shrink-0" />
+                            {totalPaid.toLocaleString()}
+                          </p>
+                        </div>
 
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteMember(member.id, member.name);
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>Xoá thành viên</TooltipContent>
-                        </Tooltip>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingMember(member);
+                              setIsEditModalOpen(true);
+                            }}
+                            className="h-8 px-2.5 gap-1.5 text-xs"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>Sửa</span>
+                          </Button>
+
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                                aria-label={`Thao tác cho ${member.name}`}
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  handleToggleExemption(member.id, !!member.isExemptFromPayment)
+                                }
+                              >
+                                <BadgePercent className="h-4 w-4 mr-2 text-emerald-600" />
+                                {member.isExemptFromPayment ? "Tắt miễn chia tiền" : "Bật miễn chia tiền"}
+                              </DropdownMenuItem>
+
+                              {user && !member.accountUid && (
+                                <DropdownMenuItem
+                                  disabled={claimingId === member.id}
+                                  onClick={() => handleClaimSelf(member.id)}
+                                >
+                                  <UserCheck className="h-4 w-4 mr-2 text-indigo-600" />
+                                  Tôi là thành viên này
+                                </DropdownMenuItem>
+                              )}
+
+                              {isSelf && (
+                                <DropdownMenuItem
+                                  disabled={claimingId === member.id}
+                                  onClick={() => handleUnclaimSelf(member.id)}
+                                >
+                                  <X className="h-4 w-4 mr-2 text-muted-foreground" />
+                                  Hủy liên kết tài khoản
+                                </DropdownMenuItem>
+                              )}
+
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => handleDeleteMember(member.id, member.name)}
+                                className="text-destructive focus:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4 mr-2" />
+                                Xoá thành viên
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </CardContent>
         </Card>
         {editingMember && (
           <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
-            <DialogContent>
+            <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Chỉnh sửa thành viên</DialogTitle>
                 <DialogDescription>
