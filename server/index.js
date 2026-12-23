@@ -2230,6 +2230,7 @@ exports.flushPaymentQueue = onSchedule(
     groupDocs.forEach((doc) => {
       const data = doc.data();
       payments.push({
+        memberId: data.memberId || null,
         memberName: data.memberName,
         totalPaid: data.totalPaid,
       });
@@ -2247,13 +2248,43 @@ exports.flushPaymentQueue = onSchedule(
     // Group payments by memberName and sum totalPaid
     const paymentGroupMap = new Map();
     payments.forEach((p) => {
-      const currentTotal = paymentGroupMap.get(p.memberName) || 0;
-      paymentGroupMap.set(p.memberName, currentTotal + p.totalPaid);
+      const existing = paymentGroupMap.get(p.memberName) || {
+        memberId: p.memberId,
+        total: 0,
+      };
+      paymentGroupMap.set(p.memberName, {
+        memberId: existing.memberId || p.memberId,
+        total: existing.total + p.totalPaid,
+      });
     });
 
-    const paymentLines = Array.from(paymentGroupMap.entries()).map(
-      ([name, total]) => `👤 *${name}* đã trả 💰 *${slack.formatVnd(total)} VND*`
-    );
+    // Resolve member avatars for payers (best-effort)
+    const payerAvatarById = new Map();
+    const payerAvatarByName = new Map();
+    try {
+      const mSnap = await db.collection("members").where("groupId", "==", groupId).get();
+      mSnap.forEach((m) => {
+        const md = m.data();
+        if (md.avatarUrl) {
+          payerAvatarById.set(m.id, md.avatarUrl);
+          if (md.name) payerAvatarByName.set(md.name, md.avatarUrl);
+        }
+      });
+    } catch (e) {
+      console.warn("[slack] C1 avatar lookup failed:", e.message);
+    }
+
+    const paymentBlocks = Array.from(paymentGroupMap.entries())
+      .slice(0, 40)
+      .map(([name, info]) =>
+        slack.buildMemberContextBlock({
+          name,
+          avatarUrl:
+            (info.memberId && payerAvatarById.get(info.memberId)) ||
+            payerAvatarByName.get(name),
+          text: `*${name}* đã trả 💰 *${slack.formatVnd(info.total)} VND*`,
+        })
+      );
 
     // Compute status for all affected matches
     const matchIdsArr = Array.from(affectedMatchIds);
@@ -2310,7 +2341,8 @@ exports.flushPaymentQueue = onSchedule(
         await slack
           .sendBlock({
             headerText: "💵 Cập nhật thanh toán",
-            bodyMarkdown: `${paymentLines.join("\n")}\n\n${matchLines.join("\n")}`,
+            extraBlocks: paymentBlocks,
+            footerMarkdown: matchLines.join("\n"),
             fallbackText: `Có ${payments.length} lượt thanh toán mới`,
           }, target)
           .catch((e) => console.error("[slack] Batched C1 failed", e));
@@ -2437,6 +2469,7 @@ exports.debtReminder = onSchedule(
     // Resolve member names
     const memberIds = Array.from(byMember.keys());
     const nameMap = new Map();
+    const avatarMap = new Map();
     // Firestore "in" supports up to 30 elements per query
     for (const chunk of chunkArray(memberIds, 30)) {
       const memberSnap = await db
@@ -2444,7 +2477,10 @@ exports.debtReminder = onSchedule(
         .where(FieldPath.documentId(), "in", chunk)
         .get();
       memberSnap.forEach((m) => {
-        if (groupIdOf(m.data()) === groupId) nameMap.set(m.id, m.data().name || "Không rõ");
+        if (groupIdOf(m.data()) === groupId) {
+          nameMap.set(m.id, m.data().name || "Không rõ");
+          if (m.data().avatarUrl) avatarMap.set(m.id, m.data().avatarUrl);
+        }
       });
     }
 
@@ -2454,35 +2490,33 @@ exports.debtReminder = onSchedule(
     );
     const grandTotal = sorted.reduce((s, [, g]) => s + g.total, 0);
 
-    const sections = sorted.map(([memberId, g]) => {
+    const debtorBlocks = sorted.map(([memberId, g]) => {
       const name = nameMap.get(memberId) || "Không rõ";
       const itemLines = g.items
         .map(
           (it) => `   📅 ${it.dateLabel}: 💰 ${slack.formatVnd(it.amount)} VND`
         )
         .join("\n");
-      return `👤 *${name}* — 💰 *${slack.formatVnd(g.total)} VND*\n${itemLines}`;
+      return slack.buildMemberContextBlock({
+        name,
+        avatarUrl: avatarMap.get(memberId),
+        text: `*${name}* — 💰 *${slack.formatVnd(g.total)} VND*\n${itemLines}`,
+      });
     });
 
-    // Slack message char limit ~3000 per text block — chunk if needed
     const headerMd = `<!here>\n💸 Còn *${sorted.length} người* nợ — tổng 💰 *${slack.formatVnd(
       grandTotal
     )} VND*\n\n🙏 Anh em vào thanh toán giúp nhé!`;
 
-    const chunks = [];
-    let buffer = "";
-    for (const section of sections) {
-      if (buffer.length + section.length + 2 > 2800) {
-        chunks.push(buffer);
-        buffer = section;
-      } else {
-        buffer = buffer ? `${buffer}\n\n${section}` : section;
-      }
+    // Slack allows max 50 blocks per message — chunk safely at 40 debtor blocks
+    const BLOCKS_PER_MSG = 40;
+    const blockChunks = [];
+    for (let i = 0; i < debtorBlocks.length; i += BLOCKS_PER_MSG) {
+      blockChunks.push(debtorBlocks.slice(i, i + BLOCKS_PER_MSG));
     }
-    if (buffer) chunks.push(buffer);
 
-    // First message has header; followups labelled (cont.)
-    for (let i = 0; i < chunks.length; i++) {
+    // First message has header + CTA; followups labelled (cont.)
+    for (let i = 0; i < blockChunks.length; i++) {
       const isFirst = i === 0;
       {
         const target = await targets.getSlackTarget(groupId);
@@ -2491,8 +2525,9 @@ exports.debtReminder = onSchedule(
             .sendBlock({
               headerText: isFirst
                 ? "📌 Nhắc nợ định kỳ"
-                : `📌 Nhắc nợ định kỳ (tiếp ${i + 1}/${chunks.length})`,
-              bodyMarkdown: `${isFirst ? `${headerMd}\n\n` : ""}${chunks[i]}`,
+                : `📌 Nhắc nợ định kỳ (tiếp ${i + 1}/${blockChunks.length})`,
+              ...(isFirst ? { bodyMarkdown: headerMd } : {}),
+              extraBlocks: blockChunks[i],
               ...(isFirst
                 ? {
                     cta: {

@@ -125,15 +125,41 @@ const postToSlack = async (payload, target) => (await postToSlackDetailed(payloa
 const sendText = (text, target) => postToSlack({ text }, target);
 
 /**
+ * Build a compact Slack context block for a member with optional 20x20 avatar.
+ * Falls back to 👤 emoji when no valid HTTPS avatarUrl is present.
+ */
+const buildMemberContextBlock = ({ name, avatarUrl, text }) => {
+  const hasAvatar = typeof avatarUrl === "string" && avatarUrl.startsWith("https://");
+  if (!hasAvatar) {
+    return {
+      type: "section",
+      text: { type: "mrkdwn", text: `👤 ${text}` },
+    };
+  }
+  return {
+    type: "context",
+    elements: [
+      { type: "image", image_url: avatarUrl, alt_text: name || "Member" },
+      { type: "mrkdwn", text },
+    ],
+  };
+};
+
+/**
  * Block Kit message with sections + optional CTA button.
  * @param {object} opts
  * @param {string} opts.headerText
  * @param {string} [opts.bodyMarkdown]
+ * @param {Array<object>} [opts.extraBlocks] Additional blocks inserted after bodyMarkdown.
+ * @param {string} [opts.footerMarkdown] Optional section placed after extraBlocks.
  * @param {Array<{title: string, value: string}>} [opts.fields]
  * @param {{label: string, url: string, style?: 'primary'|'danger'}} [opts.cta]
  * @param {string} [opts.fallbackText] Text shown in notifications.
  */
-const sendBlock = ({ headerText, bodyMarkdown, fields, cta, fallbackText }, target) => {
+const sendBlock = (
+  { headerText, bodyMarkdown, extraBlocks, footerMarkdown, fields, cta, fallbackText },
+  target
+) => {
   const blocks = [];
 
   if (headerText) {
@@ -147,6 +173,17 @@ const sendBlock = ({ headerText, bodyMarkdown, fields, cta, fallbackText }, targ
     blocks.push({
       type: "section",
       text: { type: "mrkdwn", text: bodyMarkdown },
+    });
+  }
+
+  if (Array.isArray(extraBlocks) && extraBlocks.length > 0) {
+    blocks.push(...extraBlocks);
+  }
+
+  if (footerMarkdown) {
+    blocks.push({
+      type: "section",
+      text: { type: "mrkdwn", text: footerMarkdown },
     });
   }
 
@@ -185,6 +222,7 @@ module.exports = {
   postToSlackDetailed,
   sendText,
   sendBlock,
+  buildMemberContextBlock,
   formatVnd,
   formatMatchDate,
   formatMatchDateOnly,
