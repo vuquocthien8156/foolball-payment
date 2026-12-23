@@ -1370,8 +1370,8 @@ const Attendance = () => {
                     <MemberAvatar
                       name={member.name}
                       avatarUrl={member.avatarUrl}
-                      size="lg"
-                      className="mb-2 ring-2 ring-background shadow-sm"
+                      size="xl"
+                      className="h-16 w-16 sm:h-20 sm:w-20 mb-2.5 ring-2 ring-background shadow-sm"
                     />
                     <p className="font-bold text-foreground text-lg leading-tight truncate w-full px-1" title={member.name}>
                       {member.name}
@@ -1669,7 +1669,8 @@ const Attendance = () => {
                             <MemberAvatar
                               name={member.name}
                               avatarUrl={member.avatarUrl}
-                              size="sm"
+                              size="md"
+                              className="h-9 w-9"
                             />
                             <div className="min-w-0">
                               <p className="font-semibold leading-tight break-words">
@@ -1769,7 +1770,8 @@ const Attendance = () => {
                                 <MemberAvatar
                                   name={member.name}
                                   avatarUrl={member.avatarUrl}
-                                  size="sm"
+                                  size="md"
+                                  className="h-9 w-9"
                                 />
                                 <div className="min-w-0">
                                   <p className="font-medium leading-tight break-words">
