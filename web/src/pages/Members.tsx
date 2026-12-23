@@ -3,7 +3,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { groupIdOf } from "@/lib/groups";
 import { hasFeature } from "@/lib/features";
 import { apiRequest } from "@/lib/api";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { MemberAvatar } from "@/components/MemberAvatar";
+import { uploadMemberAvatar } from "@/lib/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -50,6 +52,7 @@ import {
   MoreHorizontal,
   UserCheck,
   Calendar,
+  Camera,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -95,13 +98,14 @@ import {
 } from "firebase/firestore";
 import { useToast } from "@/components/ui/use-toast";
 import { db } from "@/lib/firebase";
-import { formatMatchDateTime } from "@/lib/utils";
+import { cn, formatMatchDateTime } from "@/lib/utils";
 
 // Interfaces
 interface Member {
   id: string;
   name: string;
   nickname?: string;
+  avatarUrl?: string;
   isExemptFromPayment?: boolean;
   autoAttendance?: boolean;
   inactive?: boolean;
@@ -318,7 +322,51 @@ const Members = () => {
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [isSyncingElo, setIsSyncingElo] = useState(false);
+  const [uploadingAvatarId, setUploadingAvatarId] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingAvatarMemberIdRef = useRef<string | null>(null);
   const { toast } = useToast();
+
+  const triggerAvatarUpload = (memberId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (uploadingAvatarId) return;
+    pendingAvatarMemberIdRef.current = memberId;
+    if (avatarInputRef.current) {
+      avatarInputRef.current.value = "";
+      avatarInputRef.current.click();
+    }
+  };
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const memberId = pendingAvatarMemberIdRef.current;
+    pendingAvatarMemberIdRef.current = null;
+    if (!file || !memberId || !groupId) return;
+
+    setUploadingAvatarId(memberId);
+    try {
+      const avatarUrl = await uploadMemberAvatar(groupId, memberId, file);
+      await updateDoc(doc(db, "members", memberId), {
+        avatarUrl,
+        updatedAt: serverTimestamp(),
+      });
+      setMembers((prev) =>
+        prev.map((m) => (m.id === memberId ? { ...m, avatarUrl } : m))
+      );
+      setDetailsMember((prev) =>
+        prev && prev.id === memberId ? { ...prev, avatarUrl } : prev
+      );
+      toast({ title: "Đã cập nhật ảnh đại diện" });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Lỗi tải ảnh đại diện",
+        description: err?.message || "Không thể tải ảnh lên",
+      });
+    } finally {
+      setUploadingAvatarId(null);
+    }
+  };
 
   const handleSyncElo = async () => {
     setIsSyncingElo(true);
@@ -1118,9 +1166,35 @@ const Members = () => {
                           }}
                           className="flex items-start sm:items-center gap-3 cursor-pointer flex-1 min-w-0"
                         >
-                              <div className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-full bg-primary flex items-center justify-center text-white font-semibold shadow-sm text-sm sm:text-base">
-                                {member.name.charAt(0).toUpperCase()}
-                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => triggerAvatarUpload(member.id, e)}
+                                disabled={uploadingAvatarId === member.id}
+                                title="Nhấn để đổi ảnh đại diện"
+                                className="group/avatar relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-primary/60"
+                              >
+                                <MemberAvatar
+                                  name={member.name}
+                                  avatarUrl={member.avatarUrl}
+                                  size="md"
+                                  className="h-10 w-10 sm:h-11 sm:w-11 shadow-sm ring-1 ring-border"
+                                  fallbackClassName="bg-primary text-white"
+                                />
+                                <span
+                                  className={cn(
+                                    "absolute inset-0 rounded-full bg-black/45 text-white flex items-center justify-center transition-opacity",
+                                    uploadingAvatarId === member.id
+                                      ? "opacity-100"
+                                      : "opacity-0 group-hover/avatar:opacity-100"
+                                  )}
+                                >
+                                  {uploadingAvatarId === member.id ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Camera className="h-4 w-4" />
+                                  )}
+                                </span>
+                              </button>
                               <div className="min-w-0 flex-1 space-y-1">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <p className="font-semibold text-foreground truncate">
@@ -1344,6 +1418,13 @@ const Members = () => {
             </DialogContent>
           </Dialog>
         )}
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleAvatarFileChange}
+        />
         {editingMember && (
           <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
             <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">

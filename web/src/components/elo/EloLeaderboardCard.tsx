@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { doc, onSnapshot, collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import {
   MemberEloStats,
   GroupEloSnapshot,
@@ -249,9 +250,13 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                         <div className="absolute -top-3.5 flex items-center justify-center w-7 h-7 rounded-full bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-extrabold text-xs shadow-sm border-2 border-background">
                           2
                         </div>
-                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-slate-400 to-slate-200 flex items-center justify-center text-slate-900 font-black text-base sm:text-lg shadow-inner mb-2 group-hover:ring-2 group-hover:ring-slate-400 transition-all">
-                          {top3[1].name.charAt(0)}
-                        </div>
+                        <MemberAvatar
+                          name={top3[1].name}
+                          avatarUrl={top3[1].avatarUrl}
+                          size="lg"
+                          className="w-12 h-12 sm:w-14 sm:h-14 shadow-inner mb-2 group-hover:ring-2 group-hover:ring-slate-400 transition-all"
+                          fallbackClassName="bg-gradient-to-tr from-slate-400 to-slate-200 text-slate-900 font-black text-base sm:text-lg"
+                        />
                         <div className="min-h-[2.75rem] sm:min-h-[3rem] flex flex-col items-center justify-center w-full px-0.5">
                           <p className="font-bold text-xs sm:text-sm text-foreground text-center break-words leading-tight max-w-full">
                             {top3[1].name}
@@ -282,9 +287,13 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                         <div className="absolute -top-4 flex items-center justify-center w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-400 text-amber-950 font-black text-sm shadow-md border-2 border-background">
                           👑
                         </div>
-                        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr from-amber-400 via-yellow-300 to-orange-400 flex items-center justify-center text-amber-950 font-black text-lg sm:text-xl shadow-md ring-4 ring-amber-300/60 mb-2 group-hover:ring-amber-400 transition-all">
-                          {top3[0].name.charAt(0)}
-                        </div>
+                        <MemberAvatar
+                          name={top3[0].name}
+                          avatarUrl={top3[0].avatarUrl}
+                          size="xl"
+                          className="w-14 h-14 sm:w-16 sm:h-16 shadow-md ring-4 ring-amber-300/60 mb-2 group-hover:ring-amber-400 transition-all"
+                          fallbackClassName="bg-gradient-to-tr from-amber-400 via-yellow-300 to-orange-400 text-amber-950 font-black text-lg sm:text-xl"
+                        />
                         <Badge className="bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40 text-[10px] font-semibold py-0 px-1.5 mb-1">
                           {t("elo.champion")}
                         </Badge>
@@ -318,9 +327,13 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                         <div className="absolute -top-3.5 flex items-center justify-center w-7 h-7 rounded-full bg-orange-300 dark:bg-orange-800 text-orange-950 dark:text-orange-100 font-extrabold text-xs shadow-sm border-2 border-background">
                           3
                         </div>
-                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-orange-400 to-amber-300 flex items-center justify-center text-orange-950 font-black text-base sm:text-lg shadow-inner mb-2 group-hover:ring-2 group-hover:ring-orange-400 transition-all">
-                          {top3[2].name.charAt(0)}
-                        </div>
+                        <MemberAvatar
+                          name={top3[2].name}
+                          avatarUrl={top3[2].avatarUrl}
+                          size="lg"
+                          className="w-12 h-12 sm:w-14 sm:h-14 shadow-inner mb-2 group-hover:ring-2 group-hover:ring-orange-400 transition-all"
+                          fallbackClassName="bg-gradient-to-tr from-orange-400 to-amber-300 text-orange-950 font-black text-base sm:text-lg"
+                        />
                         <div className="min-h-[2.75rem] sm:min-h-[3rem] flex flex-col items-center justify-center w-full px-0.5">
                           <p className="font-bold text-xs sm:text-sm text-foreground text-center break-words leading-tight max-w-full">
                             {top3[2].name}
@@ -474,9 +487,13 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
             <>
               <DialogHeader>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-400 to-orange-500 flex items-center justify-center text-white font-extrabold text-lg shadow-sm">
-                    {selectedMember.name.charAt(0)}
-                  </div>
+                  <MemberAvatar
+                    name={selectedMember.name}
+                    avatarUrl={selectedMember.avatarUrl}
+                    size="lg"
+                    className="shadow-sm"
+                    fallbackClassName="bg-gradient-to-tr from-amber-400 to-orange-500 text-white font-extrabold text-lg"
+                  />
                   <div>
                     <div className="flex items-center gap-2">
                       <DialogTitle className="text-lg font-bold">

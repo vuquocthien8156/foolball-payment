@@ -1,5 +1,6 @@
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { PublicPageShell } from "@/components/PublicPageShell";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { groupIdOf } from "@/lib/groups";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
@@ -188,6 +189,7 @@ const PublicRatings = () => {
   );
   const [matches, setMatches] = useState<Match[]>([]);
   const [members, setMembers] = useState<Map<string, string>>(new Map());
+  const [memberAvatars, setMemberAvatars] = useState<Map<string, string>>(new Map());
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [playerRatings, setPlayerRatings] = useState<Map<string, RatingData>>(
@@ -296,7 +298,13 @@ const PublicRatings = () => {
       const membersMap = new Map(
         membersSnapshot.docs.map((doc) => [doc.id, doc.data().name as string])
       );
+      const avatarsMap = new Map<string, string>();
+      membersSnapshot.docs.forEach((doc) => {
+        const avatarUrl = doc.data().avatarUrl as string | undefined;
+        if (avatarUrl) avatarsMap.set(doc.id, avatarUrl);
+      });
       setMembers(membersMap);
+      setMemberAvatars(avatarsMap);
     };
     fetchMembers();
   }, [groupId]);
@@ -1086,7 +1094,14 @@ const PublicRatings = () => {
                                               key={stat.memberId + idx}
                                               className="flex justify-between items-center"
                                             >
-                                              <span>{stat.name}</span>
+                                              <span className="flex items-center gap-2 min-w-0">
+                                                <MemberAvatar
+                                                  name={stat.name}
+                                                  avatarUrl={memberAvatars.get(stat.memberId)}
+                                                  size="xs"
+                                                />
+                                                <span className="truncate">{stat.name}</span>
+                                              </span>
                                               <Badge
                                                 variant="secondary"
                                                 className={cn(

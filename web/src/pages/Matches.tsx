@@ -1,5 +1,6 @@
 import { hasFeature } from "@/lib/features";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams, useNavigate } from "react-router-dom";
@@ -199,6 +200,7 @@ interface Share {
 interface Member {
   id: string;
   name: string;
+  avatarUrl?: string;
 }
 
 interface RatingData {
@@ -3433,9 +3435,12 @@ const Matches = () => {
                         <Card key={memberId} className="overflow-hidden">
                           <div className="flex items-center justify-between px-4 py-3 bg-destructive/5 border-b">
                             <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center font-bold text-sm">
-                                {entries[0].memberName.charAt(0).toUpperCase()}
-                              </div>
+                              <MemberAvatar
+                                name={entries[0].memberName}
+                                avatarUrl={members.find((m) => m.id === memberId)?.avatarUrl}
+                                size="sm"
+                                fallbackClassName="bg-destructive text-destructive-foreground font-bold text-sm"
+                              />
                               <div>
                                 <p className="font-semibold">
                                   {entries[0].memberName}

@@ -1,5 +1,6 @@
 import { hasFeature } from "@/lib/features";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { getGroupEmoji, getMatchNoun } from "@/lib/groups";
 import { useState, useEffect, useCallback, useMemo, useRef, DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -85,6 +86,7 @@ interface Member {
   id: string;
   name: string;
   nickname?: string;
+  avatarUrl?: string;
   autoAttendance?: boolean;
   inactive?: boolean;
   isPriority?: boolean;
@@ -1365,6 +1367,12 @@ const Attendance = () => {
                 </div>
                 <CardContent className="p-4 flex flex-col items-center text-center h-full w-full min-w-0">
                   <div className="flex-grow pt-4 w-full min-w-0 flex flex-col items-center">
+                    <MemberAvatar
+                      name={member.name}
+                      avatarUrl={member.avatarUrl}
+                      size="lg"
+                      className="mb-2 ring-2 ring-background shadow-sm"
+                    />
                     <p className="font-bold text-foreground text-lg leading-tight truncate w-full px-1" title={member.name}>
                       {member.name}
                     </p>
@@ -1657,10 +1665,16 @@ const Attendance = () => {
                         className="p-3 rounded-lg border bg-card cursor-move hover:shadow-md transition-all"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="font-semibold leading-tight break-words">
-                              {member.name}
-                            </p>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <MemberAvatar
+                              name={member.name}
+                              avatarUrl={member.avatarUrl}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-semibold leading-tight break-words">
+                                {member.name}
+                              </p>
                             <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                               {member.nickname && (
                                 <Badge
@@ -1675,6 +1689,7 @@ const Attendance = () => {
                                 ⚡ {member.elo ?? 1000}
                               </span>
                             </div>
+                          </div>
                           </div>
                           <Badge variant="outline" className="text-[10px] shrink-0">
                             {t("attendance.dragLabel")}
@@ -1750,10 +1765,16 @@ const Attendance = () => {
                             className="p-3 rounded-lg border bg-card cursor-move hover:shadow-md transition-all"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="font-medium leading-tight break-words">
-                                  {member.name}
-                                </p>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <MemberAvatar
+                                  name={member.name}
+                                  avatarUrl={member.avatarUrl}
+                                  size="sm"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-medium leading-tight break-words">
+                                    {member.name}
+                                  </p>
                                 <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                                   {member.nickname && (
                                     <Badge
@@ -1768,6 +1789,7 @@ const Attendance = () => {
                                     ⚡ {member.elo ?? 1000}
                                   </span>
                                 </div>
+                              </div>
                               </div>
                             </div>
                           </div>

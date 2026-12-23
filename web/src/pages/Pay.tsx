@@ -99,6 +99,7 @@ import {
 } from "@/components/ui/chart";
 import { cn, MATCH_TZ, formatMatchDateTime } from "@/lib/utils";
 import { Rating } from "@/components/Rating";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { Badge } from "@/components/ui/badge";
 import { useLanguage } from "@/contexts/LanguageContext";
 
@@ -106,6 +107,7 @@ interface Member {
   id: string;
   name: string;
   nickname?: string;
+  avatarUrl?: string;
   isExemptFromPayment?: boolean;
 }
 
@@ -1221,7 +1223,14 @@ const Pay = () => {
                           ? (() => {
                               const m = members.find((member) => member.id === selectedMemberId);
                               if (!m) return t("pay.selectYourNamePlaceholder");
-                              return m.nickname ? `${m.name} (${m.nickname})` : m.name;
+                              return (
+                                <span className="flex items-center gap-2 min-w-0 truncate">
+                                  <MemberAvatar name={m.name} avatarUrl={m.avatarUrl} size="xs" />
+                                  <span className="truncate">
+                                    {m.nickname ? `${m.name} (${m.nickname})` : m.name}
+                                  </span>
+                                </span>
+                              );
                             })()
                           : t("pay.selectYourNamePlaceholder")}
                         <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -1268,6 +1277,12 @@ const Pay = () => {
                                       ? "opacity-100"
                                       : "opacity-0"
                                   }`}
+                                />
+                                <MemberAvatar
+                                  name={member.name}
+                                  avatarUrl={member.avatarUrl}
+                                  size="sm"
+                                  className="mr-2"
                                 />
                                 <div className="flex flex-col min-w-0 text-left">
                                   <span className="font-medium truncate">{member.name}</span>
@@ -1374,7 +1389,16 @@ const Pay = () => {
                                   <div className="flex-1 flex justify-between items-center pr-2 sm:pr-4">
                                     <div>
                                       <p className="font-medium text-sm sm:text-base text-left">
-                                        {isGroupPayment && <span className="block text-sm text-primary">{share.memberName}</span>}
+                                        {isGroupPayment && (
+                                          <span className="inline-flex items-center gap-1.5 text-sm text-primary mb-0.5">
+                                            <MemberAvatar
+                                              name={share.memberName || ""}
+                                              avatarUrl={members.find((m) => m.id === share.memberId)?.avatarUrl}
+                                              size="xs"
+                                            />
+                                            <span>{share.memberName}</span>
+                                          </span>
+                                        )}
                                         {t("pay.matchOnDate", { date: share.matchDate })}
                                       </p>
                                       <div className="flex flex-wrap items-center gap-2 mt-1">
@@ -1582,7 +1606,14 @@ const Pay = () => {
                                                   }
                                                 >
                                                   <TableCell className="font-medium">
-                                                    {s.memberName}
+                                                    <div className="flex items-center gap-2">
+                                                      <MemberAvatar
+                                                        name={s.memberName}
+                                                        avatarUrl={members.find((m) => m.id === s.memberId)?.avatarUrl}
+                                                        size="xs"
+                                                      />
+                                                      <span>{s.memberName}</span>
+                                                    </div>
                                                   </TableCell>
                                                   <TableCell className="font-semibold">
                                                     {s.amount.toLocaleString(intlLocale)}đ

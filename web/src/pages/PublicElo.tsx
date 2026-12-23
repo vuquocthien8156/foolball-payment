@@ -10,6 +10,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { getGroupEmoji, getMatchNoun } from "@/lib/groups";
 import {
   MemberEloStats,
@@ -460,9 +461,13 @@ const PublicElo: React.FC = () => {
                         #{member.rank}
                       </span>
 
-                      <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-muted-foreground/20 to-muted flex items-center justify-center font-bold text-xs text-foreground shrink-0 shadow-inner">
-                        {member.name.charAt(0)}
-                      </div>
+                      <MemberAvatar
+                        name={member.name}
+                        avatarUrl={member.avatarUrl}
+                        size="md"
+                        className="w-9 h-9 shadow-inner"
+                        fallbackClassName="bg-gradient-to-tr from-muted-foreground/20 to-muted font-bold text-xs text-foreground"
+                      />
 
                       {/* Middle & Full Width: 2 Balanced Rows */}
                       <div className="flex-1 min-w-0 space-y-1">
@@ -543,9 +548,13 @@ const PublicElo: React.FC = () => {
             <>
               <DialogHeader>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-amber-400 to-orange-500 flex items-center justify-center text-white font-extrabold text-lg shadow-sm">
-                    {selectedMember.name.charAt(0)}
-                  </div>
+                  <MemberAvatar
+                    name={selectedMember.name}
+                    avatarUrl={selectedMember.avatarUrl}
+                    size="lg"
+                    className="shadow-sm"
+                    fallbackClassName="bg-gradient-to-tr from-amber-400 to-orange-500 text-white font-extrabold text-lg"
+                  />
                   <div>
                     <div className="flex items-center gap-2">
                       <DialogTitle className="text-lg font-bold">
