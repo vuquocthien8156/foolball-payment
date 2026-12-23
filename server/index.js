@@ -28,6 +28,7 @@ const {
   resolvePlayerElo,
   loadTeamMemberInfoMap,
   formatTeamsLineupSlack,
+  formatTeamsLineupSlackBlocks,
 } = require("./lib/elo");
 const {
   DEFAULT_GROUP_ID,
@@ -1558,8 +1559,13 @@ apiRoutes.post("/teams/propose", async (req, res) => {
       },
     });
 
-    // Build Slack message with team breakdown and ELO ratings.
-    const teamDisplay = formatTeamsLineupSlack(cleanTeams, memberInfoById);
+    // Build Slack message with team breakdown and ELO ratings (per-player avatars when under block limit).
+    const teamBlocks = formatTeamsLineupSlackBlocks(
+      cleanTeams,
+      memberInfoById,
+      slack.buildMemberContextBlock
+    );
+    const teamDisplay = teamBlocks ? "" : formatTeamsLineupSlack(cleanTeams, memberInfoById);
 
     const lockUrl = `${publicUrlFor(groupId, slack.PUBLIC_WEB_URL)}/team-locked?token=${token}&matchId=${matchId}`;
 
@@ -1571,7 +1577,9 @@ apiRoutes.post("/teams/propose", async (req, res) => {
             headerText: "🏃 Đội hình đề xuất",
             bodyMarkdown: `<!here>\n📅 Trận *${slack.formatMatchDate(match.date)}*${
               match.venueName ? `\n📍 ${match.venueName}` : ""
-            }${teamDisplay ? `\n\n${teamDisplay}` : ""}\n\n👇 Bấm nút bên dưới để chốt đội hình:`,
+            }${teamDisplay ? `\n\n${teamDisplay}` : ""}`,
+            ...(teamBlocks && teamBlocks.length > 0 ? { extraBlocks: teamBlocks } : {}),
+            footerMarkdown: "👇 Bấm nút bên dưới để chốt đội hình:",
             cta: {
               label: "Chốt đội hình",
               url: lockUrl,
@@ -1713,16 +1721,22 @@ apiRoutes.post("/teams/lock", async (req, res) => {
       ...(matchAfter.teamsConfig || []),
     ]);
 
-    const teamBreakdown = formatTeamsLineupSlack(
+    const teamBlocks = formatTeamsLineupSlackBlocks(
       matchAfter.teamsConfig || [],
-      memberInfoById
+      memberInfoById,
+      slack.buildMemberContextBlock
     );
+    const teamBreakdown = teamBlocks
+      ? ""
+      : formatTeamsLineupSlack(matchAfter.teamsConfig || [], memberInfoById);
 
     const teamSummary = (matchAfter.teamsConfig || [])
       .filter((t) => (t.members || []).length > 0)
       .map((t) => `*${t.name}* (${(t.members || []).length})`)
       .join(" · ");
-    const teamDisplay = teamBreakdown || (teamSummary ? `🏁 ${teamSummary}` : "");
+    const teamDisplay = teamBlocks
+      ? ""
+      : teamBreakdown || (teamSummary ? `🏁 ${teamSummary}` : "");
 
     {
       const target = await targets.getSlackTarget(groupId);
@@ -1732,7 +1746,9 @@ apiRoutes.post("/teams/lock", async (req, res) => {
             headerText: "✅ Đội hình đã được chốt",
             bodyMarkdown: `📅 Trận *${slack.formatMatchDate(matchAfter.date)}*${
               matchAfter.venueName ? `\n📍 ${matchAfter.venueName}` : ""
-            }${teamDisplay ? `\n\n${teamDisplay}` : ""}\n\n🕐 _Chốt lúc ${slack.formatTimestamp(
+            }${teamDisplay ? `\n\n${teamDisplay}` : ""}`,
+            ...(teamBlocks && teamBlocks.length > 0 ? { extraBlocks: teamBlocks } : {}),
+            footerMarkdown: `🕐 _Chốt lúc ${slack.formatTimestamp(
               result.lockedTeam.lockedAt
             )}_`,
             fallbackText: "Đội hình đã được chốt",

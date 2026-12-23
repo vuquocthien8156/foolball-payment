@@ -298,6 +298,7 @@ async function loadTeamMemberInfoMap(db, teams = []) {
       infoById.set(d.id, {
         name: data.name || data.nickname || prev.name || "Không rõ",
         elo: typeof data.elo === "number" && Number.isFinite(data.elo) ? data.elo : prev.elo,
+        avatarUrl: data.avatarUrl || prev.avatarUrl,
       });
     }
   }
@@ -346,6 +347,79 @@ function formatTeamsLineupSlack(teams = [], memberInfoById = new Map()) {
   return `${body}\n\n📊 *Tổng ELO cả trận:* *${matchTotalElo}*${diffSuffix}`;
 }
 
+/**
+ * Build Slack Block Kit blocks for team lineup with per-player 20x20 avatars.
+ * Falls back to null if total blocks would exceed Slack's 50-block limit.
+ */
+function formatTeamsLineupSlackBlocks(
+  teams = [],
+  memberInfoById = new Map(),
+  buildMemberContextBlock
+) {
+  if (typeof buildMemberContextBlock !== "function") return null;
+  const nonEmptyTeams = (teams || []).filter((t) => (t.members || []).length > 0);
+  if (nonEmptyTeams.length === 0) return [];
+
+  const blocks = [];
+  const teamTotals = [];
+
+  nonEmptyTeams.forEach((t, idx) => {
+    const teamIcon = idx === 0 ? "🔵" : idx === 1 ? "🔴" : "🟡";
+    const resolvedMembers = (t.members || []).map((m) => {
+      const info =
+        memberInfoById instanceof Map
+          ? memberInfoById.get(m.id)
+          : memberInfoById?.[m.id];
+      return {
+        name: info?.name || m.name || "Không rõ",
+        elo: resolvePlayerElo(info?.elo, m.elo),
+        avatarUrl: info?.avatarUrl || m.avatarUrl,
+      };
+    });
+
+    const totalElo = resolvedMembers.reduce((sum, m) => sum + m.elo, 0);
+    const avgElo = Math.round(totalElo / resolvedMembers.length);
+    teamTotals.push(totalElo);
+
+    blocks.push({
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: `${teamIcon} *${t.name}* (${resolvedMembers.length} người · ⚡ Tổng ELO: *${totalElo}* · TB: ${avgElo}):`,
+      },
+    });
+
+    for (const m of resolvedMembers) {
+      blocks.push(
+        buildMemberContextBlock({
+          name: m.name,
+          avatarUrl: m.avatarUrl,
+          text: `*${m.name}* (⚡ ${m.elo})`,
+        })
+      );
+    }
+  });
+
+  if (teamTotals.length >= 2) {
+    const matchTotalElo = teamTotals.reduce((sum, v) => sum + v, 0);
+    const diffSuffix =
+      teamTotals.length === 2
+        ? ` · Chênh lệch: *${Math.abs(teamTotals[0] - teamTotals[1])} ELO*`
+        : "";
+    blocks.push({
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: `📊 *Tổng ELO cả trận:* *${matchTotalElo}*${diffSuffix}`,
+      },
+    });
+  }
+
+  // Leave room for header, body, footer, and CTA inside Slack's 50-block cap.
+  if (blocks.length > 42) return null;
+  return blocks;
+}
+
 module.exports = {
   BASE_ELO,
   K_FACTOR,
@@ -353,6 +427,9 @@ module.exports = {
   getEloTier,
   computeGroupElo,
   resolvePlayerElo,
+  loadTeamMemberInfoMap,
+  formatTeamsLineupSlack,
+  formatTeamsLineupSlackBlocks,
   loadTeamMemberInfoMap,
   formatTeamsLineupSlack,
 };
