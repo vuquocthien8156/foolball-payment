@@ -12,7 +12,7 @@ const firebaseConfig = {
   apiKey: "AIzaSyDn5uzZ3BgewpBcv5VHXXNm7RNKe1Pi3Yg",
   authDomain: "foolball-payment.firebaseapp.com",
   projectId: "foolball-payment",
-  storageBucket: "foolball-payment.appspot.com",
+  storageBucket: "foolball-payment.firebasestorage.app",
   messagingSenderId: "398658240449",
   appId: "1:398658240449:web:da59bcb3a2f7c1db2c3940",
   measurementId: "G-TC5GWMCLL9",
