@@ -16,13 +16,13 @@ const SIZE_CLASSES: Record<AvatarSize, string> = {
   xl: "h-16 w-16 text-xl",
 };
 
-// Hover preview is about 2x the avatar size.
+// Hover preview is about 4x the avatar size.
 const PREVIEW_CLASSES: Record<AvatarSize, string> = {
-  xs: "h-12 w-12",
-  sm: "h-16 w-16",
-  md: "h-20 w-20",
-  lg: "h-24 w-24",
-  xl: "h-32 w-32",
+  xs: "h-24 w-24",
+  sm: "h-32 w-32",
+  md: "h-40 w-40",
+  lg: "h-48 w-48",
+  xl: "h-64 w-64",
 };
 
 interface MemberAvatarProps {
