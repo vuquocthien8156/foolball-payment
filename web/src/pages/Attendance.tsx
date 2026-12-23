@@ -1399,7 +1399,8 @@ const Attendance = () => {
                       )}
                     </div>
 
-                    {/* ELO Rating & Tier Badge */}
+                    {/* ELO Rating & Tier Badge (football ELO groups only) */}
+                    {hasFeature(groupId, group, "elo") && (
                     <div className="mt-1.5 mb-2 flex flex-col items-center gap-1.5">
                       <div className="flex items-center justify-center gap-1.5 flex-wrap">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-black bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 tabular-nums">
@@ -1452,6 +1453,7 @@ const Attendance = () => {
                         </div>
                       )}
                     </div>
+                    )}
                   </div>
                   <div className="flex gap-2 w-full mt-auto">
                     <Button
