@@ -256,6 +256,7 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
     const snap = await scheduleRef(req.params.groupId).get();
     const data = snap.exists ? snap.data() : {};
     res.json({
+      exists: snap.exists,
       enabled: Boolean(data.enabled),
       dayOfWeek: data.dayOfWeek !== undefined ? Number(data.dayOfWeek) : 2, // Tuesday default
       createHour: data.createHour !== undefined ? Number(data.createHour) : 9, // 09:00 AM
@@ -282,11 +283,23 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
     res.json({ ok: true });
   }));
 
+  router.delete("/:groupId/settings/schedule", ...manager, wrap(async (req, res) => {
+    await scheduleRef(req.params.groupId).delete();
+    res.json({ ok: true });
+  }));
+
   router.post("/:groupId/settings/schedule/run-now", ...manager, wrap(async (req, res) => {
-    const { createMatchFromTemplate } = require("./scheduledMatches");
+    const { createMatchFromTemplate, computeNextDateForDayOfWeek } = require("./scheduledMatches");
     const scheduleSnap = await scheduleRef(req.params.groupId).get();
     const schedule = scheduleSnap.exists ? scheduleSnap.data() : {};
     const templateId = req.body.templateId || schedule.templateId || null;
+    // A template id in the request means that template's own schedule; otherwise the group schedule.
+    const saved = req.body.templateId
+      ? (await templatesCol(req.params.groupId).doc(req.body.templateId).get()).data()?.schedule
+      : scheduleSnap.exists ? schedule : null;
+    const matchDate = saved
+      ? computeNextDateForDayOfWeek(Number(saved.matchDayOfWeek ?? 4), saved.matchTime || "19:00")
+      : null;
 
     const result = await createMatchFromTemplate({
       db,
@@ -294,6 +307,7 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
       groupId: req.params.groupId,
       templateId,
       creatorUid: req.uid,
+      matchDate,
     });
 
     res.status(201).json({ ok: true, matchId: result.matchId, date: result.date });

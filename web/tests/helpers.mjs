@@ -58,6 +58,9 @@ export function loadSource(relativePath, mocks = {}, context = {}, transformers)
       if (id === "@/lib/elo") {
         return loadSource("../src/lib/elo.ts", {}).exports;
       }
+      if (id === "@/lib/settlementMemo") {
+        return loadSource("../src/lib/settlementMemo.ts", {}).exports;
+      }
       throw new Error(`Unmocked dependency: ${id}`);
     },
   };

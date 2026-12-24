@@ -95,3 +95,7 @@ export const getMatchTotalAmount = (match?: {
   }
   return Number(match.totalAmount) || 0;
 };
+
+// Dialogs used often from a phone sit at the bottom of the screen there.
+export const SHEET_ON_PHONE =
+  "max-sm:bottom-0 max-sm:top-auto max-sm:max-h-[90dvh] max-sm:translate-y-0 max-sm:overflow-y-auto max-sm:rounded-t-2xl max-sm:p-5";

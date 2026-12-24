@@ -25,7 +25,6 @@ import {
   Percent,
   Loader2,
   Save,
-  BookmarkPlus,
   Search,
   MessageSquarePlus,
   CheckCircle2,
@@ -33,8 +32,9 @@ import {
   RotateCcw,
   MapPin,
   Clock,
-  Trash2,
   Plus,
+  MoreHorizontal,
+  ChevronDown,
   X,
   Sparkles,
 } from "lucide-react";
@@ -90,7 +90,14 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { cn, createMatchDate, getMatchDateTimeInput } from "@/lib/utils";
+import { cn, createMatchDate, getMatchDateTimeInput, SHEET_ON_PHONE } from "@/lib/utils";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { balanceTeamsByElo } from "@/lib/elo";
 import { OpponentPicker } from "@/components/matches/OpponentPicker";
@@ -199,6 +206,39 @@ interface MatchConfig {
   sufficientPlayerCount?: number;
   isChallenge?: boolean;
 }
+
+const DEFAULT_TEAMS: Team[] = [
+  { id: "A", name: "Đội A", color: "bg-blue-500", members: [], percent: 50 },
+  { id: "B", name: "Đội B", color: "bg-red-500", members: [], percent: 50 },
+  { id: "C", name: "Đội C", color: "bg-yellow-500", members: [], percent: 0 },
+];
+const defaultTeamsConfig = () =>
+  DEFAULT_TEAMS.map(({ id, name, percent }) => ({ id, name, percent, members: [] }));
+
+// A new match gets its players from attendance, so both sources drop them.
+// The match-mode opponent is a payer, not a player, and stays.
+const lastMatchConfig = (saved: MatchConfig, members: Map<string, Member>): MatchConfig => ({
+  ...saved,
+  teamsConfig: ((saved.teamsConfig?.length ? saved.teamsConfig : defaultTeamsConfig()) as SavedTeamConfig[]).map(
+    ({ memberIds, members: savedMembers, ...team }) => ({
+      ...team,
+      members: (savedMembers || memberIds?.map((id) => ({ id })) || []).filter(
+        (m) => members.get(m.id)?.isOpponent,
+      ),
+    }),
+  ),
+});
+
+const templateConfig = (tpl: any): MatchConfig => ({
+  ...tpl,
+  teamCount: tpl.teamCount === 3 ? 3 : 2,
+  teamsConfig: (tpl.teamsConfig?.length ? tpl.teamsConfig : defaultTeamsConfig()).map(
+    (team: SavedTeamConfig) => ({ id: team.id, name: team.name, percent: team.percent, members: [] }),
+  ),
+  isTest: false,
+  isChallenge: false,
+  skipAutoAttendance: false,
+});
 
 // Helper
 const removeDiacritics = (str: string) => {
@@ -401,135 +441,143 @@ const SetupMatch = () => {
   };
 
   const [templates, setTemplates] = useState<any[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  const [lastConfig, setLastConfig] = useState<MatchConfig | null>(null);
+  // What filled the form: "last", a template id, or "" when nothing did.
+  const [prefillSource, setPrefillSource] = useState<string>("");
+  const selectedTemplate = templates.find((t) => t.id === prefillSource);
   const [isSaveTemplateOpen, setIsSaveTemplateOpen] = useState(false);
+  const [templateSaveMode, setTemplateSaveMode] = useState<"overwrite" | "new">("new");
   const [newTemplateName, setNewTemplateName] = useState("");
   const [isDefaultTemplate, setIsDefaultTemplate] = useState(false);
-  const [templateScheduleEnabled, setTemplateScheduleEnabled] = useState(false);
-  const [templateScheduleDay, setTemplateScheduleDay] = useState(2);
-  const [templateScheduleHour, setTemplateScheduleHour] = useState(9);
-  const [templateMatchDay, setTemplateMatchDay] = useState(4);
-  const [templateMatchTime, setTemplateMatchTime] = useState("19:00");
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
-  const [isUpdatingTemplate, setIsUpdatingTemplate] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [scheduleModalTab, setScheduleModalTab] = useState<"templates" | "schedules">("templates");
 
-  const applyTemplate = useCallback((tpl: any) => {
-    setSelectedTemplateId(tpl.id);
-    if (tpl.venueName !== undefined) setVenueName(tpl.venueName || "");
-    if (tpl.mapIframe !== undefined) setMapIframe(tpl.mapIframe || "");
-    if (tpl.attendanceCloseHours !== undefined)
-      setAttendanceCloseHours(tpl.attendanceCloseHours);
-    if (tpl.attendanceReminderOnly !== undefined)
-      setAttendanceReminderOnly(Boolean(tpl.attendanceReminderOnly));
-    else
-      setAttendanceReminderOnly(false);
-    if (tpl.sufficientPlayerCount !== undefined)
-      setSufficientPlayerCount(
-        tpl.sufficientPlayerCount ?? (usesTeams ? 14 : ""),
-      );
-    if (tpl.paidByMemberId !== undefined)
-      setPaidByMemberId(tpl.paidByMemberId || "");
-    if (tpl.kickoffTime) setTime(tpl.kickoffTime);
-    if (tpl.teamCount && usesTeams) setTeamCount(tpl.teamCount);
-    if (Array.isArray(tpl.expenseItems) && tpl.expenseItems.length > 0) {
-      setExpenseItems(tpl.expenseItems);
-    }
-    toast({
-      title: "Đã áp dụng mẫu",
-      description: `Đã điền thông tin từ mẫu "${tpl.name}".`,
-    });
-  }, [usesTeams]);
-
-  const loadTemplates = useCallback(async () => {
+  const loadTemplates = useCallback(async (): Promise<any[]> => {
     try {
-      if (typeof apiRequest !== "function") return;
+      if (typeof apiRequest !== "function") return [];
       const data = await apiRequest("GET", `/groups/${groupId}/templates`);
-      if (Array.isArray(data)) {
-        setTemplates(data);
-        if (!matchId && !selectedTemplateId) {
-          const defaultTpl = data.find((t: any) => t.isDefault);
-          if (defaultTpl) {
-            applyTemplate(defaultTpl);
-          }
-        }
-      }
+      if (!Array.isArray(data)) return [];
+      setTemplates(data);
+      return data;
     } catch (e) {
       console.error("Failed to load templates", e);
+      return [];
     }
-  }, [groupId, matchId, selectedTemplateId, applyTemplate]);
+  }, [groupId]);
 
-  useEffect(() => {
-    loadTemplates();
-  }, [loadTemplates]);
+  // Everything a source fills except the line-ups.
+  const applyConfig = useCallback((config: MatchConfig) => {
+    const initialTeamPercents = config.teamsConfig?.reduce(
+      (acc, team) => {
+        acc[team.id] = team.percent;
+        return acc;
+      },
+      {} as { [teamId: string]: number },
+    ) || { A: 50, B: 50, C: 0 };
 
-  const handleSaveAsTemplate = async () => {
-    if (!newTemplateName.trim()) return;
-    setIsSavingTemplate(true);
-    try {
-      const totalAmount = expenseItems
-        .filter((e) => e.type !== "SUBSIDY")
-        .reduce((sum, e) => sum + e.amount, 0);
-      const payload = {
-        name: newTemplateName.trim(),
-        isDefault: isDefaultTemplate,
-        venueName: venueName || "",
-        totalAmount,
-        mapIframe: mapIframe || "",
-        attendanceCloseHours,
-        attendanceReminderOnly,
-        sufficientPlayerCount:
-          sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
-        paidByMemberId: paidByMemberId || null,
-        kickoffTime: time,
-        teamCount: usesTeams ? activeTeams.length : 1,
-        expenseItems,
-        schedule: templateScheduleEnabled
-          ? {
-              enabled: true,
-              dayOfWeek: templateScheduleDay,
-              createHour: templateScheduleHour,
-              matchDayOfWeek: templateMatchDay,
-              matchTime: templateMatchTime,
-            }
-          : null,
-      };
-      const res = await apiRequest(
-        "POST",
-        `/groups/${groupId}/templates`,
-        payload,
+    // Backward compatibility: convert old totalAmount to expenseItems
+    if (config.expenseItems && config.expenseItems.length > 0) {
+      setExpenseItems(
+        config.expenseItems.map((item) => ({
+          ...item,
+          type: usesTeams
+            ? item.type || "SHARED"
+            : item.type === "INDIVIDUAL"
+              ? "INDIVIDUAL"
+              : item.type === "SUBSIDY"
+                ? "SUBSIDY"
+                : "EQUAL",
+          teamPercents: item.teamPercents || { ...initialTeamPercents },
+        })),
       );
-      toast({ title: "Đã lưu mẫu trận đấu thành công" });
-      setIsSaveTemplateOpen(false);
-      setNewTemplateName("");
-      setIsDefaultTemplate(false);
-      setTemplateScheduleEnabled(false);
-      await loadTemplates();
-      if (res?.id) setSelectedTemplateId(res.id);
-    } catch {
-      toast({ variant: "destructive", title: "Không thể lưu mẫu trận đấu" });
-    } finally {
-      setIsSavingTemplate(false);
+    } else {
+      // Old format: convert totalAmount to single expense item
+      setExpenseItems([
+        {
+          id: "default",
+          description: "Tiền sân",
+          amount: config.totalAmount
+            ? Math.round(parseFloat(config.totalAmount.toString())) || 0
+            : 0,
+          exemptMemberIds: [],
+          type: usesTeams ? "SHARED" : "EQUAL",
+          teamPercents: { ...initialTeamPercents },
+        },
+      ]);
     }
+
+    setTeamCount(config.teamCount === 3 ? 3 : 2);
+    setVenueName(config.venueName || "");
+    setMapIframe(config.mapIframe || "");
+    setAttendanceCloseHours(config.attendanceCloseHours ?? 12);
+    setAttendanceReminderOnly(Boolean(config.attendanceReminderOnly));
+    setSufficientPlayerCount(config.sufficientPlayerCount ?? (usesTeams ? 14 : ""));
+    setPaidByMemberId(config.paidByMemberId || "");
+    if (config.kickoffTime) setTime(config.kickoffTime);
+  }, [usesTeams]);
+
+  // Choosing a source in the form keeps whoever is already on a team.
+  const handleSelectSource = (source: string) => {
+    const tpl = templates.find((t) => t.id === source);
+    const config = source === "last" ? lastConfig : tpl ? templateConfig(tpl) : null;
+    if (!config) return;
+
+    setPrefillSource(source);
+    applyConfig(config);
+    const challenge = matchId ? isChallenge : Boolean(usesTeams && config.isChallenge);
+    if (!matchId) {
+      setIsChallenge(challenge);
+      setIsTestMatch(config.isTest || false);
+      setSkipAutoAttendance(config.skipAutoAttendance || false);
+    }
+    setTeams((current) =>
+      current.map((team) => {
+        const saved = config.teamsConfig.find((t) => t.id === team.id);
+        const isOpponentSide = team.id === "B" && challenge;
+        const opponent = matchId || !isOpponentSide
+          ? []
+          : (saved?.members || [])
+              .map((m) => allMembers.find((member) => member.id === m.id))
+              .filter((m): m is Member => Boolean(m));
+        const keepName = !usesTeams || (matchId && isOpponentSide) || !saved?.name;
+        return {
+          ...team,
+          name: keepName ? team.name : saved.name,
+          percent: !usesTeams || !saved ? team.percent : saved.percent,
+          members: matchId
+            ? team.members
+            : [...team.members.filter((m) => !m.isOpponent), ...opponent],
+        };
+      }),
+    );
+    toast({
+      title: tpl ? "Đã áp dụng mẫu" : "Đã điền theo trận gần nhất",
+      description: tpl ? `Đã điền thông tin từ mẫu "${tpl.name}".` : undefined,
+    });
   };
 
-  const handleUpdateCurrentTemplate = async () => {
-    if (!selectedTemplateId || !groupId) return;
-    const curTemplate = templates.find((t) => t.id === selectedTemplateId);
-    if (!curTemplate) return;
+  const openSaveTemplate = () => {
+    setTemplateSaveMode(selectedTemplate ? "overwrite" : "new");
+    setIsDefaultTemplate(Boolean(selectedTemplate?.isDefault));
+    setNewTemplateName(venueName ? `Sân ${venueName}` : "");
+    setIsSaveTemplateOpen(true);
+  };
 
-    setIsUpdatingTemplate(true);
+  const handleSaveTemplate = async () => {
+    const overwritten = templateSaveMode === "overwrite" ? selectedTemplate : undefined;
+    const name = overwritten ? overwritten.name : newTemplateName.trim();
+    if (!name) return;
+    setIsSavingTemplate(true);
     try {
-      const numericTotal = expenseItems
-        .filter((e) => e.type !== "SUBSIDY")
-        .reduce((sum, e) => sum + e.amount, 0);
-
       const payload = {
-        id: selectedTemplateId,
-        name: curTemplate.name,
-        isDefault: Boolean(curTemplate.isDefault),
+        ...(overwritten ? { id: overwritten.id } : {}),
+        name,
+        isDefault: isDefaultTemplate,
         venueName: venueName || "",
-        totalAmount: numericTotal,
+        totalAmount: expenseItems
+          .filter((e) => e.type !== "SUBSIDY")
+          .reduce((sum, e) => sum + e.amount, 0),
         mapIframe: mapIframe || "",
         attendanceCloseHours,
         attendanceReminderOnly,
@@ -541,62 +589,34 @@ const SetupMatch = () => {
         expenseItems: sanitizeExpenseItems(expenseItems),
         teamsConfig: activeTeams.map((t) => ({
           id: t.id,
-          name: t.name,
+          // In match mode team B carries the opponent's name, which is not reusable.
+          name: isChallenge && t.id === "B" ? "Đội B" : t.name,
           percent: getTeamEffectivePercent(t.id),
-          members: t.members.filter((m) => !m.isOpponent).map((m) => ({
-            id: m.id,
-            percent: m.percent === undefined ? null : m.percent,
-            reason: m.reason || null,
-          })),
+          members: [],
         })),
-        schedule: curTemplate.schedule || null,
+        schedule: overwritten?.schedule || null,
       };
-
-      await apiRequest("POST", `/groups/${groupId}/templates`, payload);
-      toast({
-        title: "Đã cập nhật mẫu!",
-        description: `Đã lưu các thiết lập hiện tại vào mẫu "${curTemplate.name}".`,
-      });
+      const res = await apiRequest("POST", `/groups/${groupId}/templates`, payload);
+      toast({ title: overwritten ? `Đã ghi đè mẫu "${name}"` : `Đã lưu mẫu "${name}"` });
+      setIsSaveTemplateOpen(false);
       await loadTemplates();
+      if (res?.id) setPrefillSource(res.id);
     } catch (err: any) {
-      console.error("Failed to update template:", err);
+      console.error("Failed to save template:", err);
       toast({
         variant: "destructive",
-        title: "Lỗi",
-        description: err?.message || "Không thể cập nhật mẫu trận đấu.",
+        title: "Không thể lưu mẫu trận đấu",
+        description: err?.message,
       });
     } finally {
-      setIsUpdatingTemplate(false);
-    }
-  };
-
-  const handleSetTemplateAsDefault = async (tpl: any) => {
-    try {
-      await apiRequest("POST", `/groups/${groupId}/templates`, {
-        ...tpl,
-        isDefault: true,
-      });
-      toast({ title: `Đã đặt "${tpl.name}" làm mẫu mặc định của nhóm` });
-      await loadTemplates();
-    } catch {
-      toast({ variant: "destructive", title: "Không thể cập nhật mẫu mặc định" });
-    }
-  };
-
-  const handleDeleteTemplate = async (templateId: string) => {
-    try {
-      await apiRequest("DELETE", `/groups/${groupId}/templates/${templateId}`);
-      toast({ title: "Đã xóa mẫu trận đấu" });
-      setSelectedTemplateId("");
-      await loadTemplates();
-    } catch {
-      toast({ variant: "destructive", title: "Không thể xóa mẫu" });
+      setIsSavingTemplate(false);
     }
   };
 
   const fetchData = useCallback(async () => {
     if (groupLoading) return;
     setIsLoading(true);
+    const templatesRequest = loadTemplates();
     try {
       const membersCollectionRef = collection(db, "members");
       const membersSnapshot = await getDocs(
@@ -662,38 +682,18 @@ const SetupMatch = () => {
         if (!configSnap.exists() && groupId === DEFAULT_GROUP_ID) {
           configSnap = await getDoc(doc(db, "configs", "last_match"));
         }
-        if (configSnap.exists()) {
-          configSource = configSnap.data() as MatchConfig;
-        }
+        const last = configSnap.exists()
+          ? lastMatchConfig(configSnap.data() as MatchConfig, membersMap)
+          : null;
+        const defaultTemplate = (await templatesRequest).find((t) => t.isDefault);
+        setLastConfig(last);
+        configSource = defaultTemplate ? templateConfig(defaultTemplate) : last;
+        setPrefillSource(defaultTemplate?.id || (last ? "last" : ""));
       }
 
       if (configSource) {
         const savedConfig = configSource;
-        const defaultTeams = [
-          {
-            id: "A",
-            name: "Đội A",
-            color: "bg-blue-500",
-            members: [],
-            percent: 50,
-          },
-          {
-            id: "B",
-            name: "Đội B",
-            color: "bg-red-500",
-            members: [],
-            percent: 50,
-          },
-          {
-            id: "C",
-            name: "Đội C",
-            color: "bg-yellow-500",
-            members: [],
-            percent: 0,
-          },
-        ];
-
-        let newTeams = defaultTeams.map((originalTeam) => {
+        let newTeams = DEFAULT_TEAMS.map((originalTeam) => {
           const savedTeam = savedConfig.teamsConfig.find(
             (st) => st.id === originalTeam.id,
           );
@@ -757,65 +757,9 @@ const SetupMatch = () => {
           (m) => !m.isOpponent && !membersInNewTeams.has(m.id),
         );
 
-        const initialTeamPercents = savedConfig.teamsConfig?.reduce(
-          (acc, team) => {
-            acc[team.id] = team.percent;
-            return acc;
-          },
-          {} as { [teamId: string]: number },
-        ) || { A: 50, B: 50, C: 0 };
-
-        // Backward compatibility: convert old totalAmount to expenseItems
-        if (savedConfig.expenseItems && savedConfig.expenseItems.length > 0) {
-          setExpenseItems(
-            savedConfig.expenseItems.map((item) => ({
-              ...item,
-              type: usesTeams
-                ? item.type || "SHARED"
-                : item.type === "INDIVIDUAL"
-                  ? "INDIVIDUAL"
-                  : item.type === "SUBSIDY"
-                    ? "SUBSIDY"
-                    : "EQUAL",
-              teamPercents: item.teamPercents || { ...initialTeamPercents },
-            })),
-          );
-        } else if (savedConfig.totalAmount) {
-          // Old format: convert totalAmount to single expense item
-          setExpenseItems([
-            {
-              id: "default",
-              description: "Tiền sân",
-              amount: Math.round(parseFloat(savedConfig.totalAmount.toString())) || 0,
-              exemptMemberIds: [],
-              type: usesTeams ? "SHARED" : "EQUAL",
-              teamPercents: { ...initialTeamPercents },
-            },
-          ]);
-        } else {
-          setExpenseItems([
-            {
-              id: "default",
-              description: "Tiền sân",
-              amount: 0,
-              exemptMemberIds: [],
-              type: usesTeams ? "SHARED" : "EQUAL",
-              teamPercents: { ...initialTeamPercents },
-            },
-          ]);
-        }
-
-        setTeamCount(savedConfig.teamCount === 3 ? 3 : 2);
+        applyConfig(savedConfig);
         setIsChallenge(Boolean(usesTeams && savedConfig.isChallenge));
         setIsTestMatch(savedConfig.isTest || false);
-        setVenueName(savedConfig.venueName || "");
-        setMapIframe(savedConfig.mapIframe || "");
-        setAttendanceCloseHours(savedConfig.attendanceCloseHours ?? 12);
-        setAttendanceReminderOnly(Boolean(savedConfig.attendanceReminderOnly));
-        setSufficientPlayerCount(
-          savedConfig.sufficientPlayerCount ?? (usesTeams ? 14 : ""),
-        );
-        setPaidByMemberId(savedConfig.paidByMemberId || "");
         setSkipAutoAttendance(savedConfig.skipAutoAttendance || false);
         setTeams(newTeams);
         setPool(newPool);
@@ -823,8 +767,6 @@ const SetupMatch = () => {
           const kickoff = getMatchDateTimeInput(configSource.date.toDate());
           setDate(kickoff.date);
           setTime(kickoff.time);
-        } else if (!matchId && configSource.kickoffTime) {
-          setTime(configSource.kickoffTime);
         }
       } else {
         setPool(membersList.filter((m) => !m.isOpponent));
@@ -859,7 +801,7 @@ const SetupMatch = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [matchId, navigate, groupPath, groupId, usesTeams, groupLoading]);
+  }, [matchId, navigate, groupPath, groupId, usesTeams, groupLoading, loadTemplates, applyConfig]);
 
   useEffect(() => {
     fetchData();
@@ -2263,786 +2205,536 @@ const SetupMatch = () => {
     );
   }, [pool, searchQuery]);
 
-  return (
-    <div>
-      <div className="mx-auto max-w-7xl">
-        <div className="mb-4">
-          <PageHeader
-            title={
-              usesTeams
-                ? matchId
-                  ? "Chỉnh sửa trận đấu"
-                  : "Tạo trận đấu mới"
-                : matchId
-                  ? "Chỉnh sửa buổi cầu lông"
-                  : "Tạo buổi cầu lông"
-            }
-            description={
-              matchId
-                ? `ID: ${matchId}`
-                : usesTeams
-                  ? "Phân chia đội và tính tiền tự động"
-                  : "Chọn người tham gia và chia chi phí buổi cầu lông"
-            }
+  const infoSection = (
+    <Card className="mb-6 shadow-card">
+      <CardHeader>
+        <CardTitle>
+          {usesTeams ? "Thông tin trận đấu" : "Thông tin buổi chơi"}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-2">
+          <Label htmlFor="date">
+            {usesTeams ? "Ngày đá" : "Ngày chơi"}
+          </Label>
+          <div className="relative">
+            <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              id="date"
+              disabled={isBusy}
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="pl-10"
+            />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="time">
+            {usesTeams ? "Giờ đá" : "Giờ bắt đầu"}
+          </Label>
+          <Input
+            id="time"
+            disabled={isBusy}
+            type="time"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
           />
         </div>
-
-        {/* Template Selector Bar */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border bg-card/60 backdrop-blur-xs shadow-xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-medium text-foreground flex items-center gap-1.5">
-              <BookmarkPlus className="h-4 w-4 text-primary" />
-              Mẫu cấu hình trận đấu:
-            </span>
-            <Select
-              value={selectedTemplateId || "none"}
-              onValueChange={(val) => {
-                if (val === "none") return;
-                const tpl = templates.find((t) => t.id === val);
-                if (tpl) applyTemplate(tpl);
-              }}
-            >
-              <SelectTrigger className="w-60 h-9 text-xs">
-                <SelectValue placeholder="Chọn mẫu để điền nhanh..." />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">-- Chọn mẫu trận đấu --</SelectItem>
-                {templates.map((tpl) => (
-                  <SelectItem key={tpl.id} value={tpl.id}>
-                    {tpl.isDefault ? `⭐ [Mặc định] ${tpl.name}` : tpl.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedTemplateId && (() => {
-              const cur = templates.find((t) => t.id === selectedTemplateId);
-              if (cur?.schedule?.enabled) {
-                return (
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded flex items-center gap-1 font-medium">
-                    <Clock className="h-3 w-3" />
-                    Tự động: Thứ {cur.schedule.dayOfWeek === 0 ? "CN" : cur.schedule.dayOfWeek + 1} lúc {cur.schedule.createHour}:00
-                  </span>
-                );
-              }
-              return null;
-            })()}
-
-            {/* Cập nhật mẫu đang chọn */}
-            {selectedTemplateId && (() => {
-              const cur = templates.find((t) => t.id === selectedTemplateId);
-              if (!cur) return null;
-              return (
-                <TooltipProvider delayDuration={150}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="default"
-                        size="sm"
-                        onClick={handleUpdateCurrentTemplate}
-                        disabled={isUpdatingTemplate || isBusy}
-                        className="text-xs h-9 gap-1.5 bg-amber-600 hover:bg-amber-700 text-white font-medium"
-                      >
-                        {isUpdatingTemplate ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Save className="h-3.5 w-3.5" />
-                        )}
-                        Cập nhật mẫu: "{cur.name}"
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-[280px]">
-                      <p>
-                        Lưu các thông số vừa sửa (tiền sân, giờ, đội...) <b>đè vào mẫu "{cur.name}"</b> để các trận tạo mới sau này tự động áp dụng
-                      </p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              );
-            })()}
-
-            {selectedTemplateId && (() => {
-              const cur = templates.find((t) => t.id === selectedTemplateId);
-              if (cur && !cur.isDefault) {
-                return (
-                  <TooltipProvider delayDuration={150}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleSetTemplateAsDefault(cur)}
-                          className="text-xs h-9 gap-1"
-                        >
-                          ⭐ Đặt làm mặc định
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-[240px]">
-                        <p>Đặt mẫu "{cur.name}" làm mẫu mặc định tự động điền khi tạo trận mới</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                );
-              }
-              return null;
-            })()}
-
-            <TooltipProvider delayDuration={150}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setIsScheduleModalOpen(true)}
-                    className="text-xs h-9 gap-1.5"
-                  >
-                    <Calendar className="h-3.5 w-3.5" />
-                    Lịch tự động & Mẫu
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-[260px]">
-                  <p>Xem danh sách tất cả mẫu và cài đặt tự động tạo trận hàng tuần</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-
-            <TooltipProvider delayDuration={150}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setIsDefaultTemplate(false);
-                      setNewTemplateName(venueName ? `Sân ${venueName}` : "");
-                      setIsSaveTemplateOpen(true);
-                    }}
-                    className="gap-1.5 text-xs h-9"
-                  >
-                    <BookmarkPlus className="h-3.5 w-3.5" />
-                    Lưu thành mẫu mới
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-[260px]">
-                  <p>Tạo một mẫu cấu hình riêng mới từ các thông số hiện tại</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-
-            {selectedTemplateId && (() => {
-              const cur = templates.find((t) => t.id === selectedTemplateId);
-              return (
-                <TooltipProvider delayDuration={150}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeleteTemplate(selectedTemplateId)}
-                        className="text-destructive hover:text-destructive hover:bg-destructive/10 h-9 px-2"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Xóa mẫu "{cur?.name || "này"}"</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              );
-            })()}
-          </div>
-        </div>
-
-        <Dialog open={isSaveTemplateOpen} onOpenChange={setIsSaveTemplateOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Lưu mẫu cấu hình trận đấu</DialogTitle>
-              <DialogDescription>
-                Lưu lại sân bóng, chi phí, giờ đá và các thông số hiện tại để áp
-                dụng nhanh cho các trận sau hoặc lịch tự động.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-2">
-              <div className="space-y-2">
-                <Label htmlFor="tpl-name">Tên mẫu trận đấu</Label>
-                <Input
-                  id="tpl-name"
-                  placeholder="VD: Sân Chảo Lửa 19h, Sân Celadon 20h30..."
-                  value={newTemplateName}
-                  onChange={(e) => setNewTemplateName(e.target.value)}
-                />
-              </div>
-
-              <div className="flex items-center space-x-2 pt-1 border-t">
-                <Checkbox
-                  id="tpl-default"
-                  checked={isDefaultTemplate}
-                  onCheckedChange={(c) => setIsDefaultTemplate(Boolean(c))}
-                />
-                <Label htmlFor="tpl-default" className="text-xs font-normal cursor-pointer">
-                  Đặt làm mẫu mặc định (Tự động tải khi mở Tạo trận đấu mới)
-                </Label>
-              </div>
-
-              <div className="space-y-3 pt-2 border-t">
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label htmlFor="tpl-sched" className="text-xs font-semibold cursor-pointer">
-                      Lịch tạo trận tự động định kỳ
-                    </Label>
-                    <p className="text-[11px] text-muted-foreground">
-                      Tự động tạo trận theo mẫu này và mở điểm danh hàng tuần
-                    </p>
-                  </div>
-                  <Switch
-                    id="tpl-sched"
-                    checked={templateScheduleEnabled}
-                    onCheckedChange={setTemplateScheduleEnabled}
-                  />
-                </div>
-
-                {templateScheduleEnabled && (
-                  <div className="grid grid-cols-2 gap-2 p-2.5 bg-muted/40 rounded-lg text-xs">
-                    <div>
-                      <Label className="text-[11px]">Thứ mở điểm danh</Label>
-                      <Select
-                        value={String(templateScheduleDay)}
-                        onValueChange={(v) => setTemplateScheduleDay(Number(v))}
-                      >
-                        <SelectTrigger className="h-7 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {[
-                            { value: 1, label: "Thứ 2" },
-                            { value: 2, label: "Thứ 3" },
-                            { value: 3, label: "Thứ 4" },
-                            { value: 4, label: "Thứ 5" },
-                            { value: 5, label: "Thứ 6" },
-                            { value: 6, label: "Thứ 7" },
-                            { value: 0, label: "Chủ nhật" },
-                          ].map((d) => (
-                            <SelectItem key={d.value} value={String(d.value)}>
-                              {d.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <Label className="text-[11px]">Giờ thông báo</Label>
-                      <Select
-                        value={String(templateScheduleHour)}
-                        onValueChange={(v) => setTemplateScheduleHour(Number(v))}
-                      >
-                        <SelectTrigger className="h-7 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Array.from({ length: 16 }, (_, i) => i + 7).map((h) => (
-                            <SelectItem key={h} value={String(h)}>
-                              {h < 10 ? `0${h}:00` : `${h}:00`}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <Label className="text-[11px]">{group?.sport === "badminton" ? "Thứ đánh cầu" : "Thứ đá trận"}</Label>
-                      <Select
-                        value={String(templateMatchDay)}
-                        onValueChange={(v) => setTemplateMatchDay(Number(v))}
-                      >
-                        <SelectTrigger className="h-7 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {[
-                            { value: 1, label: "Thứ 2" },
-                            { value: 2, label: "Thứ 3" },
-                            { value: 3, label: "Thứ 4" },
-                            { value: 4, label: "Thứ 5" },
-                            { value: 5, label: "Thứ 6" },
-                            { value: 6, label: "Thứ 7" },
-                            { value: 0, label: "Chủ nhật" },
-                          ].map((d) => (
-                            <SelectItem key={d.value} value={String(d.value)}>
-                              {d.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <Label className="text-[11px]">Giờ thi đấu</Label>
-                      <Input
-                        type="time"
-                        value={templateMatchTime}
-                        onChange={(e) => setTemplateMatchTime(e.target.value)}
-                        className="h-7 text-xs"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-            <DialogFooter>
+        {usesTeams && (
+          <div className="space-y-2">
+            <Label htmlFor="teamCount">Số đội</Label>
+            <div className="flex gap-2">
               <Button
-                variant="outline"
-                onClick={() => setIsSaveTemplateOpen(false)}
+                variant={teamCount === 2 ? "default" : "outline"}
+                onClick={() => setTeamCount(2)}
+                disabled={isChallenge}
+                className="flex-1"
               >
-                Hủy
+                2 đội
               </Button>
               <Button
-                onClick={handleSaveAsTemplate}
-                disabled={!newTemplateName.trim() || isSavingTemplate}
+                variant={teamCount === 3 ? "default" : "outline"}
+                onClick={() => setTeamCount(3)}
+                disabled={isChallenge}
+                className="flex-1"
               >
-                {isSavingTemplate && (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                )}
-                Lưu mẫu
+                3 đội
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        <Card className="mb-6 shadow-card">
-          <CardHeader>
-            <CardTitle>
-              {usesTeams ? "Thông tin trận đấu" : "Thông tin buổi chơi"}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="space-y-2">
-              <Label htmlFor="date">
-                {usesTeams ? "Ngày đá" : "Ngày chơi"}
-              </Label>
-              <div className="relative">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="date"
-                  disabled={isBusy}
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="time">
-                {usesTeams ? "Giờ đá" : "Giờ bắt đầu"}
-              </Label>
-              <Input
-                id="time"
-                disabled={isBusy}
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
+          </div>
+        )}
+        {usesTeams && (
+          <div className="space-y-2">
+            <Label htmlFor="is-challenge">Đá kèo</Label>
+            <div className="flex items-center gap-3 h-10">
+              <Switch
+                id="is-challenge"
+                checked={isChallenge}
+                disabled={isBusy || hasPaidShares}
+                onCheckedChange={handleToggleChallenge}
               />
+              <span className="text-sm text-muted-foreground">
+                Đội B là đối thủ
+              </span>
             </div>
-            {usesTeams && (
-              <div className="space-y-2">
-                <Label htmlFor="teamCount">Số đội</Label>
-                <div className="flex gap-2">
-                  <Button
-                    variant={teamCount === 2 ? "default" : "outline"}
-                    onClick={() => setTeamCount(2)}
-                    disabled={isChallenge}
-                    className="flex-1"
-                  >
-                    2 đội
-                  </Button>
-                  <Button
-                    variant={teamCount === 3 ? "default" : "outline"}
-                    onClick={() => setTeamCount(3)}
-                    disabled={isChallenge}
-                    className="flex-1"
-                  >
-                    3 đội
-                  </Button>
-                </div>
+          </div>
+        )}
+        </div>
+        <details className="rounded-lg border px-3 py-2" open={showMoreOptions || isTestMatch || skipAutoAttendance} onToggle={(e) => setShowMoreOptions(e.currentTarget.open)}>
+          <summary className="cursor-pointer py-1 text-sm font-medium">Tùy chọn khác</summary>
+          <div className="grid gap-4 pt-2 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="is-test-match">Trận test</Label>
+              <div className="flex items-center gap-3 h-10">
+                <Switch
+                  id="is-test-match"
+                  checked={isTestMatch}
+                  onCheckedChange={setIsTestMatch}
+                />
+                <span className="text-sm text-muted-foreground">
+                  Luôn hiện nút xóa
+                </span>
               </div>
-            )}
-            {usesTeams && (
-              <div className="space-y-2">
-                <Label htmlFor="is-challenge">Đá kèo</Label>
-                <div className="flex items-center gap-3 h-10">
-                  <Switch
-                    id="is-challenge"
-                    checked={isChallenge}
-                    disabled={isBusy || hasPaidShares}
-                    onCheckedChange={handleToggleChallenge}
-                  />
-                  <span className="text-sm text-muted-foreground">
-                    Đội B là đối thủ
-                  </span>
-                </div>
-              </div>
-            )}
             </div>
-            <details className="rounded-lg border px-3 py-2" open={showMoreOptions || isTestMatch || skipAutoAttendance} onToggle={(e) => setShowMoreOptions(e.currentTarget.open)}>
-              <summary className="cursor-pointer py-1 text-sm font-medium">Tùy chọn khác</summary>
-              <div className="grid gap-4 pt-2 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="is-test-match">Trận test</Label>
-                  <div className="flex items-center gap-3 h-10">
-                    <Switch
-                      id="is-test-match"
-                      checked={isTestMatch}
-                      onCheckedChange={setIsTestMatch}
-                    />
-                    <span className="text-sm text-muted-foreground">
-                      Luôn hiện nút xóa
-                    </span>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="skip-auto-attend">Bỏ tự động điểm danh</Label>
-                  <div className="flex items-center gap-3 h-10">
-                    <Switch
-                      id="skip-auto-attend"
-                      checked={skipAutoAttendance}
-                      onCheckedChange={setSkipAutoAttendance}
-                    />
-                    <span className="text-sm text-muted-foreground">
-                      Mọi người tự điểm danh
-                    </span>
-                  </div>
-                </div>
+            <div className="space-y-2">
+              <Label htmlFor="skip-auto-attend">Bỏ tự động điểm danh</Label>
+              <div className="flex items-center gap-3 h-10">
+                <Switch
+                  id="skip-auto-attend"
+                  checked={skipAutoAttendance}
+                  onCheckedChange={setSkipAutoAttendance}
+                />
+                <span className="text-sm text-muted-foreground">
+                  Mọi người tự điểm danh
+                </span>
               </div>
-            </details>
-          </CardContent>
-        </Card>
+            </div>
+          </div>
+        </details>
+      </CardContent>
+    </Card>
+  );
 
-        <Card className="mb-6 shadow-card">
-          <CardHeader>
+  const expenseSection = (
+    <Card className="mb-6 shadow-card">
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle>
+              {usesTeams ? "Chi phí trận đấu" : "Chi phí buổi chơi"}
+            </CardTitle>
+            <CardDescription>
+              Thêm các khoản chi phí (tiền sân, tiền nước, v.v.), cấu hình
+              tỷ lệ chia cho từng mục hoặc đòi tiền riêng.
+            </CardDescription>
+          </div>
+          <Button onClick={handleAddExpense} size="sm">
+            <Plus className="h-4 w-4 mr-2" />
+            Thêm chi phí
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {expenseItems.map((expense, index) => (
+          <div key={expense.id} className="border rounded-lg p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>
-                  {usesTeams ? "Chi phí trận đấu" : "Chi phí buổi chơi"}
-                </CardTitle>
-                <CardDescription>
-                  Thêm các khoản chi phí (tiền sân, tiền nước, v.v.), cấu hình
-                  tỷ lệ chia cho từng mục hoặc đòi tiền riêng.
-                </CardDescription>
-              </div>
-              <Button onClick={handleAddExpense} size="sm">
-                <Plus className="h-4 w-4 mr-2" />
-                Thêm chi phí
-              </Button>
+              <h4 className="font-semibold text-sm">Khoản {index + 1}</h4>
+              {expenseItems.length > 1 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleRemoveExpense(expense.id)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
             </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {expenseItems.map((expense, index) => (
-              <div key={expense.id} className="border rounded-lg p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-semibold text-sm">Khoản {index + 1}</h4>
-                  {expenseItems.length > 1 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemoveExpense(expense.id)}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  )}
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor={`expense-desc-${expense.id}`}>Mô tả</Label>
+                <Input
+                  id={`expense-desc-${expense.id}`}
+                  placeholder="Tiền sân, Tiền nước, ..."
+                  value={expense.description}
+                  onChange={(e) =>
+                    handleUpdateExpense(
+                      expense.id,
+                      "description",
+                      e.target.value,
+                    )
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`expense-amount-${expense.id}`}>
+                  Số tiền (VND)
+                </Label>
+                <div className="relative">
+                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id={`expense-amount-${expense.id}`}
+                    type="number"
+                    placeholder="500000"
+                    value={expense.amount || ""}
+                    onChange={(e) =>
+                      handleUpdateExpense(
+                        expense.id,
+                        "amount",
+                        Math.round(parseFloat(e.target.value)) || 0,
+                      )
+                    }
+                    className="pl-10"
+                  />
                 </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor={`expense-desc-${expense.id}`}>Mô tả</Label>
-                    <Input
-                      id={`expense-desc-${expense.id}`}
-                      placeholder="Tiền sân, Tiền nước, ..."
-                      value={expense.description}
-                      onChange={(e) =>
-                        handleUpdateExpense(
-                          expense.id,
-                          "description",
-                          e.target.value,
-                        )
-                      }
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor={`expense-amount-${expense.id}`}>
-                      Số tiền (VND)
-                    </Label>
-                    <div className="relative">
-                      <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id={`expense-amount-${expense.id}`}
-                        type="number"
-                        placeholder="500000"
-                        value={expense.amount || ""}
-                        onChange={(e) =>
-                          handleUpdateExpense(
-                            expense.id,
-                            "amount",
-                            Math.round(parseFloat(e.target.value)) || 0,
-                          )
-                        }
-                        className="pl-10"
-                      />
-                    </div>
-                  </div>
-                </div>
+              </div>
+            </div>
 
-                <div className="flex items-center gap-4 py-1 flex-wrap">
-                  <span className="text-sm font-medium">Hình thức chia:</span>
-                  <div className="flex gap-2 flex-wrap">
-                    {usesTeams && (
-                      <Button
-                        type="button"
-                        variant={
-                          !expense.type || expense.type === "SHARED"
-                            ? "default"
-                            : "outline"
-                        }
-                        size="sm"
-                        onClick={() =>
-                          handleUpdateExpense(expense.id, "type", "SHARED")
-                        }
-                      >
-                        Chia theo đội
-                      </Button>
-                    )}
-                    {!isChallenge && (
-                      <Button
-                        type="button"
-                        variant={expense.type === "EQUAL" ? "default" : "outline"}
-                        size="sm"
-                        onClick={() =>
-                          handleUpdateExpense(expense.id, "type", "EQUAL")
-                        }
-                      >
-                        Chia đều tất cả
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant={
-                        expense.type === "INDIVIDUAL" ? "default" : "outline"
-                      }
-                      size="sm"
-                      onClick={() =>
-                        handleUpdateExpense(expense.id, "type", "INDIVIDUAL")
-                      }
-                    >
-                      Thu riêng một người
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={
-                        expense.type === "SUBSIDY" ? "default" : "outline"
-                      }
-                      size="sm"
-                      onClick={() =>
-                        handleUpdateExpense(expense.id, "type", "SUBSIDY")
-                      }
-                      className={
-                        expense.type === "SUBSIDY"
-                          ? "bg-amber-600 hover:bg-amber-700 text-white"
-                          : "border-amber-500/50 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                      }
-                    >
-                      Trợ giá (Trừ tiền chung)
-                    </Button>
-                  </div>
-                </div>
-
-                {usesTeams && (!expense.type || expense.type === "SHARED") && (
-                  <div className="space-y-3 pt-2">
-                    <Label>Tỷ lệ chia giữa các đội (%)</Label>
-                    <div className="flex flex-wrap gap-4 items-center">
-                      {activeTeams.map((team) => {
-                        const currentPercent =
-                          expense.teamPercents?.[team.id] ??
-                          teams.find((t) => t.id === team.id)?.percent ??
-                          0;
-                        return (
-                          <div
-                            key={team.id}
-                            className="flex items-center gap-2"
-                          >
-                            <span className="text-xs font-semibold">
-                              {team.name}:
-                            </span>
-                            <div className="relative w-20">
-                              <Input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={currentPercent}
-                                onChange={(e) => {
-                                  const val = parseInt(e.target.value) || 0;
-                                  const updatedPercents = {
-                                    ...(expense.teamPercents || {}),
-                                    [team.id]: val,
-                                  };
-                                  activeTeams.forEach((t) => {
-                                    if (updatedPercents[t.id] === undefined) {
-                                      updatedPercents[t.id] = t.percent;
-                                    }
-                                  });
-                                  handleUpdateExpense(
-                                    expense.id,
-                                    "teamPercents",
-                                    updatedPercents,
-                                  );
-                                }}
-                                className="pr-5 h-8 text-xs"
-                              />
-                              <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
-                                %
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {(() => {
-                        const sum = activeTeams.reduce((acc, team) => {
-                          const p =
-                            expense.teamPercents?.[team.id] ??
-                            teams.find((t) => t.id === team.id)?.percent ??
-                            0;
-                          return acc + p;
-                        }, 0);
-                        return (
-                          <Badge
-                            variant={sum === 100 ? "outline" : "destructive"}
-                            className="text-xs"
-                          >
-                            Tổng: {sum}%
-                          </Badge>
-                        );
-                      })()}
-                    </div>
-                  </div>
+            <div className="flex items-center gap-4 py-1 flex-wrap">
+              <span className="text-sm font-medium">Hình thức chia:</span>
+              <div className="flex gap-2 flex-wrap">
+                {usesTeams && (
+                  <Button
+                    type="button"
+                    variant={
+                      !expense.type || expense.type === "SHARED"
+                        ? "default"
+                        : "outline"
+                    }
+                    size="sm"
+                    onClick={() =>
+                      handleUpdateExpense(expense.id, "type", "SHARED")
+                    }
+                  >
+                    Chia theo đội
+                  </Button>
                 )}
+                {!isChallenge && (
+                  <Button
+                    type="button"
+                    variant={expense.type === "EQUAL" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() =>
+                      handleUpdateExpense(expense.id, "type", "EQUAL")
+                    }
+                  >
+                    Chia đều tất cả
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant={
+                    expense.type === "INDIVIDUAL" ? "default" : "outline"
+                  }
+                  size="sm"
+                  onClick={() =>
+                    handleUpdateExpense(expense.id, "type", "INDIVIDUAL")
+                  }
+                >
+                  Thu riêng một người
+                </Button>
+                <Button
+                  type="button"
+                  variant={
+                    expense.type === "SUBSIDY" ? "default" : "outline"
+                  }
+                  size="sm"
+                  onClick={() =>
+                    handleUpdateExpense(expense.id, "type", "SUBSIDY")
+                  }
+                  className={
+                    expense.type === "SUBSIDY"
+                      ? "bg-amber-600 hover:bg-amber-700 text-white"
+                      : "border-amber-500/50 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                  }
+                >
+                  Trợ giá (Trừ tiền chung)
+                </Button>
+              </div>
+            </div>
 
-                {(!expense.type ||
-                  expense.type === "SHARED" ||
-                  expense.type === "EQUAL") && (
-                  <div className="space-y-2 pt-2">
-                    <Label>
-                      Miễn chia (chọn người không phải trả khoản này)
-                    </Label>
-                    <Popover
-                      open={activePopoverId === `exempt-${expense.id}`}
-                      onOpenChange={(open) =>
-                        setActivePopoverId(open ? `exempt-${expense.id}` : null)
-                      }
-                    >
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          role="combobox"
-                          aria-expanded={
-                            activePopoverId === `exempt-${expense.id}`
-                          }
-                          className="w-full justify-between font-normal"
-                        >
-                          Chọn người được miễn chia...
-                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        className="w-[var(--radix-popover-trigger-width)] p-0"
-                        align="start"
+            {usesTeams && (!expense.type || expense.type === "SHARED") && (
+              <div className="space-y-3 pt-2">
+                <Label>Tỷ lệ chia giữa các đội (%)</Label>
+                <div className="flex flex-wrap gap-4 items-center">
+                  {activeTeams.map((team) => {
+                    const currentPercent =
+                      expense.teamPercents?.[team.id] ??
+                      teams.find((t) => t.id === team.id)?.percent ??
+                      0;
+                    return (
+                      <div
+                        key={team.id}
+                        className="flex items-center gap-2"
                       >
-                        <Command>
-                          <CommandInput placeholder="Tìm thành viên..." />
-                          <CommandList>
-                            <CommandEmpty>
-                              Không tìm thấy thành viên.
-                            </CommandEmpty>
-                            <CommandGroup>
-                              {regularMembers
-                                .filter(
-                                  (m) =>
-                                    !expense.exemptMemberIds.includes(m.id),
-                                )
-                                .map((m) => (
-                                  <CommandItem
-                                    key={m.id}
-                                    value={`${m.name} ${m.nickname || ""}`}
-                                    onSelect={() => {
-                                      handleUpdateExpense(
-                                        expense.id,
-                                        "exemptMemberIds",
-                                        [...expense.exemptMemberIds, m.id],
-                                      );
-                                      setActivePopoverId(null);
-                                    }}
-                                  >
-                                    <Check className="mr-2 h-4 w-4 opacity-0" />
-                                    {m.name}
-                                    {m.nickname ? ` (${m.nickname})` : ""}
-                                  </CommandItem>
-                                ))}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
-                    {expense.exemptMemberIds.length > 0 && (
-                      <div className="flex flex-wrap gap-2 mt-2">
-                        {expense.exemptMemberIds.map((memberId) => {
-                          const member = allMembers.find(
-                            (m) => m.id === memberId,
-                          );
-                          return (
-                            <Badge
-                              key={memberId}
-                              variant="secondary"
-                              className="flex items-center gap-1"
-                            >
-                              {member?.name || "Unknown"}
-                              <X
-                                className="h-3 w-3 cursor-pointer"
-                                onClick={() =>
+                        <span className="text-xs font-semibold">
+                          {team.name}:
+                        </span>
+                        <div className="relative w-20">
+                          <Input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={currentPercent}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value) || 0;
+                              const updatedPercents = {
+                                ...(expense.teamPercents || {}),
+                                [team.id]: val,
+                              };
+                              activeTeams.forEach((t) => {
+                                if (updatedPercents[t.id] === undefined) {
+                                  updatedPercents[t.id] = t.percent;
+                                }
+                              });
+                              handleUpdateExpense(
+                                expense.id,
+                                "teamPercents",
+                                updatedPercents,
+                              );
+                            }}
+                            className="pr-5 h-8 text-xs"
+                          />
+                          <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
+                            %
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {(() => {
+                    const sum = activeTeams.reduce((acc, team) => {
+                      const p =
+                        expense.teamPercents?.[team.id] ??
+                        teams.find((t) => t.id === team.id)?.percent ??
+                        0;
+                      return acc + p;
+                    }, 0);
+                    return (
+                      <Badge
+                        variant={sum === 100 ? "outline" : "destructive"}
+                        className="text-xs"
+                      >
+                        Tổng: {sum}%
+                      </Badge>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {(!expense.type ||
+              expense.type === "SHARED" ||
+              expense.type === "EQUAL") && (
+              <div className="space-y-2 pt-2">
+                <Label>
+                  Miễn chia (chọn người không phải trả khoản này)
+                </Label>
+                <Popover
+                  open={activePopoverId === `exempt-${expense.id}`}
+                  onOpenChange={(open) =>
+                    setActivePopoverId(open ? `exempt-${expense.id}` : null)
+                  }
+                >
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={
+                        activePopoverId === `exempt-${expense.id}`
+                      }
+                      className="w-full justify-between font-normal"
+                    >
+                      Chọn người được miễn chia...
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    className="w-[var(--radix-popover-trigger-width)] p-0"
+                    align="start"
+                  >
+                    <Command>
+                      <CommandInput placeholder="Tìm thành viên..." />
+                      <CommandList>
+                        <CommandEmpty>
+                          Không tìm thấy thành viên.
+                        </CommandEmpty>
+                        <CommandGroup>
+                          {regularMembers
+                            .filter(
+                              (m) =>
+                                !expense.exemptMemberIds.includes(m.id),
+                            )
+                            .map((m) => (
+                              <CommandItem
+                                key={m.id}
+                                value={`${m.name} ${m.nickname || ""}`}
+                                onSelect={() => {
                                   handleUpdateExpense(
                                     expense.id,
                                     "exemptMemberIds",
-                                    expense.exemptMemberIds.filter(
-                                      (id) => id !== memberId,
-                                    ),
-                                  )
-                                }
-                              />
-                            </Badge>
-                          );
-                        })}
-                      </div>
-                    )}
+                                    [...expense.exemptMemberIds, m.id],
+                                  );
+                                  setActivePopoverId(null);
+                                }}
+                              >
+                                <Check className="mr-2 h-4 w-4 opacity-0" />
+                                {m.name}
+                                {m.nickname ? ` (${m.nickname})` : ""}
+                              </CommandItem>
+                            ))}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+                {expense.exemptMemberIds.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {expense.exemptMemberIds.map((memberId) => {
+                      const member = allMembers.find(
+                        (m) => m.id === memberId,
+                      );
+                      return (
+                        <Badge
+                          key={memberId}
+                          variant="secondary"
+                          className="flex items-center gap-1"
+                        >
+                          {member?.name || "Unknown"}
+                          <X
+                            className="h-3 w-3 cursor-pointer"
+                            onClick={() =>
+                              handleUpdateExpense(
+                                expense.id,
+                                "exemptMemberIds",
+                                expense.exemptMemberIds.filter(
+                                  (id) => id !== memberId,
+                                ),
+                              )
+                            }
+                          />
+                        </Badge>
+                      );
+                    })}
                   </div>
                 )}
+              </div>
+            )}
 
-                {expense.type === "INDIVIDUAL" && (
-                  <div className="space-y-2 pt-2">
-                    <Label htmlFor={`expense-target-${expense.id}`}>
-                      Chọn thành viên cần đòi tiền
+            {expense.type === "INDIVIDUAL" && (
+              <div className="space-y-2 pt-2">
+                <Label htmlFor={`expense-target-${expense.id}`}>
+                  Chọn thành viên cần đòi tiền
+                </Label>
+                <Popover
+                  open={activePopoverId === `target-${expense.id}`}
+                  onOpenChange={(open) =>
+                    setActivePopoverId(open ? `target-${expense.id}` : null)
+                  }
+                >
+                  <PopoverTrigger asChild>
+                    <Button
+                      id={`expense-target-${expense.id}`}
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={
+                        activePopoverId === `target-${expense.id}`
+                      }
+                      className="w-full justify-between font-normal"
+                    >
+                      {expense.targetMemberId
+                        ? (() => {
+                            const m = allMembers.find(
+                              (member) =>
+                                member.id === expense.targetMemberId,
+                            );
+                            return m
+                              ? `${m.name}${m.nickname ? ` (${m.nickname})` : ""}`
+                              : "Chọn thành viên...";
+                          })()
+                        : "Chọn thành viên..."}
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    className="w-[var(--radix-popover-trigger-width)] p-0"
+                    align="start"
+                  >
+                    <Command>
+                      <CommandInput placeholder="Tìm thành viên..." />
+                      <CommandList>
+                        <CommandEmpty>
+                          Không tìm thấy thành viên.
+                        </CommandEmpty>
+                        <CommandGroup>
+                          {regularMembers.map((m) => (
+                            <CommandItem
+                              key={m.id}
+                              value={`${m.name} ${m.nickname || ""}`}
+                              onSelect={() => {
+                                handleUpdateExpense(
+                                  expense.id,
+                                  "targetMemberId",
+                                  m.id,
+                                );
+                                setActivePopoverId(null);
+                              }}
+                            >
+                              <Check
+                                className={cn(
+                                  "mr-2 h-4 w-4",
+                                  expense.targetMemberId === m.id
+                                    ? "opacity-100"
+                                    : "opacity-0",
+                                )}
+                              />
+                              {m.name}
+                              {m.nickname ? ` (${m.nickname})` : ""}
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+              </div>
+            )}
+
+            {expense.type === "SUBSIDY" && (
+              <div className="space-y-4 pt-2 bg-amber-50/60 dark:bg-amber-950/20 p-3.5 rounded-lg border border-amber-200 dark:border-amber-800">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Khoản trợ giá / hỗ trợ (Giảm tiền chung sân bóng)</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Khoản tiền này sẽ được trừ thẳng vào tổng tiền chung cần chia của trận đấu. Người được chọn dưới đây sẽ nhận một hóa đơn thanh toán riêng tương ứng với số tiền hỗ trợ này.
+                  </p>
+                </div>
+
+                <div>
+                  <div className="space-y-2 max-w-md">
+                    <Label htmlFor={`expense-target-subsidy-${expense.id}`}>
+                      Người thanh toán khoản hỗ trợ <span className="text-destructive">*</span>
                     </Label>
                     <Popover
-                      open={activePopoverId === `target-${expense.id}`}
+                      open={activePopoverId === `subsidy-target-${expense.id}`}
                       onOpenChange={(open) =>
-                        setActivePopoverId(open ? `target-${expense.id}` : null)
+                        setActivePopoverId(
+                          open ? `subsidy-target-${expense.id}` : null,
+                        )
                       }
                     >
                       <PopoverTrigger asChild>
                         <Button
-                          id={`expense-target-${expense.id}`}
+                          id={`expense-target-subsidy-${expense.id}`}
                           variant="outline"
                           role="combobox"
                           aria-expanded={
-                            activePopoverId === `target-${expense.id}`
+                            activePopoverId === `subsidy-target-${expense.id}`
                           }
-                          className="w-full justify-between font-normal"
+                          className="w-full justify-between font-normal bg-background"
                         >
                           {expense.targetMemberId
                             ? (() => {
@@ -3052,9 +2744,9 @@ const SetupMatch = () => {
                                 );
                                 return m
                                   ? `${m.name}${m.nickname ? ` (${m.nickname})` : ""}`
-                                  : "Chọn thành viên...";
+                                  : "Chọn người thanh toán...";
                               })()
-                            : "Chọn thành viên..."}
+                            : "Chọn người thanh toán..."}
                           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                         </Button>
                       </PopoverTrigger>
@@ -3100,1217 +2792,1297 @@ const SetupMatch = () => {
                       </PopoverContent>
                     </Popover>
                   </div>
-                )}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+        <div className="pt-3 border-t space-y-2">
+          {(() => {
+            const totalSubsidyAmount = expenseItems
+              .filter((e) => e.type === "SUBSIDY")
+              .reduce((sum, e) => sum + e.amount, 0);
+            const grandTotal = expenseItems
+              .filter((e) => e.type !== "SUBSIDY")
+              .reduce((sum, e) => sum + e.amount, 0);
+            const netShared = Math.max(0, grandTotal - totalSubsidyAmount);
 
-                {expense.type === "SUBSIDY" && (
-                  <div className="space-y-4 pt-2 bg-amber-50/60 dark:bg-amber-950/20 p-3.5 rounded-lg border border-amber-200 dark:border-amber-800">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                        <Sparkles className="h-3.5 w-3.5" />
-                        <span>Khoản trợ giá / hỗ trợ (Giảm tiền chung sân bóng)</span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Khoản tiền này sẽ được trừ thẳng vào tổng tiền chung cần chia của trận đấu. Người được chọn dưới đây sẽ nhận một hóa đơn thanh toán riêng tương ứng với số tiền hỗ trợ này.
-                      </p>
+            return (
+              <>
+                {totalSubsidyAmount > 0 && (
+                  <div className="text-xs space-y-1 bg-muted/40 p-2.5 rounded-md border text-muted-foreground">
+                    <div className="flex justify-between">
+                      <span>Tổng chi phí trận đấu (trả người ứng):</span>
+                      <span className="font-medium text-foreground">
+                        {grandTotal.toLocaleString()} VND
+                      </span>
                     </div>
-
-                    <div>
-                      <div className="space-y-2 max-w-md">
-                        <Label htmlFor={`expense-target-subsidy-${expense.id}`}>
-                          Người thanh toán khoản hỗ trợ <span className="text-destructive">*</span>
-                        </Label>
-                        <Popover
-                          open={activePopoverId === `subsidy-target-${expense.id}`}
-                          onOpenChange={(open) =>
-                            setActivePopoverId(
-                              open ? `subsidy-target-${expense.id}` : null,
-                            )
-                          }
-                        >
-                          <PopoverTrigger asChild>
-                            <Button
-                              id={`expense-target-subsidy-${expense.id}`}
-                              variant="outline"
-                              role="combobox"
-                              aria-expanded={
-                                activePopoverId === `subsidy-target-${expense.id}`
-                              }
-                              className="w-full justify-between font-normal bg-background"
-                            >
-                              {expense.targetMemberId
-                                ? (() => {
-                                    const m = allMembers.find(
-                                      (member) =>
-                                        member.id === expense.targetMemberId,
-                                    );
-                                    return m
-                                      ? `${m.name}${m.nickname ? ` (${m.nickname})` : ""}`
-                                      : "Chọn người thanh toán...";
-                                  })()
-                                : "Chọn người thanh toán..."}
-                              <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                            </Button>
-                          </PopoverTrigger>
-                          <PopoverContent
-                            className="w-[var(--radix-popover-trigger-width)] p-0"
-                            align="start"
-                          >
-                            <Command>
-                              <CommandInput placeholder="Tìm thành viên..." />
-                              <CommandList>
-                                <CommandEmpty>
-                                  Không tìm thấy thành viên.
-                                </CommandEmpty>
-                                <CommandGroup>
-                                  {regularMembers.map((m) => (
-                                    <CommandItem
-                                      key={m.id}
-                                      value={`${m.name} ${m.nickname || ""}`}
-                                      onSelect={() => {
-                                        handleUpdateExpense(
-                                          expense.id,
-                                          "targetMemberId",
-                                          m.id,
-                                        );
-                                        setActivePopoverId(null);
-                                      }}
-                                    >
-                                      <Check
-                                        className={cn(
-                                          "mr-2 h-4 w-4",
-                                          expense.targetMemberId === m.id
-                                            ? "opacity-100"
-                                            : "opacity-0",
-                                        )}
-                                      />
-                                      {m.name}
-                                      {m.nickname ? ` (${m.nickname})` : ""}
-                                    </CommandItem>
-                                  ))}
-                                </CommandGroup>
-                              </CommandList>
-                            </Command>
-                          </PopoverContent>
-                        </Popover>
-                      </div>
+                    <div className="flex justify-between text-amber-600 dark:text-amber-400 font-medium">
+                      <span>Khoản trợ giá / hỗ trợ trừ vào tiền chung:</span>
+                      <span>-{totalSubsidyAmount.toLocaleString()} VND</span>
+                    </div>
+                    <div className="flex justify-between border-t pt-1 font-semibold text-foreground">
+                      <span>Còn lại phân bổ cho các người chơi:</span>
+                      <span>{netShared.toLocaleString()} VND</span>
                     </div>
                   </div>
                 )}
-              </div>
-            ))}
-            <div className="pt-3 border-t space-y-2">
-              {(() => {
-                const totalSubsidyAmount = expenseItems
-                  .filter((e) => e.type === "SUBSIDY")
-                  .reduce((sum, e) => sum + e.amount, 0);
-                const grandTotal = expenseItems
-                  .filter((e) => e.type !== "SUBSIDY")
-                  .reduce((sum, e) => sum + e.amount, 0);
-                const netShared = Math.max(0, grandTotal - totalSubsidyAmount);
-
-                return (
-                  <>
-                    {totalSubsidyAmount > 0 && (
-                      <div className="text-xs space-y-1 bg-muted/40 p-2.5 rounded-md border text-muted-foreground">
-                        <div className="flex justify-between">
-                          <span>Tổng chi phí trận đấu (trả người ứng):</span>
-                          <span className="font-medium text-foreground">
-                            {grandTotal.toLocaleString()} VND
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-amber-600 dark:text-amber-400 font-medium">
-                          <span>Khoản trợ giá / hỗ trợ trừ vào tiền chung:</span>
-                          <span>-{totalSubsidyAmount.toLocaleString()} VND</span>
-                        </div>
-                        <div className="flex justify-between border-t pt-1 font-semibold text-foreground">
-                          <span>Còn lại phân bổ cho các người chơi:</span>
-                          <span>{netShared.toLocaleString()} VND</span>
-                        </div>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between text-lg font-semibold pt-1">
-                      <span>Tổng chi phí trận đấu:</span>
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="text-primary cursor-help border-b border-dashed border-primary">
-                              {grandTotal.toLocaleString()} VND
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent className="p-3 max-w-[280px]">
-                            <div className="space-y-2 text-xs">
-                              <p className="font-bold border-b pb-1">
-                                Chi tiết phân chia:
-                              </p>
-                              {matchDivisionDetails.teamShares.map((ts, idx) => (
-                                <div key={idx} className="flex justify-between gap-4">
-                                  <span>{ts.name}:</span>
-                                  <span className="font-semibold">
-                                    {Math.round(ts.amount).toLocaleString()}đ
-                                  </span>
-                                </div>
-                              ))}
-                              {matchDivisionDetails.otherShares.map((os, idx) => (
-                                <div
-                                  key={idx}
-                                  className="flex justify-between gap-4 text-amber-600 dark:text-amber-400"
-                                >
-                                  <span>{os.name}:</span>
-                                  <span className="font-semibold">
-                                    {Math.round(os.amount).toLocaleString()}đ
-                                  </span>
-                                </div>
-                              ))}
-                              <div className="border-t pt-1 mt-1 flex justify-between font-bold text-primary">
-                                <span>Tổng đã chia:</span>
-                                <span>
-                                  {Math.round(
-                                    matchDivisionDetails.totalDivided,
-                                  ).toLocaleString()}
-                                  đ
-                                </span>
-                              </div>
+                <div className="flex items-center justify-between text-lg font-semibold pt-1">
+                  <span>Tổng chi phí trận đấu:</span>
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="text-primary cursor-help border-b border-dashed border-primary">
+                          {grandTotal.toLocaleString()} VND
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent className="p-3 max-w-[280px]">
+                        <div className="space-y-2 text-xs">
+                          <p className="font-bold border-b pb-1">
+                            Chi tiết phân chia:
+                          </p>
+                          {matchDivisionDetails.teamShares.map((ts, idx) => (
+                            <div key={idx} className="flex justify-between gap-4">
+                              <span>{ts.name}:</span>
+                              <span className="font-semibold">
+                                {Math.round(ts.amount).toLocaleString()}đ
+                              </span>
                             </div>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-          </CardContent>
-        </Card>
+                          ))}
+                          {matchDivisionDetails.otherShares.map((os, idx) => (
+                            <div
+                              key={idx}
+                              className="flex justify-between gap-4 text-amber-600 dark:text-amber-400"
+                            >
+                              <span>{os.name}:</span>
+                              <span className="font-semibold">
+                                {Math.round(os.amount).toLocaleString()}đ
+                              </span>
+                            </div>
+                          ))}
+                          <div className="border-t pt-1 mt-1 flex justify-between font-bold text-primary">
+                            <span>Tổng đã chia:</span>
+                            <span>
+                              {Math.round(
+                                matchDivisionDetails.totalDivided,
+                              ).toLocaleString()}
+                              đ
+                            </span>
+                          </div>
+                        </div>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      </CardContent>
+    </Card>
+  );
 
-        <Card className="mb-6 shadow-card">
-          <CardHeader>
+  const venueSection = (
+    <Card className="mb-6 shadow-card">
+      <details className="group" open={!matchId || undefined}>
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-6 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0">
             <CardTitle className="flex items-center gap-2">
               <MapPin className="h-5 w-5" />
               Địa điểm & Cấu hình điểm danh
             </CardTitle>
-            <CardDescription>
-              Lưu cấu hình để dùng làm mặc định cho lần tiếp theo.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-6 md:grid-cols-2">
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="venue-name">Tên sân</Label>
-                <div className="relative">
-                  <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    id="venue-name"
-                    placeholder={
-                      usesTeams ? "Sân bóng Phú Thọ" : "Tên sân cầu lông"
-                    }
-                    value={venueName}
-                    onChange={(e) => setVenueName(e.target.value)}
-                    className="pl-10"
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label
-                  htmlFor="close-hours"
-                  className="flex items-center gap-2"
-                >
-                  <Clock className="h-4 w-4" />
-                  {attendanceReminderOnly
-                    ? (usesTeams
-                        ? "Nhắc nhở trước giờ đá (giờ)"
-                        : "Nhắc nhở trước giờ chơi (giờ)")
-                    : usesTeams
-                        ? "Đóng điểm danh trước giờ đá (giờ)"
-                        : "Đóng điểm danh trước giờ chơi (giờ)"}
-                </Label>
-                <Input
-                  id="close-hours"
-                  type="number"
-                  min="1"
-                  max="72"
-                  value={attendanceCloseHours}
-                  onChange={(e) =>
-                    setAttendanceCloseHours(parseInt(e.target.value) || 12)
-                  }
-                />
-                <div className="flex items-center justify-between rounded-lg border p-2.5 bg-muted/20">
-                  <div className="space-y-0.5 pr-2">
-                    <Label
-                      htmlFor="attendance-reminder-only"
-                      className="text-xs font-medium cursor-pointer"
-                    >
-                      Chỉ gửi nhắc nhở (không đóng điểm danh)
-                    </Label>
-                    <p className="text-[11px] text-muted-foreground leading-tight">
-                      Đến mốc này chỉ gửi thông báo nhắc chốt sân. Thành viên vẫn có thể tiếp tục điểm danh thêm.
-                    </p>
-                  </div>
-                  <Switch
-                    id="attendance-reminder-only"
-                    checked={attendanceReminderOnly}
-                    onCheckedChange={setAttendanceReminderOnly}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Mặc định: 12 giờ trước giờ bắt đầu
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label
-                  htmlFor="sufficient-player-count"
-                  className="flex items-center gap-2"
-                >
-                  <Users className="h-4 w-4" />
-                  Số người tối thiểu để dừng nhắc nhở
-                </Label>
-                <Input
-                  id="sufficient-player-count"
-                  type="number"
-                  min="0"
-                  value={sufficientPlayerCount}
-                  onChange={(e) =>
-                    setSufficientPlayerCount(
-                      e.target.value === ""
-                        ? ""
-                        : parseInt(e.target.value) || 0,
-                    )
-                  }
-                  placeholder="Mặc định: 14"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Nếu đủ số người này điểm danh, các nhắc nhở điểm danh sẽ tự
-                  động tắt.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="paid-by" className="flex items-center gap-2">
-                  <DollarSign className="h-4 w-4" />
-                  Người ứng tiền sân
-                </Label>
-                <Popover
-                  open={paidByPopoverOpen}
-                  onOpenChange={setPaidByPopoverOpen}
-                >
-                  <PopoverTrigger asChild>
-                    <Button
-                      id="paid-by"
-                      variant="outline"
-                      role="combobox"
-                      aria-expanded={paidByPopoverOpen}
-                      className="w-full justify-between font-normal"
-                    >
-                      {paidByMemberId
-                        ? (() => {
-                            const m = allMembers.find(
-                              (member) => member.id === paidByMemberId,
-                            );
-                            return m
-                              ? `${m.name}${m.nickname ? ` (${m.nickname})` : ""}`
-                              : "Chọn người ứng tiền...";
-                          })()
-                        : "Chọn người ứng tiền (tùy chọn)"}
-                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    className="w-[var(--radix-popover-trigger-width)] p-0"
-                    align="start"
-                  >
-                    <Command>
-                      <CommandInput placeholder="Tìm thành viên..." />
-                      <CommandList>
-                        <CommandEmpty>Không tìm thấy thành viên.</CommandEmpty>
-                        <CommandGroup>
-                          <CommandItem
-                            value="__none__"
-                            onSelect={() => {
-                              setPaidByMemberId("");
-                              setPaidByPopoverOpen(false);
-                            }}
-                          >
-                            <Check
-                              className={cn(
-                                "mr-2 h-4 w-4",
-                                !paidByMemberId ? "opacity-100" : "opacity-0",
-                              )}
-                            />
-                            — Không có —
-                          </CommandItem>
-                          {regularMembers.map((m) => (
-                            <CommandItem
-                              key={m.id}
-                              value={`${m.name} ${m.nickname || ""}`}
-                              onSelect={() => {
-                                setPaidByMemberId(m.id);
-                                setPaidByPopoverOpen(false);
-                              }}
-                            >
-                              <Check
-                                className={cn(
-                                  "mr-2 h-4 w-4",
-                                  paidByMemberId === m.id
-                                    ? "opacity-100"
-                                    : "opacity-0",
-                                )}
-                              />
-                              {m.name}
-                              {m.nickname ? ` (${m.nickname})` : ""}
-                            </CommandItem>
-                          ))}
-                        </CommandGroup>
-                      </CommandList>
-                    </Command>
-                  </PopoverContent>
-                </Popover>
-                <p className="text-xs text-muted-foreground">
-                  Người này sẽ được hiển thị trên Slack & trang chi tiết để mọi
-                  người chuyển tiền lại.
-                </p>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="map-iframe">Google Maps iframe</Label>
-              <Textarea
-                id="map-iframe"
-                placeholder='Paste iframe từ Google Maps vào đây&#10;<iframe src="https://www.google.com/maps/embed?..." ...></iframe>'
-                value={mapIframe}
-                onChange={(e) => setMapIframe(e.target.value)}
-                rows={5}
-                className="font-mono text-xs"
+            {venueName ? <span className="mt-1 block truncate text-sm text-muted-foreground">{venueName}</span> : null}
+          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
+      <CardContent className="grid gap-6 md:grid-cols-2">
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="venue-name">Tên sân</Label>
+            <div className="relative">
+              <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                id="venue-name"
+                placeholder={
+                  usesTeams ? "Sân bóng Phú Thọ" : "Tên sân cầu lông"
+                }
+                value={venueName}
+                onChange={(e) => setVenueName(e.target.value)}
+                className="pl-10"
               />
-              <p className="text-xs text-muted-foreground">
-                Google Maps → Chia sẻ → Nhúng bản đồ → Copy HTML
-              </p>
             </div>
-          </CardContent>
-        </Card>
-
-        {usesTeams && (
-          <Card className="mb-6 shadow-card">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Users className="h-5 w-5" />
-                Tên các đội
-              </CardTitle>
-              <CardDescription>
-                Điều chỉnh tên hiển thị cho mỗi đội.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-6 md:grid-cols-3">
-              {activeTeams.map((team) => (
-                <div key={team.id} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor={`name-${team.id}`}>Tên đội</Label>
-                    <Input
-                      id={`name-${team.id}`}
-                      value={team.name}
-                      onChange={(e) =>
-                        handleTeamNameChange(team.id, e.target.value)
-                      }
-                    />
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        )}
-
-        {isChallenge && (
-          <Card className="mb-6 shadow-card">
-            <CardHeader>
-              <CardTitle>Đối thủ (đá kèo)</CardTitle>
-              <CardDescription>
-                Một người đại diện trả toàn bộ phần của đội đối thủ.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <OpponentPicker
-                opponents={opponents}
-                selectedId={selectedOpponentId}
-                disabled={isBusy}
-                onSelect={handleSelectOpponent}
-                onCreate={handleCreateOpponent}
-                onCopyLink={handleCopyOpponentLink}
+          </div>
+          <div className="space-y-2">
+            <Label
+              htmlFor="close-hours"
+              className="flex items-center gap-2"
+            >
+              <Clock className="h-4 w-4" />
+              {attendanceReminderOnly
+                ? (usesTeams
+                    ? "Nhắc nhở trước giờ đá (giờ)"
+                    : "Nhắc nhở trước giờ chơi (giờ)")
+                : usesTeams
+                    ? "Đóng điểm danh trước giờ đá (giờ)"
+                    : "Đóng điểm danh trước giờ chơi (giờ)"}
+            </Label>
+            <Input
+              id="close-hours"
+              type="number"
+              min="1"
+              max="72"
+              value={attendanceCloseHours}
+              onChange={(e) =>
+                setAttendanceCloseHours(parseInt(e.target.value) || 12)
+              }
+            />
+            <div className="flex items-center justify-between rounded-lg border p-2.5 bg-muted/20">
+              <div className="space-y-0.5 pr-2">
+                <Label
+                  htmlFor="attendance-reminder-only"
+                  className="text-xs font-medium cursor-pointer"
+                >
+                  Chỉ gửi nhắc nhở (không đóng điểm danh)
+                </Label>
+                <p className="text-[11px] text-muted-foreground leading-tight">
+                  Đến mốc này chỉ gửi thông báo nhắc chốt sân. Thành viên vẫn có thể tiếp tục điểm danh thêm.
+                </p>
+              </div>
+              <Switch
+                id="attendance-reminder-only"
+                checked={attendanceReminderOnly}
+                onCheckedChange={setAttendanceReminderOnly}
               />
-            </CardContent>
-          </Card>
-        )}
-
-        <div
-          className={cn(
-            "grid gap-4 md:grid-cols-2 mb-6",
-            usesTeams && "xl:grid-cols-4",
-          )}
-        >
-          <Card
-            className="shadow-card"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => handleDrop(e, "pool")}
-          >
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Users className="h-5 w-5" />
-                Danh sách ({filteredPool.length})
-              </CardTitle>
-              <CardDescription>
-                Có {attendance.size} thành viên đã điểm danh.
-              </CardDescription>
-              {!usesTeams && (
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Mặc định: 12 giờ trước giờ bắt đầu
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label
+              htmlFor="sufficient-player-count"
+              className="flex items-center gap-2"
+            >
+              <Users className="h-4 w-4" />
+              Số người tối thiểu để dừng nhắc nhở
+            </Label>
+            <Input
+              id="sufficient-player-count"
+              type="number"
+              min="0"
+              value={sufficientPlayerCount}
+              onChange={(e) =>
+                setSufficientPlayerCount(
+                  e.target.value === ""
+                    ? ""
+                    : parseInt(e.target.value) || 0,
+                )
+              }
+              placeholder="Mặc định: 14"
+            />
+            <p className="text-xs text-muted-foreground">
+              Nếu đủ số người này điểm danh, các nhắc nhở điểm danh sẽ tự
+              động tắt.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="paid-by" className="flex items-center gap-2">
+              <DollarSign className="h-4 w-4" />
+              Người ứng tiền sân
+            </Label>
+            <Popover
+              open={paidByPopoverOpen}
+              onOpenChange={setPaidByPopoverOpen}
+            >
+              <PopoverTrigger asChild>
                 <Button
+                  id="paid-by"
                   variant="outline"
-                  size="sm"
-                  disabled={isBusy}
-                  onClick={handleLoadAttendance}
+                  role="combobox"
+                  aria-expanded={paidByPopoverOpen}
+                  className="w-full justify-between font-normal"
                 >
-                  Thêm người đã điểm danh
+                  {paidByMemberId
+                    ? (() => {
+                        const m = allMembers.find(
+                          (member) => member.id === paidByMemberId,
+                        );
+                        return m
+                          ? `${m.name}${m.nickname ? ` (${m.nickname})` : ""}`
+                          : "Chọn người ứng tiền...";
+                      })()
+                    : "Chọn người ứng tiền (tùy chọn)"}
+                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                 </Button>
-              )}
-              <div className="flex flex-col gap-2 mt-2">
-                {usesTeams && !isChallenge && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleAutoBalanceElo}
-                    className="w-full bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30 font-semibold"
-                  >
-                    <Sparkles className="h-4 w-4 mr-2 text-amber-500" />
-                    Tự động chia theo ELO
-                  </Button>
-                )}
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleReset}
-                  className="w-full"
-                >
-                  <RotateCcw className="h-4 w-4 mr-2" />
-                  {usesTeams ? "Đặt lại đội" : "Bỏ chọn tất cả"}
-                </Button>
-              </div>
-              <div className="relative pt-2">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              </PopoverTrigger>
+              <PopoverContent
+                className="w-[var(--radix-popover-trigger-width)] p-0"
+                align="start"
+              >
+                <Command>
+                  <CommandInput placeholder="Tìm thành viên..." />
+                  <CommandList>
+                    <CommandEmpty>Không tìm thấy thành viên.</CommandEmpty>
+                    <CommandGroup>
+                      <CommandItem
+                        value="__none__"
+                        onSelect={() => {
+                          setPaidByMemberId("");
+                          setPaidByPopoverOpen(false);
+                        }}
+                      >
+                        <Check
+                          className={cn(
+                            "mr-2 h-4 w-4",
+                            !paidByMemberId ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                        — Không có —
+                      </CommandItem>
+                      {regularMembers.map((m) => (
+                        <CommandItem
+                          key={m.id}
+                          value={`${m.name} ${m.nickname || ""}`}
+                          onSelect={() => {
+                            setPaidByMemberId(m.id);
+                            setPaidByPopoverOpen(false);
+                          }}
+                        >
+                          <Check
+                            className={cn(
+                              "mr-2 h-4 w-4",
+                              paidByMemberId === m.id
+                                ? "opacity-100"
+                                : "opacity-0",
+                            )}
+                          />
+                          {m.name}
+                          {m.nickname ? ` (${m.nickname})` : ""}
+                        </CommandItem>
+                      ))}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+            <p className="text-xs text-muted-foreground">
+              Người này sẽ được hiển thị trên Slack & trang chi tiết để mọi
+              người chuyển tiền lại.
+            </p>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="map-iframe">Google Maps iframe</Label>
+          <Textarea
+            id="map-iframe"
+            placeholder='Paste iframe từ Google Maps vào đây&#10;<iframe src="https://www.google.com/maps/embed?..." ...></iframe>'
+            value={mapIframe}
+            onChange={(e) => setMapIframe(e.target.value)}
+            rows={5}
+            className="font-mono text-xs"
+          />
+          <p className="text-xs text-muted-foreground">
+            Google Maps → Chia sẻ → Nhúng bản đồ → Copy HTML
+          </p>
+        </div>
+      </CardContent>
+      </details>
+    </Card>
+  );
+
+  const teamNameSection = usesTeams && (
+      <Card className="mb-6 shadow-card">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-5 w-5" />
+            Tên các đội
+          </CardTitle>
+          <CardDescription>
+            Điều chỉnh tên hiển thị cho mỗi đội.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6 md:grid-cols-3">
+          {activeTeams.map((team) => (
+            <div key={team.id} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor={`name-${team.id}`}>Tên đội</Label>
                 <Input
-                  placeholder="Tìm thành viên..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10"
+                  id={`name-${team.id}`}
+                  value={team.name}
+                  onChange={(e) =>
+                    handleTeamNameChange(team.id, e.target.value)
+                  }
                 />
               </div>
-            </CardHeader>
-            <CardContent className="space-y-2 min-h-[300px] overflow-y-auto max-h-[500px]">
-              {isLoading ? (
-                <div className="flex justify-center items-center h-full">
-                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                </div>
-              ) : (
-                filteredPool.map((member) => (
-                  <div
-                    key={member.id}
-                    draggable
-                    onDragStart={(e) => handleDragStart(e, member, "pool")}
-                    className="p-3 rounded-lg border bg-card cursor-move hover:shadow-md transition-all"
-                  >
-                    <div className="flex justify-between items-center">
-                      <div className="min-w-0">
-                        <p className="font-medium leading-tight break-words">{member.name}</p>
-                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                          {member.nickname && (
-                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 max-w-full truncate inline-block">
-                              {member.nickname}
-                            </Badge>
-                          )}
-                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
-                            ⚡ {member.elo ?? 1000}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {attendance.has(member.id) && (
-                          <CheckCircle2 className="h-5 w-5 text-green-500 flex-shrink-0" />
-                        )}
-                        {!usesTeams && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => toggleParticipant(member, true)}
-                            aria-label={`Thêm ${member.name}`}
-                          >
-                            Thêm
-                          </Button>
-                        )}
-                      </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    );
+
+  const opponentSection = isChallenge && (
+      <Card className="mb-6 shadow-card">
+        <CardHeader>
+          <CardTitle>Đối thủ (đá kèo)</CardTitle>
+          <CardDescription>
+            Một người đại diện trả toàn bộ phần của đội đối thủ.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <OpponentPicker
+            opponents={opponents}
+            selectedId={selectedOpponentId}
+            disabled={isBusy}
+            onSelect={handleSelectOpponent}
+            onCreate={handleCreateOpponent}
+            onCopyLink={handleCopyOpponentLink}
+          />
+        </CardContent>
+      </Card>
+    );
+
+  const playerSection = (
+    <div
+      className={cn(
+        "grid gap-4 md:grid-cols-2 mb-6",
+        usesTeams && (activeTeams.length > 2 ? "xl:grid-cols-4" : "xl:grid-cols-3"),
+      )}
+    >
+      <Card
+        className="shadow-card"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => handleDrop(e, "pool")}
+      >
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Users className="h-5 w-5" />
+            Danh sách ({filteredPool.length})
+          </CardTitle>
+          <CardDescription>
+            Có {attendance.size} thành viên đã điểm danh.
+          </CardDescription>
+          {!usesTeams && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isBusy}
+              onClick={handleLoadAttendance}
+            >
+              Thêm người đã điểm danh
+            </Button>
+          )}
+          <div className="flex flex-col gap-2 mt-2">
+            {usesTeams && !isChallenge && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleAutoBalanceElo}
+                className="h-auto min-h-9 w-full whitespace-normal bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30 font-semibold"
+              >
+                <Sparkles className="h-4 w-4 mr-2 text-amber-500" />
+                Tự động chia theo ELO
+              </Button>
+            )}
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleReset}
+              className="w-full"
+            >
+              <RotateCcw className="h-4 w-4 mr-2" />
+              {usesTeams ? "Đặt lại đội" : "Bỏ chọn tất cả"}
+            </Button>
+          </div>
+          <div className="relative pt-2">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Tìm thành viên..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-10"
+            />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-2 min-h-[300px] overflow-y-auto max-h-[500px]">
+          {isLoading ? (
+            <div className="flex justify-center items-center h-full">
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+          ) : (
+            filteredPool.map((member) => (
+              <div
+                key={member.id}
+                draggable
+                onDragStart={(e) => handleDragStart(e, member, "pool")}
+                className="p-3 rounded-lg border bg-card cursor-move hover:shadow-md transition-all"
+              >
+                <div className="flex justify-between items-center">
+                  <div className="min-w-0">
+                    <p className="font-medium leading-tight break-words">{member.name}</p>
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                      {member.nickname && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 max-w-full truncate inline-block">
+                          {member.nickname}
+                        </Badge>
+                      )}
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                        ⚡ {member.elo ?? 1000}
+                      </span>
                     </div>
                   </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          {activeTeams.map((team) => (
-            <Card
-              key={team.id}
-              className="shadow-card"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => handleDrop(e, team.id)}
-            >
-              <CardHeader>
-                <CardTitle className="text-lg flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className={`h-4 w-4 rounded-full ${team.color}`} />
-                    <span>{team.name} ({team.members.length})</span>
+                  <div className="flex items-center gap-1.5">
+                    {attendance.has(member.id) && (
+                      <CheckCircle2 className="h-5 w-5 text-green-500 flex-shrink-0" />
+                    )}
+                    {!usesTeams && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => toggleParticipant(member, true)}
+                        aria-label={`Thêm ${member.name}`}
+                      >
+                        Thêm
+                      </Button>
+                    )}
                   </div>
-                  {team.members.length > 0 && (
-                    <Badge
-                      variant="outline"
-                      className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/30"
-                    >
-                      TB: {Math.round(team.members.reduce((sum, m) => sum + (m.elo ?? 1000), 0) / team.members.length)} ELO
-                    </Badge>
-                  )}
-                </CardTitle>
-                <CardDescription className="space-y-2">
-                  {(() => {
-                    const teamTotalAmount = team.members.reduce(
-                      (sum, m) =>
-                        sum + (calculatedShares[m.id]?.totalAmount || 0),
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      {activeTeams.map((team) => (
+        <Card
+          key={team.id}
+          className="shadow-card"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => handleDrop(e, team.id)}
+        >
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className={`h-4 w-4 rounded-full ${team.color}`} />
+                <span>{team.name} ({team.members.length})</span>
+              </div>
+              {team.members.length > 0 && (
+                <Badge
+                  variant="outline"
+                  className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/30"
+                >
+                  TB: {Math.round(team.members.reduce((sum, m) => sum + (m.elo ?? 1000), 0) / team.members.length)} ELO
+                </Badge>
+              )}
+            </CardTitle>
+            <CardDescription className="space-y-2">
+              {(() => {
+                const teamTotalAmount = team.members.reduce(
+                  (sum, m) =>
+                    sum + (calculatedShares[m.id]?.totalAmount || 0),
+                  0,
+                );
+
+                const totalSubsidyAmount = splitExpenses
+                  .filter((e) => e.type === "SUBSIDY")
+                  .reduce((sum, e) => sum + e.amount, 0);
+
+                const totalSharedExpenses = splitExpenses
+                  .filter((e) => e.type !== "SUBSIDY" && e.type !== "INDIVIDUAL")
+                  .reduce((sum, e) => sum + e.amount, 0);
+
+                const netSharedPool = Math.max(0, totalSharedExpenses - totalSubsidyAmount);
+                const subsidyDiscountFactor =
+                  totalSharedExpenses > 0 ? netSharedPool / totalSharedExpenses : 1;
+
+                // Gom các chi tiết khoản tiền của các thành viên trong đội dựa trên cấu hình chi phí và đính kèm %
+                const teamDetails: {
+                  description: string;
+                  amount: number;
+                }[] = [];
+
+                splitExpenses.forEach((expense) => {
+                  if (expense.amount <= 0) return;
+
+                  if (expense.type === "SUBSIDY") {
+                    const teamSubsidyAmount = team.members.reduce(
+                      (sum, m) => {
+                        if (expense.targetMemberId === m.id) {
+                          return sum + expense.amount;
+                        }
+                        return sum;
+                      },
                       0,
                     );
+                    if (teamSubsidyAmount > 0) {
+                      const customDesc = expense.description?.trim() || "Trợ giá";
+                      teamDetails.push({
+                        description: `[Trợ giá] ${customDesc}`,
+                        amount: teamSubsidyAmount,
+                      });
+                    }
+                    return;
+                  }
 
-                    const totalSubsidyAmount = splitExpenses
-                      .filter((e) => e.type === "SUBSIDY")
-                      .reduce((sum, e) => sum + e.amount, 0);
-
-                    const totalSharedExpenses = splitExpenses
-                      .filter((e) => e.type !== "SUBSIDY" && e.type !== "INDIVIDUAL")
-                      .reduce((sum, e) => sum + e.amount, 0);
-
-                    const netSharedPool = Math.max(0, totalSharedExpenses - totalSubsidyAmount);
-                    const subsidyDiscountFactor =
-                      totalSharedExpenses > 0 ? netSharedPool / totalSharedExpenses : 1;
-
-                    // Gom các chi tiết khoản tiền của các thành viên trong đội dựa trên cấu hình chi phí và đính kèm %
-                    const teamDetails: {
-                      description: string;
-                      amount: number;
-                    }[] = [];
-
-                    splitExpenses.forEach((expense) => {
-                      if (expense.amount <= 0) return;
-
-                      if (expense.type === "SUBSIDY") {
-                        const teamSubsidyAmount = team.members.reduce(
-                          (sum, m) => {
-                            if (expense.targetMemberId === m.id) {
-                              return sum + expense.amount;
-                            }
-                            return sum;
-                          },
-                          0,
-                        );
-                        if (teamSubsidyAmount > 0) {
-                          const customDesc = expense.description?.trim() || "Trợ giá";
-                          teamDetails.push({
-                            description: `[Trợ giá] ${customDesc}`,
-                            amount: teamSubsidyAmount,
-                          });
+                  if (expense.type === "INDIVIDUAL") {
+                    const teamIndividualAmount = team.members.reduce(
+                      (sum, m) => {
+                        if (expense.targetMemberId === m.id) {
+                          return sum + expense.amount;
                         }
-                        return;
-                      }
+                        return sum;
+                      },
+                      0,
+                    );
+                    if (teamIndividualAmount > 0) {
+                      teamDetails.push({
+                        description: `${expense.description || "Đòi riêng"} (Đòi riêng cá nhân)`,
+                        amount: teamIndividualAmount,
+                      });
+                    }
+                    return;
+                  }
 
-                      if (expense.type === "INDIVIDUAL") {
-                        const teamIndividualAmount = team.members.reduce(
-                          (sum, m) => {
-                            if (expense.targetMemberId === m.id) {
-                              return sum + expense.amount;
-                            }
-                            return sum;
-                          },
-                          0,
-                        );
-                        if (teamIndividualAmount > 0) {
-                          teamDetails.push({
-                            description: `${expense.description || "Đòi riêng"} (Đòi riêng cá nhân)`,
-                            amount: teamIndividualAmount,
-                          });
-                        }
-                        return;
-                      }
-
-                      if (expense.type === "EQUAL") {
-                        const allEligibleMembers: Member[] = [];
-                        activeTeams.forEach((t) => {
-                          t.members.forEach((m) => {
-                            if (
-                              !m.isExemptFromPayment &&
-                              !expense.exemptMemberIds.includes(m.id)
-                            ) {
-                              allEligibleMembers.push(m);
-                            }
-                          });
-                        });
-
-                        if (allEligibleMembers.length > 0) {
-                          const effectiveAmount = Math.round(
-                            expense.amount * subsidyDiscountFactor,
-                          );
-                          const shares = distributeAmountByWeights(
-                            allEligibleMembers,
-                            effectiveAmount,
-                          );
-                          let teamEqualAmount = 0;
-                          team.members.forEach((m) => {
-                            if (
-                              !m.isExemptFromPayment &&
-                              !expense.exemptMemberIds.includes(m.id)
-                            ) {
-                              teamEqualAmount += shares.get(m.id) || 0;
-                            }
-                          });
-
-                          if (teamEqualAmount > 0) {
-                            const subsidyNote = totalSubsidyAmount > 0 ? " [Đã trừ trợ giá]" : "";
-                            teamDetails.push({
-                              description: `${expense.description || "Chia đều"} (Chia đều)${subsidyNote}`,
-                              amount: teamEqualAmount,
-                            });
-                          }
-                        }
-                        return;
-                      }
-
-                      // SHARED / default
-                      const teamPercent =
-                        expense.teamPercents?.[team.id] ??
-                        teams.find((t) => t.id === team.id)?.percent ??
-                        0;
-                      const effectiveExpenseAmount = Math.round(
-                        expense.amount * subsidyDiscountFactor,
-                      );
-                      const teamTotal = Math.round(
-                        effectiveExpenseAmount * (teamPercent / 100),
-                      );
-
-                      const eligibleMembers = team.members.filter(
-                        (m) =>
+                  if (expense.type === "EQUAL") {
+                    const allEligibleMembers: Member[] = [];
+                    activeTeams.forEach((t) => {
+                      t.members.forEach((m) => {
+                        if (
                           !m.isExemptFromPayment &&
-                          !expense.exemptMemberIds.includes(m.id),
-                      );
-
-                      if (eligibleMembers.length > 0) {
-                        const shares = distributeAmountByWeights(
-                          eligibleMembers,
-                          teamTotal,
-                        );
-                        let teamSharedAmount = 0;
-                        eligibleMembers.forEach((m) => {
-                          teamSharedAmount += shares.get(m.id) || 0;
-                        });
-
-                        if (teamSharedAmount > 0) {
-                          const subsidyNote = totalSubsidyAmount > 0 ? " [Đã trừ trợ giá]" : "";
-                          teamDetails.push({
-                            description: `${expense.description || "Tiền sân"} (${teamPercent}%)${subsidyNote}`,
-                            amount: teamSharedAmount,
-                          });
+                          !expense.exemptMemberIds.includes(m.id)
+                        ) {
+                          allEligibleMembers.push(m);
                         }
-                      }
+                      });
                     });
 
-                    return (
-                      <>
-                        <div className="flex justify-between items-center text-sm font-semibold">
-                          <span>
-                            {usesTeams ? "Tổng tiền đội:" : "Tổng chi phí:"}
-                          </span>
-                          <span className="text-primary font-bold">
-                            {teamTotalAmount.toLocaleString()} VND
-                          </span>
-                        </div>
-                        {teamDetails.length > 0 && (
-                          <div className="text-xs text-muted-foreground border-t pt-1.5 space-y-1">
-                            {teamDetails.map((detail, idx) => (
-                              <div key={idx} className="flex justify-between">
-                                <span>{detail.description}:</span>
-                                <span>
-                                  {Math.round(detail.amount).toLocaleString()}đ
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </>
+                    if (allEligibleMembers.length > 0) {
+                      const effectiveAmount = Math.round(
+                        expense.amount * subsidyDiscountFactor,
+                      );
+                      const shares = distributeAmountByWeights(
+                        allEligibleMembers,
+                        effectiveAmount,
+                      );
+                      let teamEqualAmount = 0;
+                      team.members.forEach((m) => {
+                        if (
+                          !m.isExemptFromPayment &&
+                          !expense.exemptMemberIds.includes(m.id)
+                        ) {
+                          teamEqualAmount += shares.get(m.id) || 0;
+                        }
+                      });
+
+                      if (teamEqualAmount > 0) {
+                        const subsidyNote = totalSubsidyAmount > 0 ? " [Đã trừ trợ giá]" : "";
+                        teamDetails.push({
+                          description: `${expense.description || "Chia đều"} (Chia đều)${subsidyNote}`,
+                          amount: teamEqualAmount,
+                        });
+                      }
+                    }
+                    return;
+                  }
+
+                  // SHARED / default
+                  const teamPercent =
+                    expense.teamPercents?.[team.id] ??
+                    teams.find((t) => t.id === team.id)?.percent ??
+                    0;
+                  const effectiveExpenseAmount = Math.round(
+                    expense.amount * subsidyDiscountFactor,
+                  );
+                  const teamTotal = Math.round(
+                    effectiveExpenseAmount * (teamPercent / 100),
+                  );
+
+                  const eligibleMembers = team.members.filter(
+                    (m) =>
+                      !m.isExemptFromPayment &&
+                      !expense.exemptMemberIds.includes(m.id),
+                  );
+
+                  if (eligibleMembers.length > 0) {
+                    const shares = distributeAmountByWeights(
+                      eligibleMembers,
+                      teamTotal,
                     );
-                  })()}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2 min-h-[300px]">
-                {team.members.map((member) => (
-                  <div
-                    key={member.id}
-                    draggable
-                    onDragStart={(e) => handleDragStart(e, member, team.id)}
-                    className="p-3 rounded-lg border bg-card cursor-move hover:shadow-md transition-all space-y-2"
-                  >
-                    <div className="flex justify-between items-center">
-                      <div className="min-w-0">
-                        <p className="font-medium leading-tight break-words">{member.name}</p>
-                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                          {member.nickname && (
-                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 max-w-full truncate inline-block">
-                              {member.nickname}
-                            </Badge>
-                          )}
-                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
-                            ⚡ {member.elo ?? 1000}
-                          </span>
-                        </div>
-                      </div>
-                      {attendance.has(member.id) && (
-                        <CheckCircle2 className="h-5 w-5 text-green-500 flex-shrink-0" />
-                      )}
-                      {!usesTeams && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => toggleParticipant(member, false)}
-                          aria-label={`Bỏ ${member.name}`}
-                        >
-                          Bỏ
-                        </Button>
-                      )}
-                      <div className="font-semibold text-primary">
-                        {calculatedShares[member.id] ? (
-                          <TooltipProvider>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span className="cursor-help border-b border-dashed border-primary">
-                                  {Math.round(
-                                    calculatedShares[member.id].totalAmount,
-                                  ).toLocaleString()}
-                                  đ
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                <div className="space-y-1 text-xs">
-                                  <p className="font-bold border-b pb-1">
-                                    Chi tiết tiền:
-                                  </p>
-                                  {calculatedShares[member.id].details.map(
-                                    (detail, idx) => (
-                                      <div
-                                        key={idx}
-                                        className="flex justify-between gap-4"
-                                      >
-                                        <span>{detail.description}:</span>
-                                        <span className="font-semibold">
-                                          {Math.round(
-                                            detail.amount,
-                                          ).toLocaleString()}
-                                          đ
-                                        </span>
-                                      </div>
-                                    ),
-                                  )}
-                                </div>
-                              </TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
-                        ) : (
-                          "0đ"
-                        )}
-                      </div>
+                    let teamSharedAmount = 0;
+                    eligibleMembers.forEach((m) => {
+                      teamSharedAmount += shares.get(m.id) || 0;
+                    });
+
+                    if (teamSharedAmount > 0) {
+                      const subsidyNote = totalSubsidyAmount > 0 ? " [Đã trừ trợ giá]" : "";
+                      teamDetails.push({
+                        description: `${expense.description || "Tiền sân"} (${teamPercent}%)${subsidyNote}`,
+                        amount: teamSharedAmount,
+                      });
+                    }
+                  }
+                });
+
+                return (
+                  <>
+                    <div className="flex justify-between items-center text-sm font-semibold">
+                      <span>
+                        {usesTeams ? "Tổng tiền đội:" : "Tổng chi phí:"}
+                      </span>
+                      <span className="text-primary font-bold">
+                        {teamTotalAmount.toLocaleString()} VND
+                      </span>
                     </div>
-                    {member.isExemptFromPayment ? (
-                      <Badge
-                        variant="outline"
-                        className="w-full justify-center text-xs py-1 text-muted-foreground"
-                      >
-                        Miễn chia tiền
-                      </Badge>
+                    {teamDetails.length > 0 && (
+                      <div className="text-xs text-muted-foreground border-t pt-1.5 space-y-1">
+                        {teamDetails.map((detail, idx) => (
+                          <div key={idx} className="flex justify-between">
+                            <span>{detail.description}:</span>
+                            <span>
+                              {Math.round(detail.amount).toLocaleString()}đ
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 min-h-[300px]">
+            {team.members.map((member) => (
+              <div
+                key={member.id}
+                draggable
+                onDragStart={(e) => handleDragStart(e, member, team.id)}
+                className="p-3 rounded-lg border bg-card cursor-move hover:shadow-md transition-all space-y-2"
+              >
+                <div className="flex justify-between items-center">
+                  <div className="min-w-0">
+                    <p className="font-medium leading-tight break-words">{member.name}</p>
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                      {member.nickname && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 max-w-full truncate inline-block">
+                          {member.nickname}
+                        </Badge>
+                      )}
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                        ⚡ {member.elo ?? 1000}
+                      </span>
+                    </div>
+                  </div>
+                  {attendance.has(member.id) && (
+                    <CheckCircle2 className="h-5 w-5 text-green-500 flex-shrink-0" />
+                  )}
+                  {!usesTeams && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => toggleParticipant(member, false)}
+                      aria-label={`Bỏ ${member.name}`}
+                    >
+                      Bỏ
+                    </Button>
+                  )}
+                  <div className="font-semibold text-primary">
+                    {calculatedShares[member.id] ? (
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="cursor-help border-b border-dashed border-primary">
+                              {Math.round(
+                                calculatedShares[member.id].totalAmount,
+                              ).toLocaleString()}
+                              đ
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <div className="space-y-1 text-xs">
+                              <p className="font-bold border-b pb-1">
+                                Chi tiết tiền:
+                              </p>
+                              {calculatedShares[member.id].details.map(
+                                (detail, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="flex justify-between gap-4"
+                                  >
+                                    <span>{detail.description}:</span>
+                                    <span className="font-semibold">
+                                      {Math.round(
+                                        detail.amount,
+                                      ).toLocaleString()}
+                                      đ
+                                    </span>
+                                  </div>
+                                ),
+                              )}
+                            </div>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
                     ) : (
-                      <div className="space-y-1.5 pt-1.5 border-t border-border/50">
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                          <span className="font-medium">Suất đóng:</span>
-                          {member.percent && member.percent < 100 ? (
-                            <span className="text-amber-600 dark:text-amber-400 font-semibold">
-                              {member.percent}% (
-                              {member.percent === 50
-                                ? "½ suất"
-                                : member.percent === 75
-                                  ? "¾ suất"
-                                  : `${member.percent}%`}
-                              )
-                            </span>
-                          ) : member.percent && member.percent > 100 ? (
-                            <span className="text-blue-600 dark:text-blue-400 font-semibold">
-                              {member.percent}% ({member.percent / 100} suất)
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">
-                              100% (1 suất)
-                            </span>
-                          )}
-                        </div>
+                      "0đ"
+                    )}
+                  </div>
+                </div>
+                {member.isExemptFromPayment ? (
+                  <Badge
+                    variant="outline"
+                    className="w-full justify-center text-xs py-1 text-muted-foreground"
+                  >
+                    Miễn chia tiền
+                  </Badge>
+                ) : (
+                  <div className="space-y-1.5 pt-1.5 border-t border-border/50">
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span className="font-medium">Suất đóng:</span>
+                      {member.percent && member.percent < 100 ? (
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                          {member.percent}% (
+                          {member.percent === 50
+                            ? "½ suất"
+                            : member.percent === 75
+                              ? "¾ suất"
+                              : `${member.percent}%`}
+                          )
+                        </span>
+                      ) : member.percent && member.percent > 100 ? (
+                        <span className="text-blue-600 dark:text-blue-400 font-semibold">
+                          {member.percent}% ({member.percent / 100} suất)
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          100% (1 suất)
+                        </span>
+                      )}
+                    </div>
 
-                        {(() => {
-                          const isCustom =
-                            customPercentMemberIds.has(member.id) ||
-                            (typeof member.percent === "number" &&
-                              member.percent > 0 &&
-                              member.percent !== 50 &&
-                              member.percent !== 75 &&
-                              member.percent !== 100);
+                    {(() => {
+                      const isCustom =
+                        customPercentMemberIds.has(member.id) ||
+                        (typeof member.percent === "number" &&
+                          member.percent > 0 &&
+                          member.percent !== 50 &&
+                          member.percent !== 75 &&
+                          member.percent !== 100);
 
-                          const isOneSuat =
-                            !isCustom &&
-                            (!member.percent || member.percent === 100);
+                      const isOneSuat =
+                        !isCustom &&
+                        (!member.percent || member.percent === 100);
 
-                          const isHalfSuat =
-                            !isCustom && member.percent === 50;
-                          const isThreeQuarterSuat =
-                            !isCustom && member.percent === 75;
+                      const isHalfSuat =
+                        !isCustom && member.percent === 50;
+                      const isThreeQuarterSuat =
+                        !isCustom && member.percent === 75;
 
-                          return (
-                            <>
-                              {/* Quick preset chips */}
-                              <div className="grid grid-cols-4 gap-1">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={isOneSuat ? "default" : "outline"}
-                                  className={cn(
-                                    "h-7 text-xs px-1",
-                                    isOneSuat &&
-                                      "bg-emerald-600 hover:bg-emerald-700 text-white font-semibold border-emerald-600 shadow-xs",
-                                  )}
-                                  onClick={() => {
-                                    setCustomPercentMemberIds((prev) => {
-                                      const next = new Set(prev);
-                                      next.delete(member.id);
-                                      return next;
-                                    });
-                                    handleMemberPercentChange(
-                                      team.id,
-                                      member.id,
-                                      undefined,
-                                    );
-                                  }}
-                                >
-                                  1 suất
-                                </Button>
+                      return (
+                        <>
+                          {/* Quick preset chips */}
+                          <div className="grid grid-cols-2 gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isOneSuat ? "default" : "outline"}
+                              className={cn(
+                                "h-7 text-xs px-1",
+                                isOneSuat &&
+                                  "bg-emerald-600 hover:bg-emerald-700 text-white font-semibold border-emerald-600 shadow-xs",
+                              )}
+                              onClick={() => {
+                                setCustomPercentMemberIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.delete(member.id);
+                                  return next;
+                                });
+                                handleMemberPercentChange(
+                                  team.id,
+                                  member.id,
+                                  undefined,
+                                );
+                              }}
+                            >
+                              1 suất
+                            </Button>
 
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={isHalfSuat ? "default" : "outline"}
-                                  className={cn(
-                                    "h-7 text-xs px-1",
-                                    isHalfSuat &&
-                                      "bg-amber-500 hover:bg-amber-600 text-white font-semibold border-amber-500",
-                                  )}
-                                  onClick={() => {
-                                    setCustomPercentMemberIds((prev) => {
-                                      const next = new Set(prev);
-                                      next.delete(member.id);
-                                      return next;
-                                    });
-                                    handleMemberPercentChange(team.id, member.id, 50);
-                                    if (!member.reason) {
-                                      handleMemberReasonChange(
-                                        team.id,
-                                        member.id,
-                                        "Về sớm (½ suất)",
-                                      );
-                                    }
-                                  }}
-                                >
-                                  ½ suất
-                                </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isHalfSuat ? "default" : "outline"}
+                              className={cn(
+                                "h-7 text-xs px-1",
+                                isHalfSuat &&
+                                  "bg-amber-500 hover:bg-amber-600 text-white font-semibold border-amber-500",
+                              )}
+                              onClick={() => {
+                                setCustomPercentMemberIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.delete(member.id);
+                                  return next;
+                                });
+                                handleMemberPercentChange(team.id, member.id, 50);
+                                if (!member.reason) {
+                                  handleMemberReasonChange(
+                                    team.id,
+                                    member.id,
+                                    "Về sớm (½ suất)",
+                                  );
+                                }
+                              }}
+                            >
+                              ½ suất
+                            </Button>
 
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={isThreeQuarterSuat ? "default" : "outline"}
-                                  className={cn(
-                                    "h-7 text-xs px-1",
-                                    isThreeQuarterSuat &&
-                                      "bg-amber-500 hover:bg-amber-600 text-white font-semibold border-amber-500",
-                                  )}
-                                  onClick={() => {
-                                    setCustomPercentMemberIds((prev) => {
-                                      const next = new Set(prev);
-                                      next.delete(member.id);
-                                      return next;
-                                    });
-                                    handleMemberPercentChange(team.id, member.id, 75);
-                                    if (!member.reason) {
-                                      handleMemberReasonChange(
-                                        team.id,
-                                        member.id,
-                                        "Về sớm (¾ suất)",
-                                      );
-                                    }
-                                  }}
-                                >
-                                  ¾ suất
-                                </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isThreeQuarterSuat ? "default" : "outline"}
+                              className={cn(
+                                "h-7 text-xs px-1",
+                                isThreeQuarterSuat &&
+                                  "bg-amber-500 hover:bg-amber-600 text-white font-semibold border-amber-500",
+                              )}
+                              onClick={() => {
+                                setCustomPercentMemberIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.delete(member.id);
+                                  return next;
+                                });
+                                handleMemberPercentChange(team.id, member.id, 75);
+                                if (!member.reason) {
+                                  handleMemberReasonChange(
+                                    team.id,
+                                    member.id,
+                                    "Về sớm (¾ suất)",
+                                  );
+                                }
+                              }}
+                            >
+                              ¾ suất
+                            </Button>
 
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={isCustom ? "default" : "outline"}
-                                  className={cn(
-                                    "h-7 text-xs px-1",
-                                    isCustom &&
-                                      "bg-amber-500 hover:bg-amber-600 text-white font-semibold border-amber-500",
-                                  )}
-                                  onClick={() => {
-                                    setCustomPercentMemberIds((prev) => {
-                                      const next = new Set(prev);
-                                      if (next.has(member.id)) {
-                                        next.delete(member.id);
-                                        if (member.percent !== 50 && member.percent !== 75) {
-                                          handleMemberPercentChange(
-                                            team.id,
-                                            member.id,
-                                            undefined,
-                                          );
-                                        }
-                                      } else {
-                                        next.add(member.id);
-                                      }
-                                      return next;
-                                    });
-                                  }}
-                                >
-                                  Khác %
-                                </Button>
-                              </div>
-
-                              {/* Custom % input */}
-                              {isCustom && (
-                                <div className="relative">
-                                  <Percent className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                                  <Input
-                                    type="number"
-                                    min={1}
-                                    max={300}
-                                    placeholder="Nhập % (vd: 40 hoặc 150)"
-                                    value={member.percent ?? ""}
-                                    onChange={(e) => {
-                                      const val =
-                                        e.target.value === ""
-                                          ? undefined
-                                          : parseInt(e.target.value, 10);
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isCustom ? "default" : "outline"}
+                              className={cn(
+                                "h-7 text-xs px-1",
+                                isCustom &&
+                                  "bg-amber-500 hover:bg-amber-600 text-white font-semibold border-amber-500",
+                              )}
+                              onClick={() => {
+                                setCustomPercentMemberIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(member.id)) {
+                                    next.delete(member.id);
+                                    if (member.percent !== 50 && member.percent !== 75) {
                                       handleMemberPercentChange(
                                         team.id,
                                         member.id,
-                                        val,
+                                        undefined,
                                       );
-                                    }}
-                                    className="pl-8 pr-8 h-8 text-xs"
-                                  />
-                                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-medium">
-                                    %
-                                  </span>
-                                </div>
-                              )}
-
-                              {/* Reason input when reduced or custom */}
-                              {((typeof member.percent === "number" &&
-                                member.percent !== 100) ||
-                                isCustom) && (
-                                <div className="relative">
-                                  <MessageSquarePlus className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                                  <Input
-                                    type="text"
-                                    placeholder={
-                                      usesTeams
-                                        ? "Lý do (vd: đá 1 hiệp, về sớm)"
-                                        : "Lý do (vd: về sớm, chơi nửa buổi)"
                                     }
-                                    value={member.reason || ""}
-                                    onChange={(e) =>
-                                      handleMemberReasonChange(
-                                        team.id,
-                                        member.id,
-                                        e.target.value,
-                                      )
-                                    }
-                                    className="pl-8 h-8 text-xs"
-                                  />
-                                </div>
-                              )}
-                            </>
-                          );
-                        })()}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-
-        {/* Dedicated section for External / Sponsor Shares (Không cần tham gia vào sân) */}
-        {(() => {
-          const activeMemberIds = new Set(
-            activeTeams.flatMap((t) => t.members.map((m) => m.id)),
-          );
-          const externalShares = Object.entries(calculatedShares).filter(
-            ([memberId, share]) =>
-              !activeMemberIds.has(memberId) && share.totalAmount > 0,
-          );
-
-          if (externalShares.length === 0) return null;
-
-          return (
-            <Card className="mb-6 shadow-card border-amber-300/80 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2 text-amber-800 dark:text-amber-300">
-                  <Sparkles className="h-4 w-4" />
-                  Khoản thu Trợ giá & Thu riêng ngoài đội ({externalShares.length})
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Thành viên dưới đây <strong>không cần kéo vào đội / không tham gia đá bóng</strong>. Họ chỉ nhận hóa đơn đóng tiền trợ giá hoặc khoản đòi riêng tương ứng.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {externalShares.map(([memberId, share]) => {
-                    const member = allMembers.find((m) => m.id === memberId);
-                    const isSubsidy = splitExpenses.some(
-                      (e) =>
-                        e.type === "SUBSIDY" && e.targetMemberId === memberId,
-                    );
-                    return (
-                      <div
-                        key={memberId}
-                        className="p-3 rounded-lg border bg-card shadow-xs space-y-2"
-                      >
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-sm">
-                                {member?.name || "Unknown"}
-                              </span>
-                              <Badge
-                                variant="outline"
-                                className={
-                                  isSubsidy
-                                    ? "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-300 text-[11px]"
-                                    : "text-[11px]"
-                                }
-                              >
-                                {isSubsidy
-                                  ? "⭐ Nhà tài trợ / Trợ giá"
-                                  : "Thu riêng"}
-                              </Badge>
-                            </div>
-                            {member?.nickname && (
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                ({member.nickname})
-                              </p>
-                            )}
+                                  } else {
+                                    next.add(member.id);
+                                  }
+                                  return next;
+                                });
+                              }}
+                            >
+                              Khác %
+                            </Button>
                           </div>
-                          <span className="font-bold text-primary">
-                            {share.totalAmount.toLocaleString()}đ
+
+                          {/* Custom % input */}
+                          {isCustom && (
+                            <div className="relative">
+                              <Percent className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                              <Input
+                                type="number"
+                                min={1}
+                                max={300}
+                                placeholder="Nhập % (vd: 40 hoặc 150)"
+                                value={member.percent ?? ""}
+                                onChange={(e) => {
+                                  const val =
+                                    e.target.value === ""
+                                      ? undefined
+                                      : parseInt(e.target.value, 10);
+                                  handleMemberPercentChange(
+                                    team.id,
+                                    member.id,
+                                    val,
+                                  );
+                                }}
+                                className="pl-8 pr-8 h-8 text-xs"
+                              />
+                              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-medium">
+                                %
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Reason input when reduced or custom */}
+                          {((typeof member.percent === "number" &&
+                            member.percent !== 100) ||
+                            isCustom) && (
+                            <div className="relative">
+                              <MessageSquarePlus className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                              <Input
+                                type="text"
+                                placeholder={
+                                  usesTeams
+                                    ? "Lý do (vd: đá 1 hiệp, về sớm)"
+                                    : "Lý do (vd: về sớm, chơi nửa buổi)"
+                                }
+                                value={member.reason || ""}
+                                onChange={(e) =>
+                                  handleMemberReasonChange(
+                                    team.id,
+                                    member.id,
+                                    e.target.value,
+                                  )
+                                }
+                                className="pl-8 h-8 text-xs"
+                              />
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+
+  const externalSection = (() => {
+      const activeMemberIds = new Set(
+        activeTeams.flatMap((t) => t.members.map((m) => m.id)),
+      );
+      const externalShares = Object.entries(calculatedShares).filter(
+        ([memberId, share]) =>
+          !activeMemberIds.has(memberId) && share.totalAmount > 0,
+      );
+
+      if (externalShares.length === 0) return null;
+
+      return (
+        <Card className="mb-6 shadow-card border-amber-300/80 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2 text-amber-800 dark:text-amber-300">
+              <Sparkles className="h-4 w-4" />
+              Khoản thu Trợ giá & Thu riêng ngoài đội ({externalShares.length})
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Thành viên dưới đây <strong>không cần kéo vào đội / không tham gia đá bóng</strong>. Họ chỉ nhận hóa đơn đóng tiền trợ giá hoặc khoản đòi riêng tương ứng.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {externalShares.map(([memberId, share]) => {
+                const member = allMembers.find((m) => m.id === memberId);
+                const isSubsidy = splitExpenses.some(
+                  (e) =>
+                    e.type === "SUBSIDY" && e.targetMemberId === memberId,
+                );
+                return (
+                  <div
+                    key={memberId}
+                    className="p-3 rounded-lg border bg-card shadow-xs space-y-2"
+                  >
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-sm">
+                            {member?.name || "Unknown"}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={
+                              isSubsidy
+                                ? "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-300 text-[11px]"
+                                : "text-[11px]"
+                            }
+                          >
+                            {isSubsidy
+                              ? "⭐ Nhà tài trợ / Trợ giá"
+                              : "Thu riêng"}
+                          </Badge>
+                        </div>
+                        {member?.nickname && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            ({member.nickname})
+                          </p>
+                        )}
+                      </div>
+                      <span className="font-bold text-primary">
+                        {share.totalAmount.toLocaleString()}đ
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-muted-foreground border-t pt-1.5 space-y-1">
+                      {share.details.map((detail, idx) => (
+                        <div
+                          key={idx}
+                          className="flex justify-between gap-2"
+                        >
+                          <span className="truncate">
+                            {detail.description}:
+                          </span>
+                          <span className="font-medium text-foreground shrink-0">
+                            {detail.amount.toLocaleString()}đ
                           </span>
                         </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      );
+    })();
 
-                        <div className="text-xs text-muted-foreground border-t pt-1.5 space-y-1">
-                          {share.details.map((detail, idx) => (
-                            <div
-                              key={idx}
-                              className="flex justify-between gap-2"
-                            >
-                              <span className="truncate">
-                                {detail.description}:
-                              </span>
-                              <span className="font-medium text-foreground shrink-0">
-                                {detail.amount.toLocaleString()}đ
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })()}
+  const templateLinks = (
+    <>
+    <DropdownMenuItem
+      onSelect={() => {
+        setScheduleModalTab("templates");
+        setIsScheduleModalOpen(true);
+      }}
+    >
+      Quản lý mẫu
+    </DropdownMenuItem>
+    <DropdownMenuItem
+      onSelect={() => {
+        setScheduleModalTab("schedules");
+        setIsScheduleModalOpen(true);
+      }}
+    >
+      Lịch tự động
+    </DropdownMenuItem>
+    </>
+  );
 
-        <div className="sticky bottom-0 z-10 grid grid-cols-2 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border bg-background/95 backdrop-blur p-3 shadow-lg">
-          {matchId && hasPaidShares ? (
-            <p className="col-span-2 w-full text-xs sm:text-sm text-amber-700 dark:text-amber-400">
-              Đã có người thanh toán nên không thể tính lại hóa đơn.
-            </p>
-          ) : null}
-          {/* Nhóm 1: Tiện ích sao chép Link theo ngữ cảnh */}
-          <div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-2 [&_button]:w-full sm:[&_button]:w-auto [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10 [&_button]:text-xs sm:[&_button]:text-sm">
-            {existingStatus === "PUBLISHED" || existingStatus === "COMPLETED" ? (
-              <TooltipProvider delayDuration={150}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        copyLink(
-                          `${window.location.origin}${groupPath("public/pay")}`,
-                          "Link thanh toán chung đã được sao chép.",
-                        )
-                      }
-                      disabled={isSaving}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <Copy className="h-4 w-4 mr-1.5" />
-                      Link thanh toán
+  return (
+    <div>
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-4">
+          <PageHeader
+            title={
+              usesTeams
+                ? matchId
+                  ? "Chỉnh sửa trận đấu"
+                  : "Tạo trận đấu mới"
+                : matchId
+                  ? "Chỉnh sửa buổi cầu lông"
+                  : "Tạo buổi cầu lông"
+            }
+            description={
+              matchId
+                ? `${date.split("-").reverse().join("/")} · ${time}`
+                : usesTeams
+                  ? "Phân chia đội và tính tiền tự động"
+                  : "Chọn người tham gia và chia chi phí buổi cầu lông"
+            }
+            actions={
+              <>
+                {existingStatus === "PUBLISHED" || existingStatus === "COMPLETED" ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isSaving}
+                    title="Sao chép đường link thanh toán chung (/public/pay) để gửi cho thành viên"
+                    onClick={() =>
+                      copyLink(
+                        `${window.location.origin}${groupPath("public/pay")}`,
+                        "Link thanh toán chung đã được sao chép.",
+                      )
+                    }
+                  >
+                    <Copy className="h-4 w-4 mr-1.5" />
+                    Link thanh toán
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isSaving}
+                    title="Sao chép đường link điểm danh (/public/attendance) của buổi chơi này"
+                    onClick={() =>
+                      copyLink(
+                        `${window.location.origin}${groupPath("public/attendance")}`,
+                        "Link điểm danh đã được sao chép.",
+                      )
+                    }
+                  >
+                    <LinkIcon className="h-4 w-4 mr-1.5" />
+                    Link điểm danh
+                  </Button>
+                )}
+              {matchId && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" aria-label="Mẫu và lịch">
+                      <MoreHorizontal className="h-4 w-4" />
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p>
-                      Sao chép đường link thanh toán chung (/public/pay) để gửi cho thành viên
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            ) : (
-              <TooltipProvider delayDuration={150}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        copyLink(
-                          `${window.location.origin}${groupPath("public/attendance")}`,
-                          "Link điểm danh đã được sao chép.",
-                        )
-                      }
-                      disabled={isSaving}
-                      className="text-blue-600 border-blue-200 hover:bg-blue-50 dark:hover:bg-blue-950/40"
-                    >
-                      <LinkIcon className="h-4 w-4 mr-1.5" />
-                      Link điểm danh
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p>
-                      Sao chép đường link điểm danh (/public/attendance) của buổi chơi này
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            )}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem disabled={isBusy} onSelect={openSaveTemplate}>
+                      Lưu mẫu
+                    </DropdownMenuItem>
+                    {templates.map((tpl) => (
+                      <DropdownMenuItem key={tpl.id} onSelect={() => handleSelectSource(tpl.id)}>
+                        Điền theo mẫu "{tpl.name}"
+                      </DropdownMenuItem>
+                    ))}
+                    {templateLinks}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              </>
+            }
+          />
+        </div>
 
+        {/* Where a new match's values come from, and saving them as a template */}
+        {!matchId && (
+        <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
+          <span className="text-sm text-muted-foreground">Đang điền theo</span>
+          <Select
+            value={prefillSource || "none"}
+            onValueChange={handleSelectSource}
+          >
+            <SelectTrigger className="h-9 w-full sm:w-64" aria-label="Đang điền theo">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none" disabled>Chọn mẫu</SelectItem>
+              {lastConfig && <SelectItem value="last">Trận gần nhất</SelectItem>}
+              {templates.map((tpl) => (
+                <SelectItem key={tpl.id} value={tpl.id}>
+                  {tpl.isDefault ? `${tpl.name} (mặc định)` : tpl.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={openSaveTemplate} disabled={isBusy}>
+              <Save className="mr-1.5 h-4 w-4" />
+              Lưu mẫu
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" aria-label="Thêm thao tác với mẫu">
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {templateLinks}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
+        </div>
+        )}
 
-          {/* Nhóm 2: Thao tác buổi chơi & Tính tiền */}
-          <div className="contents sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-2 [&_button]:w-full sm:[&_button]:w-auto [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10 [&_button]:text-xs sm:[&_button]:text-sm">
+        <Dialog open={isSaveTemplateOpen} onOpenChange={setIsSaveTemplateOpen}>
+          <DialogContent className={cn("max-w-md", SHEET_ON_PHONE)}>
+            <DialogHeader>
+              <DialogTitle>Lưu mẫu</DialogTitle>
+              <DialogDescription>
+                Lưu sân, giờ đá, chi phí, người trả, cài đặt điểm danh, tên đội và
+                tỷ lệ chia. Không lưu cầu thủ.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              {selectedTemplate && (
+                <RadioGroup
+                  value={templateSaveMode}
+                  onValueChange={(value) => {
+                    setTemplateSaveMode(value as "overwrite" | "new");
+                    setIsDefaultTemplate(value === "overwrite" && Boolean(selectedTemplate.isDefault));
+                  }}
+                >
+                  <Label className="flex cursor-pointer items-center gap-2 font-normal">
+                    <RadioGroupItem value="overwrite" />
+                    Ghi đè mẫu "{selectedTemplate.name}"
+                  </Label>
+                  <Label className="flex cursor-pointer items-center gap-2 font-normal">
+                    <RadioGroupItem value="new" />
+                    Tạo mẫu mới
+                  </Label>
+                </RadioGroup>
+              )}
+              {templateSaveMode === "new" || !selectedTemplate ? (
+                <div className="space-y-2">
+                  <Label htmlFor="tpl-name">Tên mẫu</Label>
+                  <Input
+                    id="tpl-name"
+                    placeholder="VD: Sân Celadon tối thứ 5"
+                    value={newTemplateName}
+                    onChange={(e) => setNewTemplateName(e.target.value)}
+                  />
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Lịch tự động của mẫu được giữ nguyên.
+                </p>
+              )}
+              <Label className="flex cursor-pointer items-center gap-2 font-normal">
+                <Checkbox
+                  checked={isDefaultTemplate}
+                  onCheckedChange={(c) => setIsDefaultTemplate(Boolean(c))}
+                />
+                Dùng làm mặc định cho trận mới
+              </Label>
+            </div>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setIsSaveTemplateOpen(false)}>
+                Hủy
+              </Button>
+              <Button
+                onClick={handleSaveTemplate}
+                disabled={
+                  isSavingTemplate ||
+                  ((templateSaveMode === "new" || !selectedTemplate) && !newTemplateName.trim())
+                }
+              >
+                {isSavingTemplate && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Lưu mẫu
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {matchId ? (
+          <>
+            {opponentSection}
+            {playerSection}
+            {externalSection}
+            {expenseSection}
+            {infoSection}
+            {teamNameSection}
+            {venueSection}
+          </>
+        ) : (
+          <>
+            {infoSection}
+            {venueSection}
+            {expenseSection}
+            {teamNameSection}
+            {opponentSection}
+            {playerSection}
+            {externalSection}
+          </>
+        )}
+
+        <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 rounded-xl border bg-background/95 backdrop-blur p-3 shadow-lg sm:items-center sm:justify-end [&_button]:h-auto [&_button]:min-h-10 [&_button]:whitespace-normal">
             {!matchId && (
               <>
                 <TooltipProvider delayDuration={150}>
@@ -4320,6 +4092,7 @@ const SetupMatch = () => {
                         onClick={() => void handleCreateMatch(false)}
                         disabled={isBusy}
                         variant="outline"
+                        className="w-full sm:w-auto"
                       >
                         {isCreatingWithoutAttendance ? (
                           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -4347,7 +4120,7 @@ const SetupMatch = () => {
                         onClick={() => void handleCreateMatch(true)}
                         disabled={isBusy}
                         variant="default"
-                        className="col-span-2 sm:col-span-1 bg-blue-600 hover:bg-blue-700 text-white font-medium"
+                        className="order-[-1] w-full font-medium sm:order-none sm:w-auto"
                       >
                         {isCreatingWithAttendance ? (
                           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -4372,20 +4145,40 @@ const SetupMatch = () => {
 
             {matchId && (
               <>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" aria-label="Thao tác khác với trận" disabled={isBusy}>
+                      <MoreHorizontal className="h-4 w-4" />
+                      <span className="sr-only">Thao tác khác</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="max-w-[280px]">
+                    <DropdownMenuItem
+                      disabled={isBusy || hasPaidShares}
+                      onSelect={() => void handleSave(false)}
+                      className="flex-col items-start"
+                    >
+                      <span>Chỉ tính tiền (nháp)</span>
+                      <span className="text-xs text-muted-foreground">Chốt chia tiền để kiểm tra, chưa công khai</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
                 <TooltipProvider delayDuration={150}>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
                         onClick={handleUpdateMatchConfig}
                         disabled={isBusy}
-                        variant="secondary"
+                        variant={hasPaidShares ? "default" : "outline"}
+                        className="flex-1 sm:flex-none"
                       >
                         {isUpdatingConfig ? (
                           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                         ) : (
                           <Save className="h-4 w-4 mr-2" />
                         )}
-                        Lưu thay đổi trận đấu
+                        Lưu thay đổi
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent className="max-w-[280px]">
@@ -4399,34 +4192,12 @@ const SetupMatch = () => {
                 <TooltipProvider delayDuration={150}>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <span>
-                        <Button
-                          onClick={() => void handleSave(false)}
-                          variant="outline"
-                          disabled={isBusy || hasPaidShares}
-                        >
-                          Chỉ tính tiền (nháp)
-                        </Button>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-[280px]">
-                      <p>
-                        {hasPaidShares
-                          ? "Trận đấu đã có thành viên thanh toán tiền. Không thể tính lại hóa đơn."
-                          : "Chốt chia tiền cho từng người trong trận này và lưu bản nháp (COMPLETED) để kiểm tra nội bộ, chưa gửi link đòi tiền"}
-                      </p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-
-                <TooltipProvider delayDuration={150}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span>
+                      <span className="order-[-1] w-full sm:order-none sm:w-auto">
                         <Button
                           onClick={() => void handleSave(true)}
                           disabled={isBusy || hasPaidShares}
-                          className="bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white shadow font-medium"
+                          variant={hasPaidShares ? "outline" : "default"}
+                          className="w-full font-medium sm:w-auto"
                         >
                           {isSaving ? (
                             <>
@@ -4450,11 +4221,16 @@ const SetupMatch = () => {
                 </TooltipProvider>
               </>
             )}
-          </div>
+          {matchId && hasPaidShares ? (
+            <p className="order-[-2] w-full text-xs sm:mr-auto sm:w-auto sm:text-sm text-amber-700 dark:text-amber-400">
+              Đã có người thanh toán nên không thể tính lại hóa đơn.
+            </p>
+          ) : null}
         </div>
       </div>
       <MatchScheduleModal
         isOpen={isScheduleModalOpen}
+        initialTab={scheduleModalTab}
         onClose={() => {
           setIsScheduleModalOpen(false);
           void loadTemplates();

@@ -95,10 +95,11 @@ async function createMatchFromTemplate({ db, FieldValue, groupId, templateId, cr
     createdAt: FieldValue.serverTimestamp(),
     createdSource: "automated_schedule",
     createdBy: creatorUid,
+    // Line-ups come from attendance, so players stored in older templates are not copied.
     teamsConfig: (templateData.teamsConfig || [
-      { id: "A", name: "Đội A", percent: 50, members: [] },
-      { id: "B", name: "Đội B", percent: 50, members: [] },
-    ]),
+      { id: "A", name: "Đội A", percent: 50 },
+      { id: "B", name: "Đội B", percent: 50 },
+    ]).map((team) => ({ ...team, members: [] })),
   };
 
   await matchRef.set(newMatch);

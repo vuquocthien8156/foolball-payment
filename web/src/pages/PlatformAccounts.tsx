@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { apiRequest } from "@/lib/api";
 import { toast } from "@/hooks/use-toast";
 import { PlatformAccount } from "@/hooks/usePlatformAccount";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -213,12 +214,12 @@ const PlatformAccounts = () => {
   };
 
   return <main className="container max-w-5xl py-8 space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <Link to="/platform" className="text-sm underline">Nhóm của tôi</Link>
-        <h1 className="text-2xl font-bold">Tài khoản nền tảng</h1>
-      </div>
-      <Button onClick={() => { setPassword(""); setRole("user"); setOpen(true); }}>Tạo tài khoản</Button>
+    <div className="space-y-2">
+      <Link to="/platform" className="text-sm underline">Nhóm của tôi</Link>
+      <PageHeader
+        title="Tài khoản nền tảng"
+        actions={<Button onClick={() => { setPassword(""); setRole("user"); setOpen(true); }}>Tạo tài khoản</Button>}
+      />
     </div>
     {createdAccount && <section className="rounded-lg border p-4 space-y-4" aria-label="Thông tin đăng nhập">
       <p>Gửi đường dẫn và email cho người dùng. Chia sẻ mật khẩu riêng.</p>

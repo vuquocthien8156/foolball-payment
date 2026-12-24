@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Gift, Percent, Users2 } from "lucide-react";
+import { ChevronDown, Gift, Percent, Users2 } from "lucide-react";
 
 interface BillFormProps {
   members: BillMember[];
@@ -35,6 +35,16 @@ export function BillForm({ members, busy, recurring = false, initial, onSave }: 
   });
 
   const [hasSubsidy, setHasSubsidy] = useState<boolean>(() => Boolean(initial?.subsidy && initial.subsidy.amountVnd > 0));
+  // Opened once when editing a charge that already uses one of these settings.
+  const [advancedOpen] = useState<boolean>(() =>
+    Boolean(
+      initial &&
+        (initial.splitMode === "percentage" ||
+          initial.subsidy?.amountVnd ||
+          initial.settlementMode === "net_offset" ||
+          (initial.reminderMode && initial.reminderMode !== "default")),
+    ),
+  );
   const [subsidyInput, setSubsidyInput] = useState<BillSubsidy>(() => initial?.subsidy || {
     amountVnd: 0,
     sponsorName: "",
@@ -259,296 +269,6 @@ export function BillForm({ members, busy, recurring = false, initial, onSave }: 
         </select>
       </div>
 
-      {/* Split Mode Selector (Chia đều vs Theo %) */}
-      <div className="space-y-3 rounded-lg border p-4 bg-card/60">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label className="text-sm font-medium flex items-center gap-2">
-            <Percent className="h-4 w-4 text-primary" />
-            Hình thức phân bổ khoản thu
-          </Label>
-          {currentSplitMode === "percentage" && count > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleResetEqualPercentages}
-              className="h-7 text-xs"
-            >
-              Chia đều lại 100%
-            </Button>
-          )}
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label
-            className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
-              currentSplitMode === "equal" ? "border-primary bg-primary/5" : "bg-card"
-            }`}
-          >
-            <input
-              type="radio"
-              name="splitMode"
-              className="mt-1"
-              checked={currentSplitMode === "equal"}
-              onChange={() => handleSetSplitMode("equal")}
-            />
-            <div>
-              <p className="text-sm font-medium flex items-center gap-1.5">
-                <Users2 className="h-3.5 w-3.5" />
-                Chia đều (Mặc định)
-              </p>
-              <p className="text-xs text-muted-foreground">Tất cả mọi người đóng số tiền bằng nhau.</p>
-            </div>
-          </label>
-          <label
-            className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
-              currentSplitMode === "percentage" ? "border-primary bg-primary/5" : "bg-card"
-            }`}
-          >
-            <input
-              type="radio"
-              name="splitMode"
-              className="mt-1"
-              checked={currentSplitMode === "percentage"}
-              onChange={() => handleSetSplitMode("percentage")}
-            />
-            <div>
-              <p className="text-sm font-medium flex items-center gap-1.5">
-                <Percent className="h-3.5 w-3.5" />
-                Tùy chỉnh theo % (Người nhiều, người ít)
-              </p>
-              <p className="text-xs text-muted-foreground">Cài đặt tỷ lệ % đóng góp cho từng thành viên.</p>
-            </div>
-          </label>
-        </div>
-
-        {/* Percentage Input List if percentage mode is selected */}
-        {currentSplitMode === "percentage" && count > 0 && (
-          <div className="mt-3 space-y-2.5 pt-3 border-t">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Nhập tỷ lệ % cho từng thành viên:</span>
-              <span className={`font-semibold ${Math.abs(totalPercentage - 100) < 0.05 ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>
-                Tổng tỷ lệ: {totalPercentage.toFixed(1)}% / 100%
-              </span>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {input.participantIds.map((id) => {
-                const member = members.find((m) => m.id === id);
-                const currentPct = percentages[id] ?? 0;
-                const memberPreview = previewShares.find((p) => p.id === id);
-                return (
-                  <div key={id} className="flex items-center justify-between gap-3 rounded-md border p-2.5 bg-background">
-                    <span className="text-xs font-medium truncate min-w-0">{member?.name || id}</span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs text-muted-foreground">{formatVnd(memberPreview?.amountVnd || 0)}</span>
-                      <div className="relative w-20">
-                        <Input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step={0.1}
-                          value={currentPct}
-                          onChange={(e) => handlePercentageChange(id, Number(e.target.value))}
-                          className="h-8 pr-6 text-right text-xs"
-                        />
-                        <span className="absolute right-2 top-2 text-xs text-muted-foreground pointer-events-none">%</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {Math.abs(totalPercentage - 100) >= 0.05 && (
-              <p className="text-xs text-destructive">
-                ⚠️ Tổng tỷ lệ phần trăm phải bằng đúng 100% (Hiện đang là {totalPercentage.toFixed(1)}%).
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Sponsorship / Subsidy Section */}
-      <div className="space-y-3 rounded-lg border p-4 bg-card/60">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="has-subsidy" className="text-sm font-medium flex items-center gap-2 cursor-pointer">
-            <Gift className="h-4 w-4 text-amber-500" />
-            Có tài trợ / trợ giá (Công ty, quỹ nhóm, cá nhân...)
-          </Label>
-          <input
-            id="has-subsidy"
-            type="checkbox"
-            checked={hasSubsidy}
-            onChange={(e) => setHasSubsidy(e.target.checked)}
-            className="h-4 w-4 rounded border-gray-300"
-          />
-        </div>
-
-        {hasSubsidy && (
-          <div className="space-y-3 pt-3 border-t">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="subsidy-amount" className="text-xs">Số tiền tài trợ (VND)</Label>
-                <Input
-                  id="subsidy-amount"
-                  type="number"
-                  min={1}
-                  max={amount}
-                  value={subsidyInput.amountVnd || ""}
-                  onChange={(e) => setSubsidyInput((prev) => ({ ...prev, amountVnd: Number(e.target.value) }))}
-                  placeholder="VD: 100000"
-                  className="mt-1 text-sm"
-                  required
-                />
-              </div>
-              <div>
-                <Label htmlFor="sponsor-name" className="text-xs">Tên nhà tài trợ / Nguồn trợ giá</Label>
-                <Input
-                  id="sponsor-name"
-                  value={subsidyInput.sponsorName || ""}
-                  onChange={(e) => setSubsidyInput((prev) => ({ ...prev, sponsorName: e.target.value }))}
-                  placeholder="VD: Quỹ nhóm, Công ty tài trợ..."
-                  className="mt-1 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs">Phạm vi áp dụng tài trợ</Label>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className={`flex items-center gap-2 rounded-md border p-2.5 cursor-pointer text-xs ${!subsidyInput.targetMemberId ? "border-primary bg-primary/5" : "bg-card"}`}>
-                  <input
-                    type="radio"
-                    name="subsidyScope"
-                    checked={!subsidyInput.targetMemberId}
-                    onChange={() => setSubsidyInput((prev) => ({ ...prev, targetMemberId: undefined }))}
-                  />
-                  <span>Trừ vào tiền chung (Mọi người cùng được giảm)</span>
-                </label>
-                <label className={`flex items-center gap-2 rounded-md border p-2.5 cursor-pointer text-xs ${subsidyInput.targetMemberId ? "border-primary bg-primary/5" : "bg-card"}`}>
-                  <input
-                    type="radio"
-                    name="subsidyScope"
-                    checked={Boolean(subsidyInput.targetMemberId)}
-                    onChange={() => setSubsidyInput((prev) => ({ ...prev, targetMemberId: input.participantIds[0] || "" }))}
-                  />
-                  <span>Tài trợ riêng cho 1 thành viên cụ thể</span>
-                </label>
-              </div>
-
-              {subsidyInput.targetMemberId && (
-                <div className="mt-2">
-                  <select
-                    className="flex h-9 w-full rounded-md border bg-background px-3 text-xs"
-                    value={subsidyInput.targetMemberId}
-                    onChange={(e) => setSubsidyInput((prev) => ({ ...prev, targetMemberId: e.target.value }))}
-                  >
-                    {active
-                      .filter((member) => input.participantIds.includes(member.id))
-                      .map((member) => (
-                        <option key={member.id} value={member.id}>
-                          Tài trợ cho: {member.name}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Settlement Mode */}
-      <div className="space-y-2">
-        <Label>Hình thức đối soát thanh toán</Label>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${input.settlementMode !== "net_offset" ? "border-primary bg-primary/5" : "bg-card"}`}>
-            <input
-              type="radio"
-              name="settlementMode"
-              className="mt-1"
-              checked={input.settlementMode !== "net_offset"}
-              onChange={() => setField("settlementMode", "full_collection")}
-            />
-            <div>
-              <p className="text-sm font-medium">Thu đủ 100% rồi hoàn trả</p>
-              <p className="text-xs text-muted-foreground">Tất cả thành viên đều đóng tiền phần mình để đối soát tròn tiền.</p>
-            </div>
-          </label>
-          <label className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${input.settlementMode === "net_offset" ? "border-primary bg-primary/5" : "bg-card"}`}>
-            <input
-              type="radio"
-              name="settlementMode"
-              className="mt-1"
-              checked={input.settlementMode === "net_offset"}
-              onChange={() => setField("settlementMode", "net_offset")}
-            />
-            <div>
-              <p className="text-sm font-medium">Khấu trừ phần người ứng</p>
-              <p className="text-xs text-muted-foreground">Người ứng không cần đóng tiền, chỉ thu phần của các thành viên còn lại.</p>
-            </div>
-          </label>
-        </div>
-      </div>
-
-      {/* Reminder mode */}
-      <div className="space-y-2">
-        <Label>Chế độ nhắc nợ Telegram cho khoản thu này</Label>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${(!input.reminderMode || input.reminderMode === "default") ? "border-primary bg-primary/5" : "bg-card"}`}>
-            <input
-              type="radio"
-              name="reminderMode"
-              className="mt-0.5"
-              checked={!input.reminderMode || input.reminderMode === "default"}
-              onChange={() => setField("reminderMode", "default")}
-            />
-            <div>
-              <p className="font-medium text-sm">Theo mặc định của nhóm</p>
-              <p className="text-muted-foreground">Dùng chế độ thông báo chung được cài đặt trong nhóm.</p>
-            </div>
-          </label>
-          <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${input.reminderMode === "bill_only" ? "border-primary bg-primary/5" : "bg-card"}`}>
-            <input
-              type="radio"
-              name="reminderMode"
-              className="mt-0.5"
-              checked={input.reminderMode === "bill_only"}
-              onChange={() => setField("reminderMode", "bill_only")}
-            />
-            <div>
-              <p className="font-medium text-sm">Chỉ gửi 1 lần khi có Bill</p>
-              <p className="text-muted-foreground">Chỉ báo lúc mở bill (kèm nợ cũ), không gửi nhắc lặp lại.</p>
-            </div>
-          </label>
-          <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${input.reminderMode === "full" ? "border-primary bg-primary/5" : "bg-card"}`}>
-            <input
-              type="radio"
-              name="reminderMode"
-              className="mt-0.5"
-              checked={input.reminderMode === "full"}
-              onChange={() => setField("reminderMode", "full")}
-            />
-            <div>
-              <p className="font-medium text-sm">Nhắc nhở đầy đủ</p>
-              <p className="text-muted-foreground">Gửi lúc mở bill + ngày đến hạn + nhắc quá hạn 3 ngày.</p>
-            </div>
-          </label>
-          <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${input.reminderMode === "none" ? "border-primary bg-primary/5" : "bg-card"}`}>
-            <input
-              type="radio"
-              name="reminderMode"
-              className="mt-0.5"
-              checked={input.reminderMode === "none"}
-              onChange={() => setField("reminderMode", "none")}
-            />
-            <div>
-              <p className="font-medium text-sm">Tắt thông báo</p>
-              <p className="text-muted-foreground">Không gửi bất kỳ tin nhắn Telegram tự động nào.</p>
-            </div>
-          </label>
-        </div>
-      </div>
-
       {recurring ? (
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
@@ -574,6 +294,314 @@ export function BillForm({ members, busy, recurring = false, initial, onSave }: 
           <div><Label htmlFor="bill-hour">Giờ nhắc (giờ VN)</Label><Input id="bill-hour" type="number" min={0} max={23} value={input.reminderHour ?? 9} onChange={(event) => setField("reminderHour", Number(event.target.value))} required /></div>
         </div>
       )}
+
+      <details
+        className="group rounded-lg border"
+        open={advancedOpen}
+        onInvalidCapture={(event) => {
+          event.currentTarget.open = true;
+        }}
+      >
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          <span>
+            Nâng cao
+            <span className="block text-xs font-normal text-muted-foreground">Cách chia, tài trợ, đối soát, nhắc nợ</span>
+          </span>
+          {!isPercentageValid ? <span className="ml-auto text-xs text-destructive">Tỷ lệ % chưa đủ 100</span> : null}
+          <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-5 border-t p-4">
+          {/* Split Mode Selector (Chia đều vs Theo %) */}
+          <div className="space-y-3 rounded-lg border p-4 bg-card/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label className="text-sm font-medium flex items-center gap-2">
+                <Percent className="h-4 w-4 text-primary" />
+                Hình thức phân bổ khoản thu
+              </Label>
+              {currentSplitMode === "percentage" && count > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetEqualPercentages}
+                  className="h-7 text-xs"
+                >
+                  Chia đều lại 100%
+                </Button>
+              )}
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label
+                className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
+                  currentSplitMode === "equal" ? "border-primary bg-primary/5" : "bg-card"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="splitMode"
+                  className="mt-1"
+                  checked={currentSplitMode === "equal"}
+                  onChange={() => handleSetSplitMode("equal")}
+                />
+                <div>
+                  <p className="text-sm font-medium flex items-center gap-1.5">
+                    <Users2 className="h-3.5 w-3.5" />
+                    Chia đều (Mặc định)
+                  </p>
+                  <p className="text-xs text-muted-foreground">Tất cả mọi người đóng số tiền bằng nhau.</p>
+                </div>
+              </label>
+              <label
+                className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
+                  currentSplitMode === "percentage" ? "border-primary bg-primary/5" : "bg-card"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="splitMode"
+                  className="mt-1"
+                  checked={currentSplitMode === "percentage"}
+                  onChange={() => handleSetSplitMode("percentage")}
+                />
+                <div>
+                  <p className="text-sm font-medium flex items-center gap-1.5">
+                    <Percent className="h-3.5 w-3.5" />
+                    Tùy chỉnh theo % (Người nhiều, người ít)
+                  </p>
+                  <p className="text-xs text-muted-foreground">Cài đặt tỷ lệ % đóng góp cho từng thành viên.</p>
+                </div>
+              </label>
+            </div>
+
+            {/* Percentage Input List if percentage mode is selected */}
+            {currentSplitMode === "percentage" && count > 0 && (
+              <div className="mt-3 space-y-2.5 pt-3 border-t">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Nhập tỷ lệ % cho từng thành viên:</span>
+                  <span className={`font-semibold ${Math.abs(totalPercentage - 100) < 0.05 ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>
+                    Tổng tỷ lệ: {totalPercentage.toFixed(1)}% / 100%
+                  </span>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {input.participantIds.map((id) => {
+                    const member = members.find((m) => m.id === id);
+                    const currentPct = percentages[id] ?? 0;
+                    const memberPreview = previewShares.find((p) => p.id === id);
+                    return (
+                      <div key={id} className="flex items-center justify-between gap-3 rounded-md border p-2.5 bg-background">
+                        <span className="text-xs font-medium truncate min-w-0">{member?.name || id}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs text-muted-foreground">{formatVnd(memberPreview?.amountVnd || 0)}</span>
+                          <div className="relative w-20">
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step={0.1}
+                              value={currentPct}
+                              onChange={(e) => handlePercentageChange(id, Number(e.target.value))}
+                              className="h-8 pr-6 text-right text-xs"
+                            />
+                            <span className="absolute right-2 top-2 text-xs text-muted-foreground pointer-events-none">%</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {Math.abs(totalPercentage - 100) >= 0.05 && (
+                  <p className="text-xs text-destructive">
+                    ⚠️ Tổng tỷ lệ phần trăm phải bằng đúng 100% (Hiện đang là {totalPercentage.toFixed(1)}%).
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Sponsorship / Subsidy Section */}
+          <div className="space-y-3 rounded-lg border p-4 bg-card/60">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="has-subsidy" className="text-sm font-medium flex items-center gap-2 cursor-pointer">
+                <Gift className="h-4 w-4 text-amber-500" />
+                Có tài trợ / trợ giá (Công ty, quỹ nhóm, cá nhân...)
+              </Label>
+              <input
+                id="has-subsidy"
+                type="checkbox"
+                checked={hasSubsidy}
+                onChange={(e) => setHasSubsidy(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300"
+              />
+            </div>
+
+            {hasSubsidy && (
+              <div className="space-y-3 pt-3 border-t">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="subsidy-amount" className="text-xs">Số tiền tài trợ (VND)</Label>
+                    <Input
+                      id="subsidy-amount"
+                      type="number"
+                      min={1}
+                      max={amount}
+                      value={subsidyInput.amountVnd || ""}
+                      onChange={(e) => setSubsidyInput((prev) => ({ ...prev, amountVnd: Number(e.target.value) }))}
+                      placeholder="VD: 100000"
+                      className="mt-1 text-sm"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="sponsor-name" className="text-xs">Tên nhà tài trợ / Nguồn trợ giá</Label>
+                    <Input
+                      id="sponsor-name"
+                      value={subsidyInput.sponsorName || ""}
+                      onChange={(e) => setSubsidyInput((prev) => ({ ...prev, sponsorName: e.target.value }))}
+                      placeholder="VD: Quỹ nhóm, Công ty tài trợ..."
+                      className="mt-1 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Phạm vi áp dụng tài trợ</Label>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label className={`flex items-center gap-2 rounded-md border p-2.5 cursor-pointer text-xs ${!subsidyInput.targetMemberId ? "border-primary bg-primary/5" : "bg-card"}`}>
+                      <input
+                        type="radio"
+                        name="subsidyScope"
+                        checked={!subsidyInput.targetMemberId}
+                        onChange={() => setSubsidyInput((prev) => ({ ...prev, targetMemberId: undefined }))}
+                      />
+                      <span>Trừ vào tiền chung (Mọi người cùng được giảm)</span>
+                    </label>
+                    <label className={`flex items-center gap-2 rounded-md border p-2.5 cursor-pointer text-xs ${subsidyInput.targetMemberId ? "border-primary bg-primary/5" : "bg-card"}`}>
+                      <input
+                        type="radio"
+                        name="subsidyScope"
+                        checked={Boolean(subsidyInput.targetMemberId)}
+                        onChange={() => setSubsidyInput((prev) => ({ ...prev, targetMemberId: input.participantIds[0] || "" }))}
+                      />
+                      <span>Tài trợ riêng cho 1 thành viên cụ thể</span>
+                    </label>
+                  </div>
+
+                  {subsidyInput.targetMemberId && (
+                    <div className="mt-2">
+                      <select
+                        className="flex h-9 w-full rounded-md border bg-background px-3 text-xs"
+                        value={subsidyInput.targetMemberId}
+                        onChange={(e) => setSubsidyInput((prev) => ({ ...prev, targetMemberId: e.target.value }))}
+                      >
+                        {active
+                          .filter((member) => input.participantIds.includes(member.id))
+                          .map((member) => (
+                            <option key={member.id} value={member.id}>
+                              Tài trợ cho: {member.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Settlement Mode */}
+          <div className="space-y-2">
+            <Label>Hình thức đối soát thanh toán</Label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${input.settlementMode !== "net_offset" ? "border-primary bg-primary/5" : "bg-card"}`}>
+                <input
+                  type="radio"
+                  name="settlementMode"
+                  className="mt-1"
+                  checked={input.settlementMode !== "net_offset"}
+                  onChange={() => setField("settlementMode", "full_collection")}
+                />
+                <div>
+                  <p className="text-sm font-medium">Thu đủ 100% rồi hoàn trả</p>
+                  <p className="text-xs text-muted-foreground">Tất cả thành viên đều đóng tiền phần mình để đối soát tròn tiền.</p>
+                </div>
+              </label>
+              <label className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${input.settlementMode === "net_offset" ? "border-primary bg-primary/5" : "bg-card"}`}>
+                <input
+                  type="radio"
+                  name="settlementMode"
+                  className="mt-1"
+                  checked={input.settlementMode === "net_offset"}
+                  onChange={() => setField("settlementMode", "net_offset")}
+                />
+                <div>
+                  <p className="text-sm font-medium">Khấu trừ phần người ứng</p>
+                  <p className="text-xs text-muted-foreground">Người ứng không cần đóng tiền, chỉ thu phần của các thành viên còn lại.</p>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          {/* Reminder mode */}
+          <div className="space-y-2">
+            <Label>Chế độ nhắc nợ Telegram cho khoản thu này</Label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${(!input.reminderMode || input.reminderMode === "default") ? "border-primary bg-primary/5" : "bg-card"}`}>
+                <input
+                  type="radio"
+                  name="reminderMode"
+                  className="mt-0.5"
+                  checked={!input.reminderMode || input.reminderMode === "default"}
+                  onChange={() => setField("reminderMode", "default")}
+                />
+                <div>
+                  <p className="font-medium text-sm">Theo mặc định của nhóm</p>
+                  <p className="text-muted-foreground">Dùng chế độ thông báo chung được cài đặt trong nhóm.</p>
+                </div>
+              </label>
+              <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${input.reminderMode === "bill_only" ? "border-primary bg-primary/5" : "bg-card"}`}>
+                <input
+                  type="radio"
+                  name="reminderMode"
+                  className="mt-0.5"
+                  checked={input.reminderMode === "bill_only"}
+                  onChange={() => setField("reminderMode", "bill_only")}
+                />
+                <div>
+                  <p className="font-medium text-sm">Chỉ gửi 1 lần khi có Bill</p>
+                  <p className="text-muted-foreground">Chỉ báo lúc mở bill (kèm nợ cũ), không gửi nhắc lặp lại.</p>
+                </div>
+              </label>
+              <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${input.reminderMode === "full" ? "border-primary bg-primary/5" : "bg-card"}`}>
+                <input
+                  type="radio"
+                  name="reminderMode"
+                  className="mt-0.5"
+                  checked={input.reminderMode === "full"}
+                  onChange={() => setField("reminderMode", "full")}
+                />
+                <div>
+                  <p className="font-medium text-sm">Nhắc nhở đầy đủ</p>
+                  <p className="text-muted-foreground">Gửi lúc mở bill + ngày đến hạn + nhắc quá hạn 3 ngày.</p>
+                </div>
+              </label>
+              <label className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer text-xs ${input.reminderMode === "none" ? "border-primary bg-primary/5" : "bg-card"}`}>
+                <input
+                  type="radio"
+                  name="reminderMode"
+                  className="mt-0.5"
+                  checked={input.reminderMode === "none"}
+                  onChange={() => setField("reminderMode", "none")}
+                />
+                <div>
+                  <p className="font-medium text-sm">Tắt thông báo</p>
+                  <p className="text-muted-foreground">Không gửi bất kỳ tin nhắn Telegram tự động nào.</p>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+      </details>
 
       {/* Live Preview Card */}
       {count > 0 && amount >= count ? (

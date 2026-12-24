@@ -1020,6 +1020,16 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     const bankOutMatchIds = [];
     const bankLedgerRef = ledgerCol(db).doc();
     const batch = db.batch();
+    // Transfer memo shown in the VietQR dialog, kept so history can be matched with the bank statement.
+    const transferMemo = typeof req.body.transferMemo === "string" && /^[A-Z0-9 ]{1,25}$/.test(req.body.transferMemo)
+      ? req.body.transferMemo
+      : null;
+    const transferTotal = transferMemo && Number.isInteger(req.body.transferTotal) && req.body.transferTotal > 0
+      ? req.body.transferTotal
+      : null;
+    const transferCount = transferMemo
+      ? matchDocs.filter((d) => d.exists && d.data().payoutStatus !== "PAID_OUT").length
+      : null;
     for (const mDoc of matchDocs) {
       if (!mDoc.exists) continue;
       const m = mDoc.data();
@@ -1047,6 +1057,9 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         paidOutAt: FieldValue.serverTimestamp(),
         paidOutBy: req.uid,
         payoutNote: note || (isSuperAdmin ? "Batch settled by Super Admin" : "Settled by Manager"),
+        payoutTransferMemo: transferMemo,
+        payoutTransferTotal: transferTotal,
+        payoutTransferCount: transferCount,
         updatedAt: FieldValue.serverTimestamp(),
         ...(deductFromBank ? { bankLedgerOutId: bankLedgerRef.id, bankLedgerOutAmount: netAmount } : {}),
       });
@@ -1190,6 +1203,8 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         }
 
         const baseGross = getMatchGrossAmount(m);
+        // A later settle from the group screen only replaces payoutNote; hide stale transfer data.
+        const hasTransfer = Boolean(m.payoutTransferMemo && String(m.payoutNote || "").includes(m.payoutTransferMemo));
         history.push({
           id: d.id,
           groupId: gid,
@@ -1207,6 +1222,9 @@ function createPlatformRouter({ db, auth, FieldValue }) {
           paidOutAt: paidOutAtIso,
           paidOutBy: m.paidOutBy || null,
           payoutNote: m.payoutNote || null,
+          payoutTransferMemo: hasTransfer ? m.payoutTransferMemo : null,
+          payoutTransferTotal: hasTransfer ? m.payoutTransferTotal ?? null : null,
+          payoutTransferCount: hasTransfer ? m.payoutTransferCount ?? null : null,
           isRecipientCurrentUser: isCurrentCallerPayer,
           isManagedByCurrentUser: managesThisGroup,
         });

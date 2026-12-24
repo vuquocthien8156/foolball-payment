@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuSeparator,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -54,6 +55,7 @@ import {
   Check,
   ChevronsUpDown,
   MoreHorizontal,
+  ArrowLeft,
   Copy,
   Link as LinkIcon,
   ExternalLink,
@@ -96,7 +98,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
   Dialog,
@@ -129,7 +130,7 @@ import {
   arrayUnion,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { cn, MATCH_TZ, formatMatchDateTime, getMatchTotalAmount } from "@/lib/utils";
+import { cn, MATCH_TZ, formatMatchDateTime, getMatchTotalAmount, SHEET_ON_PHONE } from "@/lib/utils";
 import { aggregateLiveStats, AggregatedStat } from "@/lib/liveStats";
 import { useActionConfigs } from "@/hooks/useActionConfigs";
 import { postApiJson, apiRequest } from "@/lib/api";
@@ -241,16 +242,12 @@ interface MatchListItemProps {
   match: Match;
   isSelected: boolean;
   onSelect: () => void;
-  onDelete: () => void;
-  onEdit: () => void;
 }
 
 const MatchListItem = ({
   match,
   isSelected,
   onSelect,
-  onDelete,
-  onEdit,
 }: MatchListItemProps) => {
   const [stats, setStats] = useState({
     paidAmount: 0,
@@ -399,56 +396,6 @@ const MatchListItem = ({
           )}
         </div>
       </button>
-      <div className="flex items-center flex-shrink-0">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "rounded-full w-8 h-8",
-                isSelected
-                  ? "hover:bg-primary-foreground/10 text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              onClick={(e) => {
-                e.stopPropagation();
-                onEdit();
-              }}
-            >
-              <Pencil className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>Sửa / Tính tiền</p>
-          </TooltipContent>
-        </Tooltip>
-        {(match.isTest || (!isFullyPaid && match.status !== "PUBLISHED")) && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <AlertDialogTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={cn(
-                    "rounded-full w-8 h-8",
-                    isSelected
-                      ? "hover:bg-primary-foreground/10 text-primary-foreground"
-                      : "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
-                  )}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete();
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </AlertDialogTrigger>
-            </TooltipTrigger>
-            <TooltipContent>Xóa trận (bao gồm trận test)</TooltipContent>
-          </Tooltip>
-        )}
-      </div>
     </div>
   );
 };
@@ -469,10 +416,12 @@ const Matches = () => {
   const [isLoadingShares, setIsLoadingShares] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [matchIdToDelete, setMatchIdToDelete] = useState<string | null>(null);
+  const [isPhoneDetailOpen, setIsPhoneDetailOpen] = useState(false);
 
   // Manual payment & history modals
   const [manualPayShare, setManualPayShare] = useState<Share | null>(null);
   const [manualPayReason, setManualPayReason] = useState("");
+  const [isTypingPayReason, setIsTypingPayReason] = useState(false);
   const [isSubmittingManualPay, setIsSubmittingManualPay] = useState(false);
 
   const [manualUnpayShare, setManualUnpayShare] = useState<Share | null>(null);
@@ -664,6 +613,7 @@ const Matches = () => {
       matches.some((m) => m.id === matchId)
     ) {
       setSelectedMatchId(matchId);
+      setIsPhoneDetailOpen(true);
     }
   }, [searchParams, matches]);
 
@@ -942,15 +892,13 @@ const Matches = () => {
     return () => unsubscribe();
   }, [selectedMatchId]);
 
-  const [manualAddMemberId, setManualAddMemberId] = useState<string>("");
-
-  const handleAddAttendance = async () => {
-    if (!selectedMatchId || !manualAddMemberId) return;
+  const handleAddAttendance = async (memberId: string) => {
+    if (!selectedMatchId || !memberId) return;
 
     try {
-      const memberName = members.get(manualAddMemberId) || "Unknown";
+      const memberName = members.get(memberId) || "Unknown";
       await setDoc(
-        doc(db, "matches", selectedMatchId, "attendance", manualAddMemberId),
+        doc(db, "matches", selectedMatchId, "attendance", memberId),
         {
           timestamp: serverTimestamp(),
           memberName: memberName,
@@ -961,7 +909,6 @@ const Matches = () => {
         title: "Thành công",
         description: `Đã thêm điểm danh cho ${memberName}.`,
       });
-      setManualAddMemberId("");
     } catch (error) {
       console.error("Error adding attendance:", error);
       toast({
@@ -1042,6 +989,7 @@ const Matches = () => {
         description: "Đã xóa trận đấu và các khoản phí liên quan.",
       });
       if (selectedMatchId === matchIdToDelete) {
+        setIsPhoneDetailOpen(false);
         const remainingMatches = matches.filter(
           (m) => m.id !== matchIdToDelete,
         );
@@ -1063,12 +1011,13 @@ const Matches = () => {
 
   const openManualPayModal = (share: Share) => {
     setManualPayShare(share);
-    setManualPayReason("Đã nhận tiền mặt");
+    setManualPayReason("");
+    setIsTypingPayReason(false);
   };
 
-  const handleConfirmManualPay = async () => {
+  const handleConfirmManualPay = async (payReason: string) => {
     if (!selectedMatchId || !manualPayShare) return;
-    if (!manualPayReason.trim()) {
+    if (!payReason.trim()) {
       toast({
         variant: "destructive",
         title: "Thiếu lý do",
@@ -1081,7 +1030,7 @@ const Matches = () => {
       const nowIso = new Date().toISOString();
       const actorName = user?.displayName || user?.email || "Admin";
       const actorUid = user?.uid || "unknown";
-      const reason = manualPayReason.trim();
+      const reason = payReason.trim();
 
       await updateDoc(doc(db, "matches", selectedMatchId, "shares", manualPayShare.id), {
         status: "PAID",
@@ -1591,39 +1540,43 @@ const Matches = () => {
   return (
     <div className="h-full min-h-0">
       <div className="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4">
-        <div className="shrink-0">
+        <div className={cn("shrink-0", isPhoneDetailOpen && "hidden lg:block")}>
           <PageHeader
             title="Quản lý Trận đấu"
             actions={
               <>
                 <Button onClick={() => navigate(groupPath("admin/setup"))}>
                   <PlusCircle className="mr-2 h-4 w-4" />
-                  Tạo trận đấu mới
+                  Tạo trận
                 </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setIsScheduleModalOpen(true)}
-                  className="gap-1.5"
-                >
-                  <Calendar className="mr-2 h-4 w-4" />
-                  Lịch tự động & Mẫu
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setIsDebtModalOpen(true);
-                    fetchPendingSharesAcrossAllMatches();
-                  }}
-                >
-                  <DollarSign className="mr-2 h-4 w-4" />
-                  Nợ chưa trả
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="icon" aria-label="Thao tác khác">
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setIsDebtModalOpen(true);
+                        fetchPendingSharesAcrossAllMatches();
+                      }}
+                    >
+                      <DollarSign className="mr-2 h-4 w-4" />
+                      Nợ chưa trả
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setIsScheduleModalOpen(true)}>
+                      <Calendar className="mr-2 h-4 w-4" />
+                      Lịch tự động & mẫu
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </>
             }
           />
         </div>
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(15rem,40%)_minmax(0,1fr)] gap-4 lg:grid-cols-12 lg:grid-rows-1">
-          <div className="min-h-0 min-w-0 lg:col-span-4 xl:col-span-3">
+        <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 lg:grid-cols-12">
+          <div className={cn("min-h-0 min-w-0 lg:col-span-4 xl:col-span-3", isPhoneDetailOpen && "hidden lg:block")}>
             <Card className="flex h-full min-h-0 flex-col shadow-card">
               <CardHeader className="shrink-0 p-3 space-y-2">
                 <div className="flex items-center justify-between">
@@ -1666,117 +1619,25 @@ const Matches = () => {
                     Không có trận đấu nào trong bộ lọc này.
                   </div>
                 ) : (
-                  <AlertDialog
-                    open={!!matchIdToDelete}
-                    onOpenChange={(isOpen) => {
-                      if (!isOpen) {
-                        setMatchIdToDelete(null);
-                        setSendNotificationOnDelete(false);
-                      }
-                    }}
-                  >
                     <div className="space-y-1 p-2">
                       {displayedMatches.map((match) => (
                         <MatchListItem
                           key={match.id}
                           match={match}
                           isSelected={selectedMatchId === match.id}
-                          onSelect={() => setSelectedMatchId(match.id)}
-                          onDelete={() => {
-                            setSendNotificationOnDelete(false);
-                            setMatchIdToDelete(match.id);
+                          onSelect={() => {
+                            setSelectedMatchId(match.id);
+                            setIsPhoneDetailOpen(true);
                           }}
-                          onEdit={() =>
-                            navigate(groupPath(`admin/setup/${match.id}`))
-                          }
                         />
                       ))}
                     </div>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>
-                          Bạn có chắc chắn muốn xóa?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Hành động này không thể hoàn tác. Thao tác này sẽ xóa
-                          vĩnh viễn trận đấu và tất cả dữ liệu thanh toán liên
-                          quan.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-
-                      {(() => {
-                        const targetMatch = matches.find(
-                          (m) => m.id === matchIdToDelete,
-                        );
-                        if (!targetMatch) return null;
-                        const matchDateObj = targetMatch.date
-                          ? typeof targetMatch.date === "string"
-                            ? new Date(targetMatch.date)
-                            : typeof (targetMatch.date as any).toDate ===
-                                "function"
-                              ? (targetMatch.date as any).toDate()
-                              : new Date(targetMatch.date)
-                          : null;
-                        const isPast = matchDateObj
-                          ? matchDateObj.getTime() < Date.now()
-                          : false;
-
-                        return (
-                          <div className="py-2 text-xs text-muted-foreground border-y my-1 space-y-1.5">
-                            <p>
-                              Trận:{" "}
-                              <strong className="text-foreground">
-                                {formatMatchDateTime(targetMatch.date)}
-                              </strong>
-                            </p>
-                            {isPast ? (
-                              <p className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                                💡 Trận đấu trong quá khứ — hệ thống sẽ không gửi thông báo hủy.
-                              </p>
-                            ) : targetMatch.status === "PENDING" ? (
-                              <div className="flex items-center space-x-2 pt-1">
-                                <Checkbox
-                                  id="notify-delete"
-                                  checked={sendNotificationOnDelete}
-                                  onCheckedChange={(checked) =>
-                                    setSendNotificationOnDelete(
-                                      Boolean(checked),
-                                    )
-                                  }
-                                />
-                                <Label
-                                  htmlFor="notify-delete"
-                                  className="text-xs text-foreground font-normal cursor-pointer"
-                                >
-                                  Gửi thông báo hủy trận lên Slack và Push (Mặc định: Tắt)
-                                </Label>
-                              </div>
-                            ) : null}
-                          </div>
-                        );
-                      })()}
-
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Hủy</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={handleDeleteMatch}
-                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                          disabled={isDeleting}
-                        >
-                          {isDeleting && (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          )}{" "}
-                          Xóa
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
                 )}
               </CardContent>
             </Card>
           </div>
           <div
-            className="min-h-0 min-w-0 overflow-y-auto overscroll-contain lg:col-span-8 xl:col-span-9"
+            className={cn("min-h-0 min-w-0 overflow-y-auto overscroll-contain lg:col-span-8 xl:col-span-9", !isPhoneDetailOpen && "hidden lg:block")}
             role="region"
             aria-label="Chi tiết trận đấu"
             tabIndex={0}
@@ -1795,8 +1656,18 @@ const Matches = () => {
               </Card>
             ) : (
               <div>
-                <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background p-3 shadow-xs">
+                <div className="z-10 mb-4 space-y-3 rounded-lg border bg-background p-3 shadow-xs lg:sticky lg:top-0">
                   <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 lg:hidden"
+                      aria-label="Về danh sách trận"
+                      onClick={() => setIsPhoneDetailOpen(false)}
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                    </Button>
+                    <h2 className="text-base font-semibold">Trận ngày {matchDateString}</h2>
                     {/* Status Badge */}
                     {selectedMatch.status === "PUBLISHED" ? (
                       <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 gap-1.5 py-1 px-2.5">
@@ -1820,40 +1691,73 @@ const Matches = () => {
                         Đang điểm danh
                       </Badge>
                     )}
+                  </div>
 
-                    {/* Publish / Unpublish Button */}
-                    {selectedMatch?.status !== "PUBLISHED" ? (
-                      <Button
-                        onClick={() => handleUpdateMatchStatus("PUBLISHED")}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
-                        size="sm"
-                      >
-                        <Send className="h-4 w-4 mr-1.5" />
-                        Công khai bill
-                      </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedMatch.status === "PENDING" ? (
+                      <>
+                        <Button size="sm" onClick={() => navigate(groupPath(`admin/setup/${selectedMatch.id}`))}>
+                          <Calculator className="mr-1.5 h-4 w-4" />
+                          Tính tiền
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            copyLink(
+                              `${window.location.origin}${groupPath("public/attendance")}`,
+                              "Link điểm danh đã được sao chép.",
+                            )
+                          }
+                        >
+                          <LinkIcon className="mr-1.5 h-4 w-4" />
+                          Link điểm danh
+                        </Button>
+                      </>
+                    ) : selectedMatch.status === "COMPLETED" ? (
+                      <>
+                        <Button
+                          size="sm"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                          onClick={() => handleUpdateMatchStatus("PUBLISHED")}
+                        >
+                          <Send className="mr-1.5 h-4 w-4" />
+                          Công khai bill
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => navigate(groupPath(`admin/setup/${selectedMatch.id}`))}
+                        >
+                          <Pencil className="mr-1.5 h-4 w-4" />
+                          Sửa bill
+                        </Button>
+                      </>
                     ) : (
-                      <Button
-                        onClick={() => handleUpdateMatchStatus("COMPLETED")}
-                        variant="outline"
-                        size="sm"
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        <XCircle className="h-4 w-4 mr-1.5" />
-                        Hủy công khai
-                      </Button>
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            copyLink(
+                              `${window.location.origin}${groupPath("public/pay")}`,
+                              "Link thanh toán chung đã được sao chép.",
+                            )
+                          }
+                        >
+                          <Copy className="mr-1.5 h-4 w-4" />
+                          Link thanh toán
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => navigate(groupPath(`admin/setup/${selectedMatch.id}`))}
+                        >
+                          <Pencil className="mr-1.5 h-4 w-4" />
+                          Sửa
+                        </Button>
+                      </>
                     )}
-
-                    {/* Edit & Calculate */}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        navigate(groupPath(`admin/setup/${selectedMatch.id}`))
-                      }
-                    >
-                      <Pencil className="h-4 w-4 mr-1.5" />
-                      Sửa / Tính tiền
-                    </Button>
 
                     {/* Attendance Dialog */}
                     <Dialog
@@ -1866,7 +1770,7 @@ const Matches = () => {
                           Điểm danh ({attendance.size})
                         </Button>
                       </DialogTrigger>
-                      <DialogContent className="max-w-md">
+                      <DialogContent className={cn("max-w-md", SHEET_ON_PHONE)}>
                         <DialogHeader>
                           <DialogTitle>
                             Danh sách điểm danh ({attendance.size})
@@ -1877,13 +1781,9 @@ const Matches = () => {
                             <div className="flex justify-center p-4">
                               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                             </div>
-                          ) : attendance.size === 0 ? (
-                            <div className="text-center p-4 text-muted-foreground">
-                              Chưa có ai điểm danh.
-                            </div>
                           ) : (
                             <>
-                              <div className="flex gap-2 mb-4">
+                              <div className="mb-4">
                                 <Popover
                                   open={manualAddPopoverOpen}
                                   onOpenChange={setManualAddPopoverOpen}
@@ -1895,10 +1795,7 @@ const Matches = () => {
                                       aria-expanded={manualAddPopoverOpen}
                                       className="w-full justify-between font-normal"
                                     >
-                                      {manualAddMemberId
-                                        ? members.get(manualAddMemberId) ||
-                                          "Chọn thành viên..."
-                                        : "Chọn thành viên..."}
+                                      Thêm người điểm danh...
                                       <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                     </Button>
                                   </PopoverTrigger>
@@ -1922,20 +1819,12 @@ const Matches = () => {
                                                 key={id}
                                                 value={name}
                                                 onSelect={() => {
-                                                  setManualAddMemberId(id);
                                                   setManualAddPopoverOpen(
                                                     false,
                                                   );
+                                                  void handleAddAttendance(id);
                                                 }}
                                               >
-                                                <Check
-                                                  className={cn(
-                                                    "mr-2 h-4 w-4",
-                                                    manualAddMemberId === id
-                                                      ? "opacity-100"
-                                                      : "opacity-0",
-                                                  )}
-                                                />
                                                 {name}
                                               </CommandItem>
                                             ))}
@@ -1944,14 +1833,13 @@ const Matches = () => {
                                     </Command>
                                   </PopoverContent>
                                 </Popover>
-                                <Button
-                                  onClick={handleAddAttendance}
-                                  disabled={!manualAddMemberId}
-                                >
-                                  <PlusCircle className="h-4 w-4" />
-                                </Button>
                               </div>
 
+                              {attendance.size === 0 ? (
+                                <p className="p-4 text-center text-muted-foreground">
+                                  Chưa có ai điểm danh.
+                                </p>
+                              ) : (
                               <Table>
                                 <TableHeader>
                                   <TableRow>
@@ -1998,57 +1886,39 @@ const Matches = () => {
                                   )}
                                 </TableBody>
                               </Table>
+                              )}
                             </>
                           )}
                         </div>
                       </DialogContent>
                     </Dialog>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Quick Copy Link Button (Contextual based on match status) */}
-                    {selectedMatch?.status === "PENDING" ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          copyLink(
-                            `${window.location.origin}${groupPath("public/attendance")}`,
-                            "Link điểm danh đã được sao chép.",
-                          )
-                        }
-                        title="Sao chép link điểm danh gửi thành viên"
-                        className="text-blue-600 border-blue-200 hover:bg-blue-50 dark:hover:bg-blue-950/40"
-                      >
-                        <LinkIcon className="mr-1.5 h-4 w-4" />
-                        Link điểm danh
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          copyLink(
-                            `${window.location.origin}${groupPath("public/pay")}`,
-                            "Link thanh toán chung đã được sao chép.",
-                          )
-                        }
-                        title="Sao chép link thanh toán chung gửi thành viên"
-                      >
-                        <Copy className="mr-1.5 h-4 w-4" />
-                        Link thanh toán
-                      </Button>
-                    )}
-
-                    {/* Dropdown Menu */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="outline" size="sm">
-                          <MoreHorizontal className="mr-1.5 h-4 w-4" />
-                          Xem thêm
+                        <Button variant="outline" size="icon" className="ml-auto h-9 w-9" aria-label="Thao tác khác với trận">
+                          <MoreHorizontal className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
+                        {selectedMatch.status === "PUBLISHED" && (
+                          <DropdownMenuItem onSelect={() => handleUpdateMatchStatus("COMPLETED")}>
+                            <XCircle className="mr-2 h-4 w-4" />
+                            Hủy công khai
+                          </DropdownMenuItem>
+                        )}
+                        {selectedMatch.status === "COMPLETED" && (
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              copyLink(
+                                `${window.location.origin}${groupPath("public/pay")}`,
+                                "Link thanh toán chung đã được sao chép.",
+                              )
+                            }
+                          >
+                            <Copy className="mr-2 h-4 w-4" />
+                            Sao chép link thanh toán
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           onSelect={() =>
                             window.open(
@@ -2082,6 +1952,22 @@ const Matches = () => {
                           <Trophy className="mr-2 h-4 w-4" />
                           Vinh danh dạng Poster
                         </DropdownMenuItem>
+                        {(selectedMatch.isTest ||
+                          (!(isFullyPaid && !isLoadingShares) && selectedMatch.status !== "PUBLISHED")) && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="text-destructive focus:text-destructive"
+                              onSelect={() => {
+                                setSendNotificationOnDelete(false);
+                                setMatchIdToDelete(selectedMatch.id);
+                              }}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Xóa trận
+                            </DropdownMenuItem>
+                          </>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
@@ -2829,27 +2715,6 @@ const Matches = () => {
                     </DialogContent>
                   </Dialog>
                 </div>
-                {selectedMatch.status === "PENDING" && (
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-sm text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200">
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-                      <span>
-                        Trận đấu đang ở trạng thái điểm danh, chưa được chốt
-                        tính tiền chia bill.
-                      </span>
-                    </div>
-                    <Button
-                      size="sm"
-                      className="bg-blue-600 hover:bg-blue-700 text-white"
-                      onClick={() =>
-                        navigate(groupPath(`admin/setup/${selectedMatch.id}`))
-                      }
-                    >
-                      <Calculator className="mr-1.5 h-4 w-4" />
-                      Tính tiền ngay
-                    </Button>
-                  </div>
-                )}
                 {/* Money summary: collected and outstanding first. */}
                 <dl className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border shadow-card xl:grid-cols-4">
                   <div className="bg-card p-3">
@@ -2894,65 +2759,6 @@ const Matches = () => {
                     </dd>
                   </div>
                 </dl>
-                <Card className="shadow-card mb-6 bg-muted/30">
-                  <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-                      {selectedMatch.venueName && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm text-muted-foreground">
-                            Sân:
-                          </span>
-                          <span className="font-semibold">
-                            {selectedMatch.venueName}
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-2">
-                        <DollarSign className="h-4 w-4 text-amber-600" />
-                        <span className="text-sm text-muted-foreground">
-                          Người ứng tiền sân:
-                        </span>
-                        <Badge
-                          variant="secondary"
-                          className="bg-amber-100 text-amber-800 hover:bg-amber-100"
-                        >
-                          {selectedMatch.paidByMemberId
-                            ? members.get(selectedMatch.paidByMemberId) ||
-                              "Không rõ"
-                            : group?.ownerDisplayName || "Người ứng nhóm"}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">
-                          Trạng thái hoàn tiền:
-                        </span>
-                        {selectedMatch.payoutStatus === "PAID_OUT" ? (
-                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
-                            ✓ Đã hoàn tiền ứng
-                          </Badge>
-                        ) : paidAmount >= totalAmount ? (
-                          <Badge className="bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30">
-                            ⚡ Sẵn sàng hoàn tiền
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
-                            Đang thu tiền
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setIsPayoutModalOpen(true)}
-                      className="gap-1.5"
-                    >
-                      <QrCode className="h-4 w-4 text-primary" />
-                      Hoàn tiền ứng sân
-                    </Button>
-                  </CardContent>
-                </Card>
-
                 {/* Reimbursement & VietQR Payout Dialog */}
                 <Dialog
                   open={isPayoutModalOpen}
@@ -3107,45 +2913,18 @@ const Matches = () => {
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>
-                {hasFeature(groupId, group, "ratings") && (
-                  <Card className="shadow-card mb-6">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <div>
-                        <CardTitle className="text-sm font-medium">
-                          Công khai đánh giá
-                        </CardTitle>
-                        <CardDescription className="text-xs mt-1">
-                          Cho phép hiển thị MVP và điểm đánh giá trên trang
-                          public
-                        </CardDescription>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Label
-                          htmlFor="ratings-published-toggle"
-                          className="text-sm font-normal cursor-pointer"
-                        >
-                          {selectedMatch?.ratingsPublished
-                            ? "Đã công khai"
-                            : "Đang ẩn"}
-                        </Label>
-                        <Switch
-                          id="ratings-published-toggle"
-                          checked={selectedMatch?.ratingsPublished || false}
-                          onCheckedChange={handleToggleRatingsPublished}
-                        />
-                      </div>
-                    </CardHeader>
-                  </Card>
-                )}
                 <Card className="shadow-card">
-                  <CardHeader>
-                    <CardTitle>Chi tiết</CardTitle>
-                    <CardDescription>
-                      Thông tin thanh toán và đánh giá của trận đấu.
-                    </CardDescription>
+                  <CardHeader className="p-4 sm:p-6">
+                    <CardTitle className="text-lg">Thanh toán</CardTitle>
                   </CardHeader>
-                  <CardContent>
-                    <div className="flex flex-col sm:flex-row gap-4 mb-6">
+                  <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
+                    {selectedMatch.status === "PENDING" ? (
+                      <p className="py-4 text-center text-sm text-muted-foreground">
+                        Trận đấu đang ở trạng thái điểm danh, chưa được chốt tính tiền chia bill.
+                      </p>
+                    ) : (
+                    <>
+                    <div className="flex flex-col sm:flex-row gap-4 mb-2">
                       <div className="relative flex-grow">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
@@ -3172,85 +2951,27 @@ const Matches = () => {
                       <div className="text-center p-8">
                         <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
                       </div>
+                    ) : filteredShares.length === 0 ? (
+                      <p className="py-8 text-center text-sm text-muted-foreground">
+                        Không tìm thấy dữ liệu chia tiền phù hợp.
+                      </p>
                     ) : (
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Thành viên</TableHead>
-                            <TableHead>Đội</TableHead>
-                            <TableHead>Số tiền</TableHead>
-                            <TableHead>Trạng thái</TableHead>
-                            <TableHead className="text-right">
-                              Hành động
-                            </TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {selectedMatch?.status === "PENDING" ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={5}
-                                className="text-center py-8 text-muted-foreground text-sm"
-                              >
-                                Trận đấu đang ở trạng thái điểm danh, chưa được chốt tính tiền chia bill.
-                              </TableCell>
-                            </TableRow>
-                          ) : filteredShares.length === 0 ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={5}
-                                className="text-center py-8 text-muted-foreground text-sm"
-                              >
-                                Không tìm thấy dữ liệu chia tiền phù hợp.
-                              </TableCell>
-                            </TableRow>
-                          ) : (
-                            filteredShares.map((share) => (
-                            <TableRow
+                      <ul className="divide-y">
+                        {filteredShares.map((share) => {
+                          const memberName = members.get(share.memberId) || "Không rõ";
+                          const hasHistory = Boolean(share.paymentHistory?.length || share.status === "PAID");
+                          return (
+                            <li
                               key={share.id}
                               className={cn(
+                                "flex items-center gap-2 py-3",
                                 highlightedShareId === share.id &&
                                   "bg-yellow-200/50 transition-all duration-500",
                               )}
                             >
-                              <TableCell className="font-medium">
-                                {members.get(share.memberId) || "Không rõ"}
-                              </TableCell>
-                              <TableCell>
-                                {share.teamId === "pool" || share.teamId === "sponsor" ? (
-                                  <Badge
-                                    variant="outline"
-                                    className="text-amber-700 dark:text-amber-300 border-amber-300 bg-amber-50/50 dark:bg-amber-950/20 text-xs font-normal"
-                                  >
-                                    Trợ giá / Thu riêng
-                                  </Badge>
-                                ) : (
-                                  share.teamName
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                <div className="space-y-1">
-                                  <div className="font-semibold">
-                                    {share.amount.toLocaleString()} VND
-                                  </div>
-                                  {share.expenseBreakdown &&
-                                    share.expenseBreakdown.length > 0 && (
-                                      <div className="text-xs text-muted-foreground">
-                                        {share.expenseBreakdown.map(
-                                          (exp, idx) => (
-                                            <div key={idx}>
-                                              {exp.description}:{" "}
-                                              {exp.amount.toLocaleString()}đ
-                                            </div>
-                                          ),
-                                        )}
-                                      </div>
-                                    )}
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <div className="space-y-1">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-medium">{memberName}</span>
                                     <Badge
                                       variant={
                                         share.status === "PAID"
@@ -3291,67 +3012,255 @@ const Matches = () => {
                                         )}
                                       </>
                                     )}
-                                  </div>
-                                  {share.status === "PAID" && share.paidReason && (
-                                    <p className="text-[11px] text-muted-foreground italic truncate max-w-[200px]" title={share.paidReason}>
-                                      "{share.paidReason}"
-                                    </p>
-                                  )}
-                                  {(share.paymentHistory?.length || share.status === "PAID") ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => setHistoryShare(share)}
-                                      className="text-[10px] text-primary hover:underline inline-flex items-center gap-1 font-medium"
-                                    >
-                                      <History className="h-3 w-3" />
-                                      Lịch sử ({share.paymentHistory?.length || 1})
-                                    </button>
-                                  ) : null}
-                                  {share.status === "PENDING" && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setPayosCheckShare(share)}
-                                      className="text-[10px] text-purple-700 dark:text-purple-300 hover:underline inline-flex items-center gap-1 font-medium"
-                                      title="Thành viên báo đã trả? Kiểm tra giao dịch trên PayOS"
-                                    >
-                                      <CreditCard className="h-3 w-3" />
-                                      Kiểm tra PayOS
-                                    </button>
-                                  )}
                                 </div>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {share.status === "PENDING" && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => openManualPayModal(share)}
-                                  >
-                                    Đã trả
-                                  </Button>
+                                <p
+                                  className={cn(
+                                    "text-xs text-muted-foreground",
+                                    (share.teamId === "pool" || share.teamId === "sponsor") &&
+                                      "text-amber-700 dark:text-amber-300",
+                                  )}
+                                >
+                                  {share.teamName}
+                                </p>
+                                {share.expenseBreakdown?.map((exp, idx) => (
+                                  <p key={idx} className="text-xs text-muted-foreground">
+                                    {exp.description}: {exp.amount.toLocaleString()}đ
+                                  </p>
+                                ))}
+                                {share.status === "PAID" && share.paidReason && (
+                                  <p className="text-[11px] text-muted-foreground italic truncate" title={share.paidReason}>
+                                    "{share.paidReason}"
+                                  </p>
                                 )}
-                                {share.status === "PAID" && (
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => openManualUnpayModal(share)}
-                                  >
-                                    Chưa trả
-                                  </Button>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          ))
-                        )}
-                        </TableBody>
-                      </Table>
+                              </div>
+                              <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+                                <span className="text-sm font-semibold tabular-nums">
+                                  {share.amount.toLocaleString()} VND
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {share.status === "PENDING" && (
+                                    <Button variant="outline" size="sm" className="w-24" onClick={() => openManualPayModal(share)}>
+                                      Đã trả
+                                    </Button>
+                                  )}
+                                  {share.status === "PAID" && (
+                                    <Button variant="ghost" size="sm" className="w-24 text-muted-foreground" onClick={() => openManualUnpayModal(share)}>
+                                      Chưa trả
+                                    </Button>
+                                  )}
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Thao tác khác cho ${memberName}`}>
+                                        <MoreHorizontal className="h-4 w-4" />
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                      {share.status === "PENDING" && (
+                                        <DropdownMenuItem onSelect={() => setPayosCheckShare(share)}>
+                                          <CreditCard className="mr-2 h-4 w-4" />
+                                          Kiểm tra PayOS
+                                        </DropdownMenuItem>
+                                      )}
+                                      {hasHistory && (
+                                        <DropdownMenuItem onSelect={() => setHistoryShare(share)}>
+                                          <History className="mr-2 h-4 w-4" />
+                                          Lịch sử ({share.paymentHistory?.length || 1})
+                                        </DropdownMenuItem>
+                                      )}
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    </>
                     )}
                   </CardContent>
                 </Card>
+                <Card className="shadow-card mt-6 bg-muted/30">
+                  <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+                      {selectedMatch.venueName && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm text-muted-foreground">
+                            Sân:
+                          </span>
+                          <span className="font-semibold">
+                            {selectedMatch.venueName}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <DollarSign className="h-4 w-4 text-amber-600" />
+                        <span className="text-sm text-muted-foreground">
+                          Người ứng tiền sân:
+                        </span>
+                        <Badge
+                          variant="secondary"
+                          className="bg-amber-100 text-amber-800 hover:bg-amber-100"
+                        >
+                          {selectedMatch.paidByMemberId
+                            ? members.get(selectedMatch.paidByMemberId) ||
+                              "Không rõ"
+                            : group?.ownerDisplayName || "Người ứng nhóm"}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm text-muted-foreground">
+                          Trạng thái hoàn tiền:
+                        </span>
+                        {selectedMatch.payoutStatus === "PAID_OUT" ? (
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
+                            ✓ Đã hoàn tiền ứng
+                          </Badge>
+                        ) : paidAmount >= totalAmount ? (
+                          <Badge className="bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30">
+                            ⚡ Sẵn sàng hoàn tiền
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                            Đang thu tiền
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setIsPayoutModalOpen(true)}
+                      className="gap-1.5"
+                    >
+                      <QrCode className="h-4 w-4 text-primary" />
+                      Hoàn tiền ứng sân
+                    </Button>
+                  </CardContent>
+                </Card>
+
+                {hasFeature(groupId, group, "ratings") && (
+                  <Card className="shadow-card mt-6">
+                    <CardHeader className="flex flex-row items-center justify-between pb-2">
+                      <div>
+                        <CardTitle className="text-sm font-medium">
+                          Công khai đánh giá
+                        </CardTitle>
+                        <CardDescription className="text-xs mt-1">
+                          Cho phép hiển thị MVP và điểm đánh giá trên trang
+                          public
+                        </CardDescription>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Label
+                          htmlFor="ratings-published-toggle"
+                          className="text-sm font-normal cursor-pointer"
+                        >
+                          {selectedMatch?.ratingsPublished
+                            ? "Đã công khai"
+                            : "Đang ẩn"}
+                        </Label>
+                        <Switch
+                          id="ratings-published-toggle"
+                          checked={selectedMatch?.ratingsPublished || false}
+                          onCheckedChange={handleToggleRatingsPublished}
+                        />
+                      </div>
+                    </CardHeader>
+                  </Card>
+                )}
               </div>
             )}
           </div>
         </div>
+        <AlertDialog
+          open={!!matchIdToDelete}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) {
+              setMatchIdToDelete(null);
+              setSendNotificationOnDelete(false);
+            }
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Bạn có chắc chắn muốn xóa?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Hành động này không thể hoàn tác. Thao tác này sẽ xóa
+                vĩnh viễn trận đấu và tất cả dữ liệu thanh toán liên
+                quan.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+
+            {(() => {
+              const targetMatch = matches.find(
+                (m) => m.id === matchIdToDelete,
+              );
+              if (!targetMatch) return null;
+              const matchDateObj = targetMatch.date
+                ? typeof targetMatch.date === "string"
+                  ? new Date(targetMatch.date)
+                  : typeof (targetMatch.date as any).toDate ===
+                      "function"
+                    ? (targetMatch.date as any).toDate()
+                    : new Date(targetMatch.date)
+                : null;
+              const isPast = matchDateObj
+                ? matchDateObj.getTime() < Date.now()
+                : false;
+
+              return (
+                <div className="py-2 text-xs text-muted-foreground border-y my-1 space-y-1.5">
+                  <p>
+                    Trận:{" "}
+                    <strong className="text-foreground">
+                      {formatMatchDateTime(targetMatch.date)}
+                    </strong>
+                  </p>
+                  {isPast ? (
+                    <p className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
+                      💡 Trận đấu trong quá khứ — hệ thống sẽ không gửi thông báo hủy.
+                    </p>
+                  ) : targetMatch.status === "PENDING" ? (
+                    <div className="flex items-center space-x-2 pt-1">
+                      <Checkbox
+                        id="notify-delete"
+                        checked={sendNotificationOnDelete}
+                        onCheckedChange={(checked) =>
+                          setSendNotificationOnDelete(
+                            Boolean(checked),
+                          )
+                        }
+                      />
+                      <Label
+                        htmlFor="notify-delete"
+                        className="text-xs text-foreground font-normal cursor-pointer"
+                      >
+                        Gửi thông báo hủy trận lên Slack và Push (Mặc định: Tắt)
+                      </Label>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })()}
+
+            <AlertDialogFooter>
+              <AlertDialogCancel>Hủy</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleDeleteMatch}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                disabled={isDeleting}
+              >
+                {isDeleting && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}{" "}
+                Xóa
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <MatchScheduleModal
           isOpen={isScheduleModalOpen}
           onClose={() => setIsScheduleModalOpen(false)}
@@ -3467,87 +3376,70 @@ const Matches = () => {
 
         {/* Manual Pay Confirmation Modal with Reason */}
         <Dialog open={!!manualPayShare} onOpenChange={(open) => !open && setManualPayShare(null)}>
-          <DialogContent className="max-w-md">
+          <DialogContent className={cn("max-w-md", SHEET_ON_PHONE)}>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-base">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                Xác nhận thanh toán thủ công
+                Đánh dấu đã trả
               </DialogTitle>
               <DialogDescription>
-                Đánh dấu đã thanh toán cho{" "}
                 <strong>{manualPayShare ? members.get(manualPayShare.memberId) || "thành viên" : ""}</strong>
-                {" "}với số tiền{" "}
+                {", "}
                 <strong className="text-emerald-600">{manualPayShare?.amount.toLocaleString()} VND</strong>.
+                Bấm một lý do để xác nhận ngay.
               </DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-3 py-2 text-xs">
-              <div className="rounded-md border p-2.5 bg-muted/30 space-y-1 text-muted-foreground">
-                <p>
-                  👤 Người thực hiện: <strong className="text-foreground">{user?.displayName || user?.email || "Admin"}</strong>
-                </p>
-                <p className="text-[11px]">
-                  Hệ thống sẽ ghi nhận người thực hiện và lý do vào lịch sử thanh toán của thành viên.
-                </p>
-              </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {["Đã nhận tiền mặt", "Chuyển khoản ngoài", "Admin bù trừ công nợ", "Đã thanh toán trước"].map((tag) => (
+                <Button
+                  key={tag}
+                  type="button"
+                  variant="outline"
+                  className="h-11 justify-start"
+                  disabled={isSubmittingManualPay}
+                  onClick={() => handleConfirmManualPay(tag)}
+                >
+                  {tag}
+                </Button>
+              ))}
+            </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="manual-pay-reason" className="text-xs font-semibold">
-                  Lý do thanh toán <span className="text-destructive">*</span>
-                </Label>
-                <div className="flex flex-wrap gap-1.5 pb-1">
-                  {["Đã nhận tiền mặt", "Chuyển khoản ngoài", "Admin bù trừ công nợ", "Đã thanh toán trước"].map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => setManualPayReason(tag)}
-                      className={cn(
-                        "text-[11px] px-2 py-0.5 rounded border transition-colors",
-                        manualPayReason === tag
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "bg-background hover:bg-muted text-muted-foreground border-muted-foreground/30"
-                      )}
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                </div>
+            {isTypingPayReason ? (
+              <div className="space-y-2">
+                <Label htmlFor="manual-pay-reason">Lý do khác</Label>
                 <Textarea
                   id="manual-pay-reason"
-                  placeholder="Nhập lý do chi tiết..."
+                  autoFocus
+                  placeholder="Nhập lý do..."
                   rows={2}
                   value={manualPayReason}
                   onChange={(e) => setManualPayReason(e.target.value)}
-                  className="text-xs"
                 />
+                <Button
+                  className="w-full bg-emerald-600 text-white hover:bg-emerald-700"
+                  onClick={() => handleConfirmManualPay(manualPayReason)}
+                  disabled={isSubmittingManualPay || !manualPayReason.trim()}
+                >
+                  {isSubmittingManualPay ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Check className="mr-1.5 h-4 w-4" />}
+                  Xác nhận đã trả
+                </Button>
               </div>
-            </div>
+            ) : (
+              <Button variant="ghost" className="justify-start" onClick={() => setIsTypingPayReason(true)}>
+                Lý do khác...
+              </Button>
+            )}
 
-            <DialogFooter className="gap-2 sm:gap-0">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setManualPayShare(null)}
-                disabled={isSubmittingManualPay}
-              >
-                Hủy
-              </Button>
-              <Button
-                size="sm"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                onClick={handleConfirmManualPay}
-                disabled={isSubmittingManualPay || !manualPayReason.trim()}
-              >
-                {isSubmittingManualPay ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <Check className="h-4 w-4 mr-1.5" />}
-                Xác nhận đã trả
-              </Button>
-            </DialogFooter>
+            <p className="text-xs text-muted-foreground">
+              Lịch sử thanh toán ghi lại người thực hiện: {user?.displayName || user?.email || "Admin"}.
+            </p>
           </DialogContent>
         </Dialog>
 
         {/* Manual Unpay Modal */}
         <Dialog open={!!manualUnpayShare} onOpenChange={(open) => !open && setManualUnpayShare(null)}>
-          <DialogContent className="max-w-md">
+          <DialogContent className={cn("max-w-md", SHEET_ON_PHONE)}>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-base text-amber-600">
                 <Clock className="h-5 w-5" />

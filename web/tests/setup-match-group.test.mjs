@@ -82,7 +82,7 @@ test("match creation without attendance skips notifications and clipboard copy, 
   assert.ok(rendered.includes("Tạo trận (không điểm danh)") || rendered.includes("Tạo buổi (không điểm danh)"));
 });
 
-test("badminton loads one participant list and divides costs equally", async () => {
+test("badminton starts with an empty participant list and divides costs equally", async () => {
   const saved = { ...config, expenseItems: [{ id: "court", description: "Court", amount: 60001, type: "SHARED", exemptMemberIds: [], teamPercents: { A: 50, B: 50 } }], teamsConfig: [
     { id: "A", name: "Old A", percent: 50, members: [{ id: "a" }] },
     { id: "B", name: "Old B", percent: 50, members: [{ id: "b" }] },
@@ -90,9 +90,9 @@ test("badminton loads one participant list and divides costs equally", async () 
   const { host, log } = setup("badm-1", { "groups/badm-1/settings/lastMatch": saved }, undefined, "badminton");
   await host.page.fetchData();
   host.render();
-  assert.equal(host.states.get("teams")[0].members.length, 2);
-  assert.equal(host.states.get("teams")[1].members.length, 0);
+  assert.equal(host.states.get("teams").flatMap((team) => team.members).length, 0);
   assert.equal(host.states.get("expenseItems")[0].type, "EQUAL");
+  host.states.set("teams", host.states.get("teams").map((team) => (team.id === "A" ? { ...team, members: [{ id: "a", name: "A" }, { id: "b", name: "B" }] } : team)));
   const rendered = JSON.stringify(host.render());
   assert.equal(rendered.includes("Số đội"), false);
   assert.equal(rendered.includes("Tên các đội"), false);

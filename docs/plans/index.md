@@ -2,6 +2,8 @@
 
 ## Current group platform work
 
+Settlement transfer memo: [Settlement transfer memo v1](settlement-transfer-memo-v1.md) (2026-12-24) gives each refund transfer a readable memo with a match code, and shows the same memo and total in History.
+
 Latest master plan: [Group Platform v4 — Multi-Tenant Ownership, Settlement & Automation](group-platform-v4-tenancy-settlement-automation.md) (2026-10-23) records the architecture for RBAC, custom group slugs, match settlement & payout workflow to managers, auto-attendance cron jobs, and multi-template configs.
 
 Shared bills governance: [Shared Bills Settlement, Roles & Multi-Tier Payer Reconciliation](shared-bills-settlement-reconciliation-v1.md) (2026-10-24) records the two-tier settlement model (Super Admin -> Manager -> Member), gross collection vs net offset, and API contracts.

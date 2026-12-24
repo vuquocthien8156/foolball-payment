@@ -6,7 +6,7 @@ test("Bills loads scoped data and creates a bill through the manager API", async
   const calls = [];
   const navigations = [];
   const host = mountPage("Bills", {}, {
-    "react-router-dom": { Link: "Link", useNavigate: () => (path) => navigations.push(path) },
+    "react-router-dom": { Link: "Link", useLocation: () => ({ search: "" }), useNavigate: () => (path) => navigations.push(path) },
     "@/contexts/GroupContext": { useGroup: () => ({ groupId: "netflix" }), useGroupPath: () => (path) => `/g/netflix/${path}` },
     "@/lib/api": { apiRequest: async (method, path, payload) => { calls.push({ method, path, payload }); return method === "POST" ? { id: "new-bill" } : []; } },
     "@/lib/bills": loadSource("../src/lib/bills.ts").exports,

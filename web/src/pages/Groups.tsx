@@ -28,12 +28,14 @@ import {
   isMatchSafeForAutoPayout,
 } from "@/components/settlement/matchAnomalies";
 import { formatVnd } from "@/lib/bills";
+import { buildTransferMemo, groupSettlementHistory } from "@/lib/settlementMemo";
+import { SettlementTransferCard } from "@/components/settlement/SettlementTransferCard";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -90,7 +92,6 @@ import {
   ExternalLink,
   QrCode,
   CheckCircle2,
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -183,24 +184,6 @@ function slugifyName(text: string) {
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 32);
-}
-
-function sanitizeTransferMemo(text: string) {
-  return text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[đĐ]/g, "D")
-    .replace(/[^a-zA-Z0-9 ]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toUpperCase();
-}
-
-function getMatchDateShort(dateVal: any) {
-  if (!dateVal) return "";
-  const d = dateVal?.toDate ? dateVal.toDate() : new Date(dateVal);
-  if (isNaN(d.getTime())) return "";
-  return `${String(d.getDate()).padStart(2, "0")}${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 const Groups = () => {
@@ -713,11 +696,6 @@ const Groups = () => {
   };
 
   const openSingleMatchQr = (item: any, match: any) => {
-    const dateFormatted = getMatchDateShort(match.date);
-    const matchIdShort = match.id ? match.id.slice(0, 6).toUpperCase() : "";
-    const memo = sanitizeTransferMemo(
-      `HT SAN ${dateFormatted} ${matchIdShort}`,
-    ).slice(0, 25);
     const amount = Number(match.netPayoutAmount ?? match.totalAmount) || 0;
 
     setSettlementQr({
@@ -726,7 +704,7 @@ const Groups = () => {
       recipient: match.payoutRecipient || item.payoutRecipient,
       matches: [match],
       amount,
-      memo,
+      memo: buildTransferMemo([match]),
     });
   };
 
@@ -737,34 +715,6 @@ const Groups = () => {
         sum + (Number(m.netPayoutAmount ?? m.totalAmount) || 0),
       0,
     );
-    const cleanGroup = sanitizeTransferMemo(item.groupName)
-      .replace(/\s+/g, "")
-      .slice(0, 8);
-    let memo = "";
-    if (matches.length === 1) {
-      const dStr = getMatchDateShort(matches[0].date);
-      const mId = matches[0].id ? matches[0].id.slice(0, 6).toUpperCase() : "";
-      memo = sanitizeTransferMemo(`HT SAN ${dStr} ${mId}`).slice(0, 25);
-    } else if (matches.length <= 3) {
-      const dates = matches
-        .map((m) => getMatchDateShort(m.date))
-        .filter(Boolean)
-        .join(" ");
-      const memoCandidate = sanitizeTransferMemo(
-        `HT SAN ${cleanGroup} ${dates}`,
-      );
-      memo =
-        memoCandidate.length <= 25
-          ? memoCandidate
-          : sanitizeTransferMemo(
-              `HT SAN ${cleanGroup} ${matches.length}TR`,
-            ).slice(0, 25);
-    } else {
-      memo = sanitizeTransferMemo(
-        `HT SAN ${cleanGroup} ${matches.length}TR`,
-      ).slice(0, 25);
-    }
-
     const recipientAccounts = new Set(
       matches.map((m) => m.payoutRecipient?.accountNumber || ""),
     );
@@ -784,7 +734,7 @@ const Groups = () => {
       recipient: matches[0]?.payoutRecipient || item.payoutRecipient,
       matches,
       amount: totalAmount,
-      memo,
+      memo: buildTransferMemo(matches),
     });
   };
 
@@ -799,6 +749,7 @@ const Groups = () => {
     groupId: string,
     matches: any[],
     note?: string,
+    transfer?: { transferMemo: string; transferTotal: number },
   ) => {
     if (!matches.length) return;
 
@@ -811,6 +762,7 @@ const Groups = () => {
         note:
           note ||
           `Đã chuyển khoản hoàn tiền qua VietQR (${matches.length} trận)`,
+        ...transfer,
       });
       toast({
         title: "Hoàn tất đối soát",
@@ -842,6 +794,7 @@ const Groups = () => {
       settlementQr.groupId,
       settlementQr.matches,
       `Đã chuyển khoản VietQR: ${settlementQr.memo} (${settlementQr.amount.toLocaleString()}đ)`,
+      { transferMemo: settlementQr.memo, transferTotal: Math.round(settlementQr.amount) },
     );
   };
 
@@ -1067,225 +1020,25 @@ const Groups = () => {
     }
   };
 
-  const renderGroupCard = (group: Group) => {
+  const renderGroupRow = (group: Group) => {
     const isOwnerOrSuper = account?.role === "owner" || group.role === "owner";
+    const kindLabel =
+      groupKindOf(group) === "shared_bills" ? "Chia tiền" : SPORT_LABELS[group.sport || "other"];
+    const ownerName =
+      group.ownerDisplayName || group.ownerEmail || (group.ownerUid ? "Chủ nhóm" : "Hệ thống");
     return (
-      <Card
-        key={group.id}
-        onClick={() => navigate(groupPath(group.id, "admin"))}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            navigate(groupPath(group.id, "admin"));
-          }
-        }}
-        className="group relative flex flex-col justify-between shadow-xs hover:shadow-md hover:border-primary/60 transition-all cursor-pointer active:scale-[0.99] bg-card"
-      >
-        <CardHeader className="pb-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-1.5 pr-2">
-              <CardTitle className="break-words text-lg font-bold group-hover:text-primary transition-colors">
-                {group.name}
-              </CardTitle>
-              <div
-                className="flex items-center gap-1.5 flex-wrap"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex max-w-full items-center gap-1">
-                  <a
-                    href={`/g/${group.id}/public`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-w-0 items-center gap-1 break-all font-mono text-xs text-muted-foreground hover:text-primary hover:underline transition-colors"
-                    title="Mở cổng thông tin công khai trong tab mới"
-                  >
-                    /g/{group.id}
-                    <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
-                  </a>
-
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
-                    title="Sao chép link công khai"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigator.clipboard.writeText(
-                        `${window.location.origin}/g/${group.id}/public`,
-                      );
-                      toast({
-                        title: "Đã sao chép link công khai",
-                        description: `${window.location.origin}/g/${group.id}/public`,
-                      });
-                    }}
-                  >
-                    <Copy className="h-3 w-3" />
-                  </Button>
-                </div>
-
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-5 px-1.5 text-[11px] font-normal gap-1 text-muted-foreground hover:text-foreground border-dashed"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Xem các liên kết công khai của nhóm"
-                    >
-                      <Globe className="h-2.5 w-2.5 text-primary" />
-                      <span>Public Links</span>
-                      <ChevronDown className="h-2.5 w-2.5 opacity-60" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="start"
-                    className="w-56"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <DropdownMenuLabel className="text-xs font-semibold">
-                      Liên kết công khai
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-
-                    <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
-                      <a
-                        href={`/g/${group.id}/public`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
-                      >
-                        <Globe className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-                        <span className="truncate">Cổng thông tin nhóm</span>
-                        <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
-                      </a>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 shrink-0 ml-1"
-                        title="Sao chép"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigator.clipboard.writeText(
-                            `${window.location.origin}/g/${group.id}/public`,
-                          );
-                          toast({
-                            title: "Đã sao chép link",
-                            description: `${window.location.origin}/g/${group.id}/public`,
-                          });
-                        }}
-                      >
-                        <Copy className="h-3 w-3" />
-                      </Button>
-                    </div>
-
-                    <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
-                      <a
-                        href={`/g/${group.id}/public/pay`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
-                      >
-                        <CreditCard className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                        <span className="truncate">Trang thanh toán (Pay)</span>
-                        <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
-                      </a>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 shrink-0 ml-1"
-                        title="Sao chép"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigator.clipboard.writeText(
-                            `${window.location.origin}/g/${group.id}/public/pay`,
-                          );
-                          toast({
-                            title: "Đã sao chép link",
-                            description: `${window.location.origin}/g/${group.id}/public/pay`,
-                          });
-                        }}
-                      >
-                        <Copy className="h-3 w-3" />
-                      </Button>
-                    </div>
-
-                    {groupKindOf(group) === "sports" && (
-                      <>
-                        <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
-                          <a
-                            href={`/g/${group.id}/public/attendance`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
-                          >
-                            <CalendarCheck className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                            <span className="truncate">Điểm danh trận đấu</span>
-                            <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
-                          </a>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-6 w-6 shrink-0 ml-1"
-                            title="Sao chép"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigator.clipboard.writeText(
-                                `${window.location.origin}/g/${group.id}/public/attendance`,
-                              );
-                              toast({
-                                title: "Đã sao chép link",
-                                description: `${window.location.origin}/g/${group.id}/public/attendance`,
-                              });
-                            }}
-                          >
-                            <Copy className="h-3 w-3" />
-                          </Button>
-                        </div>
-
-                        <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
-                          <a
-                            href={`/g/${group.id}/public/ratings`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
-                          >
-                            <Trophy className="h-3.5 w-3.5 text-yellow-500 shrink-0" />
-                            <span className="truncate">
-                              Bảng xếp hạng / Ratings
-                            </span>
-                            <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
-                          </a>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-6 w-6 shrink-0 ml-1"
-                            title="Sao chép"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigator.clipboard.writeText(
-                                `${window.location.origin}/g/${group.id}/public/ratings`,
-                              );
-                              toast({
-                                title: "Đã sao chép link",
-                                description: `${window.location.origin}/g/${group.id}/public/ratings`,
-                              });
-                            }}
-                          >
-                            <Copy className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            </div>
-            <div
-              className="flex items-center gap-1.5 shrink-0"
-              onClick={(e) => e.stopPropagation()}
-            >
+      <li key={group.id} className="flex items-center gap-1 pr-2 transition-colors hover:bg-muted/40">
+        <button
+          type="button"
+          onClick={() => navigate(groupPath(group.id, "admin"))}
+          className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left sm:p-4"
+        >
+          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-lg">
+            {getGroupEmoji(group)}
+          </span>
+          <span className="min-w-0">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="break-words font-semibold">{group.name}</span>
               {isTestGroup(group) && (
                 <Badge
                   variant="outline"
@@ -1294,152 +1047,234 @@ const Groups = () => {
                   Thử nghiệm
                 </Badge>
               )}
-              <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium flex items-center gap-1">
-                <span>{getGroupEmoji(group)}</span>
-                <span>
-                  {groupKindOf(group) === "shared_bills"
-                    ? "Chia tiền"
-                    : SPORT_LABELS[group.sport || "other"]}
-                </span>
-              </span>
-              {isOwnerOrSuper && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground rounded-full"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Tùy chọn nhóm"
-                    >
-                      <MoreVertical className="h-4 w-4" />
-                      <span className="sr-only">Tùy chọn nhóm</span>
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    className="w-52"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        window.open(
-                          `${window.location.origin}/g/${group.id}/public`,
-                          "_blank",
-                        );
-                      }}
-                      className="cursor-pointer gap-2"
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      <span>Mở trang công khai</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigator.clipboard.writeText(
-                          `${window.location.origin}/g/${group.id}/public`,
-                        );
-                        toast({
-                          title: "Đã sao chép link công khai",
-                          description: `${window.location.origin}/g/${group.id}/public`,
-                        });
-                      }}
-                      className="cursor-pointer gap-2"
-                    >
-                      <Copy className="h-4 w-4" />
-                      <span>Sao chép link công khai</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditGroup(group);
-                      }}
-                      className="cursor-pointer gap-2"
-                    >
-                      <Pencil className="h-4 w-4" />
-                      <span>Chỉnh sửa thông tin</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleToggleTestGroup(group);
-                      }}
-                      className="cursor-pointer gap-2"
-                    >
-                      <FlaskConical className="h-4 w-4 text-amber-500" />
-                      <span>
-                        {isTestGroup(group)
-                          ? "Bỏ đánh dấu thử nghiệm"
-                          : "Đánh dấu là nhóm test"}
-                      </span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openCoManagers(group);
-                      }}
-                      className="cursor-pointer gap-2"
-                    >
-                      <Users className="h-4 w-4" />
-                      <span>Phân quyền đồng quản lý</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setGroupToDelete(group);
-                      }}
-                      className="text-destructive focus:text-destructive cursor-pointer gap-2"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      <span>Xóa nhóm</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3 pt-0">
-          <div className="space-y-1 text-sm border-t pt-2.5">
-            <div className="flex items-center justify-between text-muted-foreground text-xs">
-              <span>Vai trò của bạn:</span>
-              <span className="font-semibold text-foreground">
-                {group.role === "super_admin"
-                  ? "Super Admin (Nền tảng)"
-                  : group.role === "owner"
-                    ? "Chủ nhóm (Owner)"
-                    : group.role === "manager"
-                      ? "Quản lý"
-                      : "Quản trị viên"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-muted-foreground text-xs">
-              <span>Chủ nhóm:</span>
-              <span
-                className="font-medium text-foreground truncate max-w-[150px]"
-                title={group.ownerDisplayName || group.ownerEmail || ""}
-              >
-                {group.ownerDisplayName ||
-                  group.ownerEmail ||
-                  (group.ownerUid ? "Chủ nhóm" : "Hệ thống")}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t">
-            <span className="text-[11px]">Nhấn để vào quản lý</span>
-            <span className="inline-flex items-center font-medium text-primary group-hover:translate-x-0.5 transition-transform">
-              Mở nhóm <ArrowRight className="h-3 w-3 ml-1" />
             </span>
-          </div>
-        </CardContent>
-      </Card>
+            <span className="block text-xs text-muted-foreground">
+              {kindLabel}
+              {group.role !== "owner"
+                ? `. Bạn là ${group.role === "super_admin" ? "Super Admin" : group.role === "manager" ? "quản lý" : "quản trị viên"}, chủ nhóm: ${ownerName}`
+                : ""}
+            </span>
+          </span>
+        </button>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-10 w-10 shrink-0 text-muted-foreground hover:text-foreground"
+          title="Sao chép link công khai"
+          aria-label={`Sao chép link công khai của ${group.name}`}
+          onClick={() => {
+            navigator.clipboard.writeText(`${window.location.origin}/g/${group.id}/public`);
+            toast({
+              title: "Đã sao chép link công khai",
+              description: `${window.location.origin}/g/${group.id}/public`,
+            });
+          }}
+        >
+          <Copy className="h-4 w-4" />
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-10 w-10 shrink-0 text-muted-foreground hover:text-foreground"
+              aria-label={`Tùy chọn nhóm ${group.name}`}
+            >
+              <MoreVertical className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuLabel className="text-xs font-semibold">
+              Liên kết công khai
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+
+            <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
+              <a
+                href={`/g/${group.id}/public`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
+              >
+                <Globe className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                <span className="truncate">Cổng thông tin nhóm</span>
+                <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
+              </a>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 shrink-0 ml-1"
+                title="Sao chép"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigator.clipboard.writeText(
+                    `${window.location.origin}/g/${group.id}/public`,
+                  );
+                  toast({
+                    title: "Đã sao chép link",
+                    description: `${window.location.origin}/g/${group.id}/public`,
+                  });
+                }}
+              >
+                <Copy className="h-3 w-3" />
+              </Button>
+            </div>
+
+            <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
+              <a
+                href={`/g/${group.id}/public/pay`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
+              >
+                <CreditCard className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                <span className="truncate">Trang thanh toán (Pay)</span>
+                <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
+              </a>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 shrink-0 ml-1"
+                title="Sao chép"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigator.clipboard.writeText(
+                    `${window.location.origin}/g/${group.id}/public/pay`,
+                  );
+                  toast({
+                    title: "Đã sao chép link",
+                    description: `${window.location.origin}/g/${group.id}/public/pay`,
+                  });
+                }}
+              >
+                <Copy className="h-3 w-3" />
+              </Button>
+            </div>
+
+            {groupKindOf(group) === "sports" && (
+              <>
+                <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
+                  <a
+                    href={`/g/${group.id}/public/attendance`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
+                  >
+                    <CalendarCheck className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                    <span className="truncate">Điểm danh trận đấu</span>
+                    <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
+                  </a>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 shrink-0 ml-1"
+                    title="Sao chép"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigator.clipboard.writeText(
+                        `${window.location.origin}/g/${group.id}/public/attendance`,
+                      );
+                      toast({
+                        title: "Đã sao chép link",
+                        description: `${window.location.origin}/g/${group.id}/public/attendance`,
+                      });
+                    }}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                </div>
+
+                <div className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-muted/50 rounded-sm">
+                  <a
+                    href={`/g/${group.id}/public/ratings`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 flex-1 truncate font-medium hover:text-primary"
+                  >
+                    <Trophy className="h-3.5 w-3.5 text-yellow-500 shrink-0" />
+                    <span className="truncate">
+                      Bảng xếp hạng / Ratings
+                    </span>
+                    <ExternalLink className="h-3 w-3 opacity-50 shrink-0 ml-auto" />
+                  </a>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 shrink-0 ml-1"
+                    title="Sao chép"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigator.clipboard.writeText(
+                        `${window.location.origin}/g/${group.id}/public/ratings`,
+                      );
+                      toast({
+                        title: "Đã sao chép link",
+                        description: `${window.location.origin}/g/${group.id}/public/ratings`,
+                      });
+                    }}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                </div>
+              </>
+            )}
+            {isOwnerOrSuper && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openEditGroup(group);
+                  }}
+                  className="cursor-pointer gap-2"
+                >
+                  <Pencil className="h-4 w-4" />
+                  <span>Chỉnh sửa thông tin</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleToggleTestGroup(group);
+                  }}
+                  className="cursor-pointer gap-2"
+                >
+                  <FlaskConical className="h-4 w-4 text-amber-500" />
+                  <span>
+                    {isTestGroup(group)
+                      ? "Bỏ đánh dấu thử nghiệm"
+                      : "Đánh dấu là nhóm test"}
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openCoManagers(group);
+                  }}
+                  className="cursor-pointer gap-2"
+                >
+                  <Users className="h-4 w-4" />
+                  <span>Phân quyền đồng quản lý</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setGroupToDelete(group);
+                  }}
+                  className="text-destructive focus:text-destructive cursor-pointer gap-2"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Xóa nhóm</span>
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </li>
     );
   };
-
   return (
     <main className="container max-w-5xl py-8 space-y-6">
       {/* Mobile Drawer Navigation */}
@@ -1698,7 +1533,7 @@ const Groups = () => {
         </SheetContent>
       </Sheet>
 
-      <header className="flex items-start justify-between gap-2 sm:flex-wrap sm:items-center sm:gap-4 border-b pb-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b pb-6">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <Button
             variant="ghost"
@@ -1737,41 +1572,35 @@ const Groups = () => {
         </div>
 
         <nav
-          className="flex items-center gap-2 sm:gap-2.5"
+          className="flex w-full items-center gap-2 sm:w-auto sm:gap-2.5"
           aria-label="Thao tác nhanh"
         >
-          {account && (
-            <Button
-              variant="outline"
-              onClick={openSettlementOverview}
-              className="hidden sm:inline-flex gap-2 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
-            >
-              <CreditCard className="h-4 w-4" />
-              <span className="hidden lg:inline">
-                {account?.role === "owner"
-                  ? "Đối soát hoàn tiền nền tảng"
-                  : "Đối soát & Theo dõi hoàn tiền"}
-              </span>
-              <span className="lg:hidden">Đối soát</span>
-            </Button>
-          )}
-
           <Button
             onClick={() => {
               setName("");
               setSlug("");
               setSlugManuallyEdited(false);
               setSport("");
-              setKind("sports");
+              setKind(activeCategory === "shared_bills" ? "shared_bills" : "sports");
               setIsTest(false);
               setOpen(true);
             }}
-            className="hidden sm:inline-flex gap-1.5 shadow-xs"
+            className="flex-1 gap-1.5 shadow-xs sm:flex-none"
           >
             <Plus className="h-4 w-4" />
             <span>Tạo nhóm mới</span>
           </Button>
-
+          {account && (
+            <Button
+              variant="outline"
+              onClick={openSettlementOverview}
+              className="gap-2"
+              title={account?.role === "owner" ? "Đối soát hoàn tiền nền tảng" : "Đối soát & Theo dõi hoàn tiền"}
+            >
+              <CreditCard className="h-4 w-4" />
+              Đối soát
+            </Button>
+          )}
           {/* User Profile & Account Dropdown Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -1916,50 +1745,16 @@ const Groups = () => {
         <div className="space-y-8">
           {/* SECTION 1: Nhóm Thể thao */}
           {(activeCategory === "all" || activeCategory === "sports") && (
-            <section className="space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                    <Trophy className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-bold tracking-tight">
-                        Nhóm Thể thao
-                      </h2>
-                      <Badge
-                        variant="secondary"
-                        className="text-xs font-medium"
-                      >
-                        {sportGroups.length} nhóm
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Bóng đá, Cầu lông và các hoạt động thể thao chia tiền theo
-                      trận
-                    </p>
-                  </div>
-                </div>
-                {activeCategory === "sports" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs h-10 shrink-0 gap-1.5"
-                    onClick={() => {
-                      setName("");
-                      setSlug("");
-                      setSlugManuallyEdited(false);
-                      setSport("");
-                      setKind("sports");
-                      setIsTest(false);
-                      setOpen(true);
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Tạo nhóm thể thao
-                  </Button>
-                )}
-              </div>
-
+            <section className="space-y-3">
+              <h2 className="text-base font-semibold">
+                Thể thao
+                <span className="ml-2 text-sm font-normal text-muted-foreground">
+                  {sportGroups.length} nhóm
+                  {testGroups.some((g) => groupKindOf(g) !== "shared_bills")
+                    ? ` (+${testGroups.filter((g) => groupKindOf(g) !== "shared_bills").length} ở mục thử nghiệm)`
+                    : ""}
+                </span>
+              </h2>
               {sportGroups.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                   {searchQuery
@@ -1967,60 +1762,25 @@ const Groups = () => {
                     : "Chưa có nhóm thể thao nào."}
                 </div>
               ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {sportGroups.map((group) => renderGroupCard(group))}
-                </div>
+                <ul className="divide-y rounded-lg border bg-card">
+                  {sportGroups.map((group) => renderGroupRow(group))}
+                </ul>
               )}
             </section>
           )}
 
           {/* SECTION 2: Nhóm Chia tiền định kỳ (Shared Bills) */}
           {(activeCategory === "all" || activeCategory === "shared_bills") && (
-            <section
-              className={`space-y-3.5 ${activeCategory === "all" ? "pt-6 border-t" : ""}`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                    <Receipt className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-bold tracking-tight">
-                        Nhóm Chia tiền định kỳ (Shared Bills)
-                      </h2>
-                      <Badge
-                        variant="secondary"
-                        className="text-xs font-medium"
-                      >
-                        {sharedBillGroups.length} nhóm
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Netflix, Spotify, sinh hoạt dùng chung và thu chi định kỳ
-                    </p>
-                  </div>
-                </div>
-                {activeCategory === "shared_bills" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs h-10 shrink-0 gap-1.5"
-                    onClick={() => {
-                      setName("");
-                      setSlug("");
-                      setSlugManuallyEdited(false);
-                      setSport("");
-                      setKind("shared_bills");
-                      setIsTest(false);
-                      setOpen(true);
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Tạo nhóm chia tiền
-                  </Button>
-                )}
-              </div>
-
+            <section className="space-y-3">
+              <h2 className="text-base font-semibold">
+                Chia tiền định kỳ
+                <span className="ml-2 text-sm font-normal text-muted-foreground">
+                  {sharedBillGroups.length} nhóm
+                  {testGroups.some((g) => groupKindOf(g) === "shared_bills")
+                    ? ` (+${testGroups.filter((g) => groupKindOf(g) === "shared_bills").length} ở mục thử nghiệm)`
+                    : ""}
+                </span>
+              </h2>
               {sharedBillGroups.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                   {searchQuery
@@ -2028,9 +1788,9 @@ const Groups = () => {
                     : "Chưa có nhóm chia tiền định kỳ nào."}
                 </div>
               ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {sharedBillGroups.map((group) => renderGroupCard(group))}
-                </div>
+                <ul className="divide-y rounded-lg border bg-card">
+                  {sharedBillGroups.map((group) => renderGroupRow(group))}
+                </ul>
               )}
             </section>
           )}
@@ -2082,9 +1842,9 @@ const Groups = () => {
               </div>
 
               {isTestSectionVisible && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 pt-2">
-                  {displayedTestGroups.map((group) => renderGroupCard(group))}
-                </div>
+                <ul className="divide-y rounded-lg border bg-card">
+                  {displayedTestGroups.map((group) => renderGroupRow(group))}
+                </ul>
               )}
             </section>
           )}
@@ -3939,105 +3699,109 @@ const Groups = () => {
                   </div>
                 ) : (
                   <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
-                    {settlementHistory.map((h: any) => {
-                      const pDate = h.paidOutAt ? new Date(h.paidOutAt) : null;
-                      const pDateStr =
-                        pDate && !isNaN(pDate.getTime())
-                          ? pDate.toLocaleDateString("vi-VN", {
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : "Không rõ";
+                    {groupSettlementHistory<any>(settlementHistory).map((transfer) => (
+                      <SettlementTransferCard key={transfer.key} transfer={transfer}>
+                        {transfer.items.map((h: any) => {
+                          const pDate = h.paidOutAt ? new Date(h.paidOutAt) : null;
+                          const pDateStr =
+                            pDate && !isNaN(pDate.getTime())
+                              ? pDate.toLocaleDateString("vi-VN", {
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                  year: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : "Không rõ";
 
-                      return (
-                        <div
-                          key={h.id}
-                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg border bg-card text-xs hover:bg-muted/20 transition-colors"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <Badge
-                                variant="outline"
-                                className="text-[10px] bg-muted/50"
-                              >
-                                {h.groupName}
-                              </Badge>
-                              <span className="font-semibold text-foreground">
-                                📅{" "}
-                                {h.date
-                                  ? new Date(h.date).toLocaleDateString(
-                                      "vi-VN",
-                                      {
-                                        weekday: "short",
-                                        day: "2-digit",
-                                        month: "2-digit",
-                                        year: "numeric",
-                                      },
-                                    )
-                                  : "Trận đấu"}
-                              </span>
-                              {h.venueName && (
-                                <span className="text-muted-foreground">
-                                  • {h.venueName}
-                                </span>
-                              )}
-                              {!settlementData?.isSuperAdmin &&
-                                h.isRecipientCurrentUser && (
+                          return (
+                            <div
+                              key={h.id}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg border bg-card text-xs hover:bg-muted/20 transition-colors"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <Badge
                                     variant="outline"
-                                    className="text-[10px] font-medium border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+                                    className="text-[10px] bg-muted/50"
                                   >
-                                    Super Admin đã hoàn cho bạn
+                                    {h.groupName}
                                   </Badge>
-                                )}
-                            </div>
-                            <div className="flex items-center gap-2 text-muted-foreground flex-wrap text-[11px]">
-                              <span>
-                                👤 Người ứng:{" "}
-                                <strong>
-                                  {h.paidByMemberName ||
-                                    h.recipientName ||
-                                    h.paidByName ||
-                                    "Không rõ"}
-                                </strong>
-                              </span>
-                              {h.recipientName &&
-                                h.recipientName !==
-                                  (h.paidByMemberName || h.paidByName) && (
-                                  <span>
-                                    • Nhận: <strong>{h.recipientName}</strong>
+                                  <span className="font-semibold text-foreground">
+                                    📅{" "}
+                                    {h.date
+                                      ? new Date(h.date).toLocaleDateString(
+                                          "vi-VN",
+                                          {
+                                            weekday: "short",
+                                            day: "2-digit",
+                                            month: "2-digit",
+                                            year: "numeric",
+                                          },
+                                        )
+                                      : "Trận đấu"}
                                   </span>
-                                )}
-                              <span>• Lúc: {pDateStr}</span>
-                            </div>
-                          </div>
-
-                          <div className="text-left sm:text-right shrink-0">
-                            <div className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-                              {(
-                                h.netPayoutAmount ?? h.grossAmount
-                              )?.toLocaleString()}{" "}
-                              VND
-                            </div>
-                            {h.payerShareAmount > 0 && (
-                              <div className="text-[10px] text-muted-foreground">
-                                Tiền sân: {h.grossAmount?.toLocaleString()}đ |
-                                Trừ phần ứng: -
-                                {h.payerShareAmount?.toLocaleString()}đ
+                                  {h.venueName && (
+                                    <span className="text-muted-foreground">
+                                      • {h.venueName}
+                                    </span>
+                                  )}
+                                  {!settlementData?.isSuperAdmin &&
+                                    h.isRecipientCurrentUser && (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] font-medium border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+                                      >
+                                        Super Admin đã hoàn cho bạn
+                                      </Badge>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-2 text-muted-foreground flex-wrap text-[11px]">
+                                  <span>
+                                    👤 Người ứng:{" "}
+                                    <strong>
+                                      {h.paidByMemberName ||
+                                        h.recipientName ||
+                                        h.paidByName ||
+                                        "Không rõ"}
+                                    </strong>
+                                  </span>
+                                  {h.recipientName &&
+                                    h.recipientName !==
+                                      (h.paidByMemberName || h.paidByName) && (
+                                      <span>
+                                        • Nhận: <strong>{h.recipientName}</strong>
+                                      </span>
+                                    )}
+                                  <span>• Lúc: {pDateStr}</span>
+                                </div>
                               </div>
-                            )}
-                            {h.payoutNote && (
-                              <p className="text-[10px] text-muted-foreground italic max-w-xs truncate">
-                                {h.payoutNote}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+
+                              <div className="text-left sm:text-right shrink-0">
+                                <div className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">
+                                  {(
+                                    h.netPayoutAmount ?? h.grossAmount
+                                  )?.toLocaleString()}{" "}
+                                  VND
+                                </div>
+                                {h.payerShareAmount > 0 && (
+                                  <div className="text-[10px] text-muted-foreground">
+                                    Tiền sân: {h.grossAmount?.toLocaleString()}đ |
+                                    Trừ phần ứng: -
+                                    {h.payerShareAmount?.toLocaleString()}đ
+                                  </div>
+                                )}
+                                {h.payoutNote && !transfer.memo && (
+                                  <p className="text-[10px] text-muted-foreground italic max-w-xs truncate">
+                                    {h.payoutNote}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </SettlementTransferCard>
+                    ))}
                   </div>
                 )}
               </TabsContent>
@@ -4333,6 +4097,28 @@ const Groups = () => {
                     <p className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-300">
                       Khoản tiền này là của người khác ứng. Bạn <strong>không được xác nhận hoàn tiền</strong> nếu chưa chuyển khoản trực tiếp ngoài app hoặc chưa đưa tiền mặt cho người nhận!
                     </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 p-2 rounded bg-background border text-xs text-left">
+                    <span className="text-muted-foreground">
+                      Nội dung CK khi chuyển ngoài app:
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-foreground">
+                        {settlementQr.memo}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6"
+                        title="Sao chép nội dung chuyển khoản"
+                        onClick={() => {
+                          navigator.clipboard.writeText(settlementQr.memo);
+                          toast({ title: "Đã sao chép nội dung chuyển khoản" });
+                        }}
+                      >
+                        <Copy className="h-3 w-3" />
+                      </Button>
+                    </div>
                   </div>
                   <Button
                     variant="outline"

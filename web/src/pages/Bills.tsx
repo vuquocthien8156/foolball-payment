@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/admin/PageHeader";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { apiRequest } from "@/lib/api";
 import {
@@ -18,6 +18,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
@@ -27,11 +34,13 @@ import {
   Bell,
   Send,
   PlusCircle,
-  Clock,
   CheckCircle2,
   AlertCircle,
   ExternalLink,
   Play,
+  ChevronRight,
+  Loader2,
+  MoreHorizontal,
 } from "lucide-react";
 
 interface TelegramConfig {
@@ -49,15 +58,9 @@ const Bills = () => {
   const groupPath = useGroupPath();
   const navigate = useNavigate();
 
-  // Active tab: "recurring" (default), "monthly", or "reminders"
-  const [tab, setTab] = useState(() => {
-    if (typeof window !== "undefined" && window.location?.search) {
-      const p = new URLSearchParams(window.location.search);
-      return p.get("tab") || "recurring";
-    }
-    return "recurring";
-  });
-  const currentTab = tab;
+  // The URL holds the active tab so the side menu and the phone tab row stay in step.
+  const { search } = useLocation();
+  const currentTab = new URLSearchParams(search).get("tab") || "recurring";
 
   const [bills, setBills] = useState<Bill[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
@@ -118,12 +121,7 @@ const Bills = () => {
   }, [groupId]);
 
   const handleTabChange = (newTab: string): void => {
-    setTab(newTab);
-    if (typeof window !== "undefined" && window.history?.replaceState) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", newTab);
-      window.history.replaceState(null, "", url.toString());
-    }
+    navigate(groupPath(`admin/bills?tab=${newTab}`), { replace: true });
   };
 
   // One-time bill handler
@@ -273,15 +271,48 @@ const Bills = () => {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader
-        title="Quản lý khoản thu"
-        description="Thiết lập thu định kỳ hằng tháng, theo dõi bill từng kỳ và tùy biến nhắc nợ."
+        title={currentTab === "monthly" ? "Kỳ thu & Một lần" : currentTab === "reminders" ? "Nhắc nợ tự động" : "Thu định kỳ"}
+        description={
+          currentTab === "monthly"
+            ? "Bấm vào một khoản thu để xem ai đã đóng và đối soát."
+            : currentTab === "reminders"
+              ? "Chế độ thông báo Telegram mặc định của nhóm."
+              : "Tự động tạo khoản thu và nhắc nợ hằng tháng."
+        }
         actions={
-          telegramConfig?.chatId ? (
-            <div className="flex items-center gap-1.5 rounded-full bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-700 dark:text-sky-400">
-              <span className="h-2 w-2 rounded-full bg-sky-500" />
-              Telegram: {tgEnabled ? (isFullReminder ? "Nhắc đầy đủ" : "Chỉ khi có bill") : "Đang tắt"}
-            </div>
-          ) : null
+          currentTab === "monthly" ? (
+            <Button onClick={() => setCreatingOneOff(true)}>
+              <PlusCircle className="mr-1.5 h-4 w-4" />
+              Thu một lần
+            </Button>
+          ) : currentTab === "reminders" ? (
+            telegramConfig?.chatId ? (
+              <div className="flex items-center gap-1.5 rounded-full bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-700 dark:text-sky-400">
+                <span className="h-2 w-2 rounded-full bg-sky-500" />
+                Telegram: {tgEnabled ? (isFullReminder ? "Nhắc đầy đủ" : "Chỉ khi có bill") : "Đang tắt"}
+              </div>
+            ) : null
+          ) : (
+            <>
+              <Button onClick={() => setEditingSub("new")}>
+                <PlusCircle className="mr-1.5 h-4 w-4" />
+                Thêm khoản thu định kỳ
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label="Thao tác khác" disabled={busy || isRunningNow}>
+                    {isRunningNow ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem disabled={busy || isRunningNow} onSelect={() => void handleRunNow()}>
+                    <Play className="mr-2 h-4 w-4" />
+                    Chạy tạo kỳ thu ngay
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )
         }
       />
 
@@ -294,7 +325,7 @@ const Bills = () => {
 
       {/* Main Tabbed Interface */}
       <Tabs value={currentTab} onValueChange={handleTabChange} className="space-y-6">
-        <TabsList className="h-auto w-full max-w-lg justify-start overflow-x-auto">
+        <TabsList className="h-auto w-full max-w-lg justify-start overflow-x-auto md:hidden">
           <TabsTrigger value="recurring" className="flex min-h-9 shrink-0 flex-1 items-center gap-2">
             <Repeat className="h-4 w-4" />
             <span>Thu định kỳ</span>
@@ -311,44 +342,32 @@ const Bills = () => {
 
         {/* ================= TAB 1: THU ĐỊNH KỲ (DEFAULT) ================= */}
         <TabsContent value="recurring" className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">Các gói thu định kỳ</h2>
-              <p className="text-sm text-muted-foreground">
-                Tự động tạo khoản thu và nhắc nợ hằng tháng (Netflix, Spotify, sinh hoạt, nhà trọ...).
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                disabled={busy || isRunningNow}
-                onClick={handleRunNow}
-                className="flex items-center gap-1.5"
-              >
-                <Play className="h-4 w-4" />
-                {isRunningNow ? "Đang tạo kỳ thu…" : "Chạy tạo kỳ thu ngay"}
-              </Button>
-              <Button
-                onClick={() => setEditingSub(editingSub ? null : "new")}
-                className="flex items-center gap-1.5"
-              >
-                <PlusCircle className="h-4 w-4" />
-                {editingSub ? "Đóng biểu mẫu" : "Thêm khoản thu định kỳ"}
-              </Button>
-            </div>
-          </div>
-
-          {editingSub ? (
-            <Card className="border-primary/40 shadow-sm">
-              <CardHeader>
-                <CardTitle>
-                  {editingSub === "new" ? "Tạo khoản thu định kỳ mới" : "Chỉnh sửa khoản thu định kỳ"}
-                </CardTitle>
-                <CardDescription>
-                  Cài đặt số tiền, danh sách chia và chế độ nhắc nợ riêng cho khoản thu này.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
+          <Sheet
+            open={Boolean(editingSub)}
+            onOpenChange={(open) => {
+              if (!open && !busy) setEditingSub(null);
+            }}
+          >
+            <SheetContent
+              className="w-full overflow-y-auto sm:max-w-2xl"
+              onInteractOutside={(event) => event.preventDefault()}
+            >
+              <SheetHeader className="mb-4 text-left">
+                <SheetTitle>
+                  {editingSub === "new" ? "Thêm khoản thu định kỳ" : "Sửa khoản thu định kỳ"}
+                </SheetTitle>
+                <SheetDescription>
+                  {editingSub === "new"
+                    ? "Điền phần cơ bản; mở Nâng cao nếu cần chia khác."
+                    : "Thay đổi áp dụng cho các kỳ sau, không đổi bill đã tạo."}
+                </SheetDescription>
+              </SheetHeader>
+              {error ? (
+                <p className="mb-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {editingSub ? (
                 <BillForm
                   key={editingSub === "new" ? "new" : editingSub.id}
                   recurring
@@ -357,17 +376,9 @@ const Bills = () => {
                   initial={editingSub === "new" ? undefined : editingSub}
                   onSave={handleSaveSub}
                 />
-                <Button
-                  className="mt-3"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setEditingSub(null)}
-                >
-                  Hủy bỏ
-                </Button>
-              </CardContent>
-            </Card>
-          ) : null}
+              ) : null}
+            </SheetContent>
+          </Sheet>
 
           {loading ? (
             <p role="status" className="py-8 text-center text-sm text-muted-foreground">
@@ -378,125 +389,101 @@ const Bills = () => {
               <Repeat className="mx-auto h-8 w-8 text-muted-foreground/50" />
               <p className="mt-2 font-medium">Chưa có khoản thu định kỳ nào.</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Bấm "Thêm khoản thu định kỳ" để tạo gói thu Netflix hoặc dịch vụ dùng chung hằng tháng.
+                Bấm "Thêm khoản thu định kỳ" ở đầu trang để tạo gói thu Netflix hoặc dịch vụ dùng chung hằng tháng.
               </p>
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <ul className="divide-y rounded-lg border bg-card">
               {subscriptions.map((sub) => {
                 const perPerson = Math.floor(sub.amountVnd / (sub.participantIds.length || 1));
                 return (
-                  <Card key={sub.id} className="transition-all hover:border-border/90">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <CardTitle className="text-lg font-bold">{sub.title}</CardTitle>
-                        <span
-                          className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                            sub.enabled
-                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                              : "bg-muted text-muted-foreground"
-                          }`}
-                        >
-                          {sub.enabled ? "Đang hoạt động" : "Đã tạm dừng"}
-                        </span>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-3 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-base font-bold text-foreground">
-                          {formatVnd(sub.amountVnd)}
-                        </span>
-                        <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                          {sub.splitMode === "percentage" ? "Chia theo %" : `${formatVnd(perPerson)} / người`}
-                        </span>
-                        {sub.subsidy?.amountVnd ? (
-                          <span className="rounded bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                            Trợ giá {formatVnd(sub.subsidy.amountVnd)}
-                          </span>
-                        ) : null}
-                        <span className="text-xs text-muted-foreground">
-                          ({sub.participantIds.length} người · ngày {sub.billingDay})
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="flex items-center gap-1 rounded bg-muted/60 px-2 py-1 text-muted-foreground">
-                          <Clock className="h-3 w-3" />
-                          Kỳ tiếp: <strong className="text-foreground">{sub.nextPeriod}</strong>
-                        </span>
-                        <span className="flex items-center gap-1 rounded bg-muted/60 px-2 py-1 text-muted-foreground">
-                          <Bell className="h-3 w-3" />
-                          {reminderLabelFor(sub.reminderMode, sub.reminderHour)}
-                        </span>
-                      </div>
-
-                      {sub.lastError ? (
-                        <p className="rounded bg-destructive/10 p-2 text-xs text-destructive" role="alert">
-                          Lỗi kỳ trước: {billError(new Error(sub.lastError))}
+                  <li key={sub.id} className="space-y-2 p-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <p className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">{sub.title}</span>
+                          {!sub.enabled ? (
+                            <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">Đã tạm dừng</span>
+                          ) : null}
                         </p>
-                      ) : null}
-
-                      <div className="flex flex-wrap gap-2 pt-2 border-t">
+                        <p className="text-sm">
+                          <strong>{formatVnd(sub.amountVnd)}</strong>
+                          <span className="text-muted-foreground">
+                            , {sub.splitMode === "percentage" ? "chia theo %" : `${formatVnd(perPerson)} / người`},{" "}
+                            {sub.participantIds.length} người
+                            {sub.subsidy?.amountVnd ? `, trợ giá ${formatVnd(sub.subsidy.amountVnd)}` : ""}
+                          </span>
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Thu ngày {sub.billingDay}, kỳ tiếp {sub.nextPeriod}. {reminderLabelFor(sub.reminderMode, sub.reminderHour)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
                         <Button
                           variant="outline"
                           size="sm"
                           disabled={busy}
+                          aria-label={`Chỉnh sửa các kỳ sau của ${sub.title}`}
                           onClick={() => setEditingSub(sub)}
                         >
-                          Chỉnh sửa các kỳ sau
+                          Sửa
                         </Button>
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
                           disabled={busy}
-                          onClick={() =>
-                            sub.enabled ? void handleToggleSub(sub) : setResumingSubId(sub.id)
-                          }
+                          onClick={() => (sub.enabled ? void handleToggleSub(sub) : setResumingSubId(sub.id))}
                         >
                           {sub.enabled ? "Tạm dừng" : "Tiếp tục"}
                         </Button>
                       </div>
+                    </div>
 
-                      {resumingSubId === sub.id ? (
-                        <form
-                          className="flex flex-wrap items-end gap-2 rounded-lg border bg-muted/30 p-3 mt-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void handleToggleSub(sub);
-                          }}
+                    {sub.lastError ? (
+                      <p className="rounded bg-destructive/10 p-2 text-xs text-destructive" role="alert">
+                        Lỗi kỳ trước: {billError(new Error(sub.lastError))}
+                      </p>
+                    ) : null}
+
+                    {resumingSubId === sub.id ? (
+                      <form
+                        className="flex flex-wrap items-end gap-2 rounded-lg border bg-muted/30 p-3 mt-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleToggleSub(sub);
+                        }}
+                      >
+                        <div className="space-y-1">
+                          <Label htmlFor={`resume-${sub.id}`} className="text-xs">
+                            Tiếp tục từ tháng
+                          </Label>
+                          <Input
+                            id={`resume-${sub.id}`}
+                            type="month"
+                            min={sub.nextPeriod}
+                            value={resumeMonth}
+                            onChange={(e) => setResumeMonth(e.target.value)}
+                            required
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <Button size="sm" disabled={busy || !resumeMonth}>
+                          Xác nhận tiếp tục
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          type="button"
+                          onClick={() => setResumingSubId(null)}
                         >
-                          <div className="space-y-1">
-                            <Label htmlFor={`resume-${sub.id}`} className="text-xs">
-                              Tiếp tục từ tháng
-                            </Label>
-                            <Input
-                              id={`resume-${sub.id}`}
-                              type="month"
-                              min={sub.nextPeriod}
-                              value={resumeMonth}
-                              onChange={(e) => setResumeMonth(e.target.value)}
-                              required
-                              className="h-8 text-xs"
-                            />
-                          </div>
-                          <Button size="sm" disabled={busy || !resumeMonth}>
-                            Xác nhận tiếp tục
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            type="button"
-                            onClick={() => setResumingSubId(null)}
-                          >
-                            Hủy
-                          </Button>
-                        </form>
-                      ) : null}
-                    </CardContent>
-                  </Card>
+                          Hủy
+                        </Button>
+                      </form>
+                    ) : null}
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
         </TabsContent>
 
@@ -522,40 +509,25 @@ const Bills = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">Theo dõi bill theo tháng & Bill phát sinh</h2>
-              <p className="text-sm text-muted-foreground">
-                Xem trạng thái đóng tiền của từng người và tạo các khoản thu phát sinh lẻ.
-              </p>
-            </div>
-            <Button
-              onClick={() => setCreatingOneOff(!creatingOneOff)}
-              className="flex items-center gap-1.5"
+          <Sheet
+            open={creatingOneOff}
+            onOpenChange={(open) => {
+              if (!open && !busy) setCreatingOneOff(false);
+            }}
+          >
+            <SheetContent
+              className="w-full overflow-y-auto sm:max-w-2xl"
+              onInteractOutside={(event) => event.preventDefault()}
             >
-              <PlusCircle className="h-4 w-4" />
-              {creatingOneOff ? "Đóng biểu mẫu" : "Tạo khoản thu một lần"}
-            </Button>
-          </div>
-
-          {creatingOneOff ? (
-            <Card className="border-primary/40 shadow-sm">
-              <CardHeader>
-                <CardTitle>Tạo khoản thu một lần</CardTitle>
-                <CardDescription>
-                  Dành cho các khoản chi phí phát sinh một lần (liên hoan, mua vật dụng chung...).
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <BillForm
-                  members={members}
-                  busy={busy}
-                  recurring={false}
-                  onSave={handleCreate}
-                />
-              </CardContent>
-            </Card>
-          ) : null}
+              <SheetHeader className="mb-4 text-left">
+                <SheetTitle>Thu một lần</SheetTitle>
+                <SheetDescription>Chi phí phát sinh một lần (liên hoan, mua đồ chung...).</SheetDescription>
+              </SheetHeader>
+              {creatingOneOff ? (
+                <BillForm members={members} busy={busy} recurring={false} onSave={handleCreate} />
+              ) : null}
+            </SheetContent>
+          </Sheet>
 
           {loading ? (
             <p role="status" className="py-8 text-center text-sm text-muted-foreground">
@@ -570,75 +542,44 @@ const Bills = () => {
               </p>
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <ul className="divide-y rounded-lg border bg-card">
               {visibleBills.map((bill) => {
                 const paidCount = bill.allocations.filter((a) => a.state !== "unpaid").length;
                 const perPerson = Math.floor(bill.amountVnd / (bill.allocations.length || 1));
                 return (
-                  <Card key={bill.id} className="transition-all hover:border-border/90">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <CardTitle className="text-lg">
-                          <Link
-                            className="underline underline-offset-4 hover:text-primary"
-                            to={groupPath(`admin/bills/${bill.id}`)}
-                          >
-                            {bill.title}
-                          </Link>
-                        </CardTitle>
-                        <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium">
-                          {billStatusLabel(bill)}
+                  <li key={bill.id}>
+                    <Link
+                      to={groupPath(`admin/bills/${bill.id}`)}
+                      className="flex items-center gap-3 p-4 transition-colors hover:bg-muted/50"
+                    >
+                      <span className="min-w-0 flex-1 space-y-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">{bill.title}</span>
+                          <span className="rounded bg-muted px-2 py-0.5 text-xs">{billStatusLabel(bill)}</span>
                         </span>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-2 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-base font-bold text-foreground">
-                          {formatVnd(bill.amountVnd)}
-                        </span>
-                        <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                          {bill.splitMode === "percentage" ? "Chia theo %" : `${formatVnd(perPerson)} / người`}
-                        </span>
-                        {bill.subsidy?.amountVnd ? (
-                          <span className="rounded bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                            Trợ giá {formatVnd(bill.subsidy.amountVnd)}
+                        <span className="block text-sm">
+                          <strong>{formatVnd(bill.amountVnd)}</strong>
+                          <span className="text-muted-foreground">
+                            , {bill.splitMode === "percentage" ? "chia theo %" : `${formatVnd(perPerson)} / người`}
+                            {bill.subsidy?.amountVnd ? `, trợ giá ${formatVnd(bill.subsidy.amountVnd)}` : ""}
                           </span>
-                        ) : null}
-                      </div>
-
-                      <p className="text-xs text-muted-foreground">
-                        Hạn thanh toán: <span className="font-medium text-foreground">{bill.dueDate}</span>
-                      </p>
-
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <span>
-                          Còn lại:{" "}
-                          <strong className="text-destructive font-semibold">
-                            {formatVnd(bill.summary.outstanding)}
-                          </strong>
                         </span>
-                        <span className="text-muted-foreground">
+                        <span className="block text-xs text-muted-foreground">
+                          Hạn {bill.dueDate}. {reminderLabelFor(bill.reminderMode)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right text-sm">
+                        <strong className="block text-destructive">{formatVnd(bill.summary.outstanding)}</strong>
+                        <span className="text-xs text-muted-foreground">
                           {paidCount}/{bill.allocations.length} đã đóng
                         </span>
-                      </div>
-
-                      <div className="pt-2 border-t flex items-center justify-between text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          <Bell className="h-3 w-3" />
-                          {reminderLabelFor(bill.reminderMode)}
-                        </span>
-                        <Link
-                          to={groupPath(`admin/bills/${bill.id}`)}
-                          className="inline-flex min-h-9 items-center rounded-md border px-3 font-medium text-primary hover:bg-primary/10"
-                        >
-                          Chi tiết & Đối soát
-                        </Link>
-                      </div>
-                    </CardContent>
-                  </Card>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    </Link>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
         </TabsContent>
 
