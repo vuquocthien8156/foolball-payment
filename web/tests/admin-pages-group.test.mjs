@@ -104,3 +104,38 @@ test("AdminLayout renders quick group switcher with separate main and test group
   assert.ok(rendered.includes("md:grid-cols-[240px_1fr]"));
   assert.ok(rendered.includes("md:translate-x-0"));
 });
+function renderedText(node, out = []) {
+  if (typeof node === "string") out.push(node);
+  else if (Array.isArray(node)) for (const child of node) renderedText(child, out);
+  else if (node?.props) renderedText(node.props.children, out);
+  return out;
+}
+for (const [name, match, visible] of [
+  ["a published match shows the reimbursement status", { status: "PUBLISHED" }, true],
+  ["an unbilled match hides the reimbursement status", { status: "PENDING" }, false],
+  ["an unbilled match already paid out still shows it", { status: "PENDING", payoutStatus: "PAID_OUT" }, true],
+]) test(name, async () => {
+  const { host, records } = setup();
+  Object.assign(records.get("matches/m1"), match);
+  await host.flush({ runEffects: true });
+  assert.equal(host.page.selectedMatch?.id, "m1");
+  const text = renderedText(host.render()).map((part) => part.trim());
+  assert.ok(text.includes("Người ứng tiền sân:"));
+  assert.equal(text.includes("Trạng thái hoàn tiền:"), visible);
+  assert.equal(text.includes("Hoàn tiền ứng sân"), visible);
+});
+function propValues(node, name, out = []) {
+  if (Array.isArray(node)) for (const child of node) propValues(child, name, out);
+  else if (node?.props) {
+    if (name in node.props) out.push(node.props[name]);
+    propValues(node.props.children, name, out);
+  }
+  return out;
+}
+test("the unpaid debts list renders each debtor with their avatar", async () => {
+  const { host, records } = setup();
+  records.get("members/a").avatarUrl = "data:avatar-a";
+  await host.flush({ runEffects: true });
+  await host.page.fetchPendingSharesAcrossAllMatches();
+  assert.ok(propValues(host.render(), "avatarUrl").includes("data:avatar-a"));
+});

@@ -406,6 +406,9 @@ const Matches = () => {
   const groupPath = useGroupPath();
   const [matches, setMatches] = useState<Match[]>([]);
   const [members, setMembers] = useState<Map<string, string>>(new Map());
+  const [memberAvatars, setMemberAvatars] = useState<
+    Map<string, string | undefined>
+  >(new Map());
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [shares, setShares] = useState<Share[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -630,6 +633,14 @@ const Matches = () => {
           ]),
         );
         setMembers(membersMap);
+        setMemberAvatars(
+          new Map(
+            membersSnapshot.docs.map((doc) => [
+              doc.id,
+              doc.data().avatarUrl as string | undefined,
+            ]),
+          ),
+        );
       } catch (error) {
         toast({
           variant: "destructive",
@@ -1285,6 +1296,10 @@ const Matches = () => {
   }, [shares]);
 
   const selectedMatch = matches.find((m) => m.id === selectedMatchId);
+  // Nothing to reimburse before the bill exists; keep the record of a payout already made.
+  const showPayout =
+    selectedMatch?.status !== "PENDING" ||
+    selectedMatch?.payoutStatus === "PAID_OUT";
 
   const selectedMatchTotal = useMemo(
     () => getMatchTotalAmount(selectedMatch),
@@ -3108,34 +3123,38 @@ const Matches = () => {
                             : group?.ownerDisplayName || "Người ứng nhóm"}
                         </Badge>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">
-                          Trạng thái hoàn tiền:
-                        </span>
-                        {selectedMatch.payoutStatus === "PAID_OUT" ? (
-                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
-                            ✓ Đã hoàn tiền ứng
-                          </Badge>
-                        ) : paidAmount >= totalAmount ? (
-                          <Badge className="bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30">
-                            ⚡ Sẵn sàng hoàn tiền
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
-                            Đang thu tiền
-                          </Badge>
-                        )}
-                      </div>
+                      {showPayout && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm text-muted-foreground">
+                            Trạng thái hoàn tiền:
+                          </span>
+                          {selectedMatch.payoutStatus === "PAID_OUT" ? (
+                            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
+                              ✓ Đã hoàn tiền ứng
+                            </Badge>
+                          ) : paidAmount >= totalAmount ? (
+                            <Badge className="bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30">
+                              ⚡ Sẵn sàng hoàn tiền
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                              Đang thu tiền
+                            </Badge>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setIsPayoutModalOpen(true)}
-                      className="gap-1.5"
-                    >
-                      <QrCode className="h-4 w-4 text-primary" />
-                      Hoàn tiền ứng sân
-                    </Button>
+                    {showPayout && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setIsPayoutModalOpen(true)}
+                        className="gap-1.5"
+                      >
+                        <QrCode className="h-4 w-4 text-primary" />
+                        Hoàn tiền ứng sân
+                      </Button>
+                    )}
                   </CardContent>
                 </Card>
 
@@ -3322,7 +3341,7 @@ const Matches = () => {
                             <div className="flex items-center gap-3">
                               <MemberAvatar
                                 name={entries[0].memberName}
-                                avatarUrl={members.find((m) => m.id === memberId)?.avatarUrl}
+                                avatarUrl={memberAvatars.get(memberId)}
                                 size="sm"
                                 fallbackClassName="bg-destructive text-destructive-foreground font-bold text-sm"
                               />
