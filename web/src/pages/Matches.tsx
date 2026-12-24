@@ -1,4 +1,5 @@
 import { hasFeature } from "@/lib/features";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
@@ -1590,36 +1591,38 @@ const Matches = () => {
   return (
     <div className="h-full min-h-0">
       <div className="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4">
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-foreground">
-            Quản lý Trận đấu
-          </h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => navigate(groupPath("admin/setup"))}>
-              <PlusCircle className="mr-2 h-4 w-4" />
-              Tạo trận đấu mới
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => setIsScheduleModalOpen(true)}
-              className="gap-1.5"
-            >
-              <Calendar className="mr-2 h-4 w-4" />
-              Lịch tự động & Mẫu
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setIsDebtModalOpen(true);
-                fetchPendingSharesAcrossAllMatches();
-              }}
-            >
-              <DollarSign className="mr-2 h-4 w-4" />
-              Nợ chưa trả
-            </Button>
-          </div>
+        <div className="shrink-0">
+          <PageHeader
+            title="Quản lý Trận đấu"
+            actions={
+              <>
+                <Button onClick={() => navigate(groupPath("admin/setup"))}>
+                  <PlusCircle className="mr-2 h-4 w-4" />
+                  Tạo trận đấu mới
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => setIsScheduleModalOpen(true)}
+                  className="gap-1.5"
+                >
+                  <Calendar className="mr-2 h-4 w-4" />
+                  Lịch tự động & Mẫu
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setIsDebtModalOpen(true);
+                    fetchPendingSharesAcrossAllMatches();
+                  }}
+                >
+                  <DollarSign className="mr-2 h-4 w-4" />
+                  Nợ chưa trả
+                </Button>
+              </>
+            }
+          />
         </div>
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(10rem,30%)_minmax(0,1fr)] gap-4 lg:grid-cols-12 lg:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(15rem,40%)_minmax(0,1fr)] gap-4 lg:grid-cols-12 lg:grid-rows-1">
           <div className="min-h-0 min-w-0 lg:col-span-4 xl:col-span-3">
             <Card className="flex h-full min-h-0 flex-col shadow-card">
               <CardHeader className="shrink-0 p-3 space-y-2">
@@ -2847,77 +2850,50 @@ const Matches = () => {
                     </Button>
                   </div>
                 )}
-                <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-8">
-                  <Card className="shadow-card">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <CardTitle className="text-sm font-medium">
-                        Tổng tiền
-                      </CardTitle>
-                      <DollarSign className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-2xl font-bold">
-                        {selectedMatchTotal.toLocaleString()} VND
-                      </div>
-                    </CardContent>
-                  </Card>
-                  <Card className="shadow-card">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <CardTitle className="text-sm font-medium">
-                        Đã thu
-                      </CardTitle>
-                      <CheckCircle2 className="h-4 w-4 text-green-500" />
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-2xl font-bold text-green-500">
-                        {paidAmount.toLocaleString()} VND
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {selectedMatch?.status === "PENDING"
-                          ? "Chưa chốt tính tiền chia bill"
-                          : `${paidCount}/${totalShares} đã thanh toán`}
-                      </p>
-                    </CardContent>
-                  </Card>
-                  <Card className="shadow-card">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <CardTitle className="text-sm font-medium">
-                        Còn lại
-                      </CardTitle>
-                      <Clock className="h-4 w-4 text-orange-500" />
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-2xl font-bold text-orange-500">
-                        {selectedMatch?.status === "PENDING"
-                          ? "Chưa chốt bill"
-                          : `${pendingAmount.toLocaleString()} VND`}
-                      </div>
-                      {selectedMatch?.status === "PENDING" && (
-                        <p className="text-xs text-muted-foreground">
-                          Dự kiến: {selectedMatchTotal.toLocaleString()} VND
-                        </p>
-                      )}
-                    </CardContent>
-                  </Card>
-                  <Card className="shadow-card">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2">
-                      <CardTitle className="text-sm font-medium">
-                        Hoàn thành
-                      </CardTitle>
-                      <Users className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-2xl font-bold">
-                        {selectedMatch?.status === "PENDING"
-                          ? 0
-                          : totalAmount > 0
-                            ? Math.round((paidAmount / totalAmount) * 100)
-                            : 0}
-                        %
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
+                {/* Money summary: collected and outstanding first. */}
+                <dl className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border shadow-card xl:grid-cols-4">
+                  <div className="bg-card p-3">
+                    <dt className="text-sm text-muted-foreground">Tổng tiền</dt>
+                    <dd className="mt-1 text-lg font-bold tabular-nums">
+                      {selectedMatchTotal.toLocaleString()} VND
+                    </dd>
+                  </div>
+                  <div className="bg-card p-3">
+                    <dt className="text-sm text-muted-foreground">Đã thu</dt>
+                    <dd className="mt-1 text-lg font-bold tabular-nums text-green-600">
+                      {paidAmount.toLocaleString()} VND
+                    </dd>
+                    <dd className="text-xs text-muted-foreground">
+                      {selectedMatch?.status === "PENDING"
+                        ? "Chưa chốt tính tiền chia bill"
+                        : `${paidCount}/${totalShares} đã thanh toán`}
+                    </dd>
+                  </div>
+                  <div className="bg-card p-3">
+                    <dt className="text-sm text-muted-foreground">Còn lại</dt>
+                    <dd className="mt-1 text-lg font-bold tabular-nums text-orange-600">
+                      {selectedMatch?.status === "PENDING"
+                        ? "Chưa chốt bill"
+                        : `${pendingAmount.toLocaleString()} VND`}
+                    </dd>
+                    {selectedMatch?.status === "PENDING" && (
+                      <dd className="text-xs text-muted-foreground">
+                        Dự kiến: {selectedMatchTotal.toLocaleString()} VND
+                      </dd>
+                    )}
+                  </div>
+                  <div className="bg-card p-3">
+                    <dt className="text-sm text-muted-foreground">Hoàn thành</dt>
+                    <dd className="mt-1 text-lg font-bold tabular-nums">
+                      {selectedMatch?.status === "PENDING"
+                        ? 0
+                        : totalAmount > 0
+                          ? Math.round((paidAmount / totalAmount) * 100)
+                          : 0}
+                      %
+                    </dd>
+                  </div>
+                </dl>
                 <Card className="shadow-card mb-6 bg-muted/30">
                   <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex flex-wrap items-center gap-x-8 gap-y-3">

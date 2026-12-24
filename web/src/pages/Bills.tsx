@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { Link, useNavigate } from "react-router-dom";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { apiRequest } from "@/lib/api";
@@ -271,23 +272,18 @@ const Bills = () => {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {/* Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Quản lý khoản thu</h1>
-          <p className="text-sm text-muted-foreground">
-            Thiết lập thu định kỳ hằng tháng, theo dõi bill từng kỳ và tùy biến nhắc nợ.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {telegramConfig?.chatId && (
+      <PageHeader
+        title="Quản lý khoản thu"
+        description="Thiết lập thu định kỳ hằng tháng, theo dõi bill từng kỳ và tùy biến nhắc nợ."
+        actions={
+          telegramConfig?.chatId ? (
             <div className="flex items-center gap-1.5 rounded-full bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-700 dark:text-sky-400">
               <span className="h-2 w-2 rounded-full bg-sky-500" />
               Telegram: {tgEnabled ? (isFullReminder ? "Nhắc đầy đủ" : "Chỉ khi có bill") : "Đang tắt"}
             </div>
-          )}
-        </div>
-      </header>
+          ) : null
+        }
+      />
 
       {error ? (
         <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-4 text-sm text-destructive" role="alert">
@@ -298,16 +294,16 @@ const Bills = () => {
 
       {/* Main Tabbed Interface */}
       <Tabs value={currentTab} onValueChange={handleTabChange} className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3 max-w-lg">
-          <TabsTrigger value="recurring" className="flex items-center gap-2">
+        <TabsList className="h-auto w-full max-w-lg justify-start overflow-x-auto">
+          <TabsTrigger value="recurring" className="flex min-h-9 shrink-0 flex-1 items-center gap-2">
             <Repeat className="h-4 w-4" />
             <span>Thu định kỳ</span>
           </TabsTrigger>
-          <TabsTrigger value="monthly" className="flex items-center gap-2">
+          <TabsTrigger value="monthly" className="flex min-h-9 shrink-0 flex-1 items-center gap-2">
             <Receipt className="h-4 w-4" />
             <span>Kỳ thu & Một lần</span>
           </TabsTrigger>
-          <TabsTrigger value="reminders" className="flex items-center gap-2">
+          <TabsTrigger value="reminders" className="flex min-h-9 shrink-0 flex-1 items-center gap-2">
             <Bell className="h-4 w-4" />
             <span>Nhắc nợ tự động</span>
           </TabsTrigger>
@@ -506,6 +502,26 @@ const Bills = () => {
 
         {/* ================= TAB 2: KỲ THU & MỘT LẦN ================= */}
         <TabsContent value="monthly" className="space-y-5">
+          {/* Month selector & Outstanding Summary */}
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border bg-card p-4 shadow-sm">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <span>Tháng thu tiền:</span>
+              <Input
+                aria-label="Tháng thu tiền"
+                type="month"
+                className="h-9 w-40"
+                value={month}
+                onChange={(e) => setMonth(e.target.value)}
+              />
+            </label>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Còn phải thu:</span>
+              <span className="text-base font-bold text-destructive">
+                {formatVnd(outstandingTotal)}
+              </span>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">Theo dõi bill theo tháng & Bill phát sinh</h2>
@@ -540,26 +556,6 @@ const Bills = () => {
               </CardContent>
             </Card>
           ) : null}
-
-          {/* Month selector & Outstanding Summary */}
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border bg-card p-4 shadow-sm">
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <span>Tháng thu tiền:</span>
-              <Input
-                aria-label="Tháng thu tiền"
-                type="month"
-                className="h-9 w-40"
-                value={month}
-                onChange={(e) => setMonth(e.target.value)}
-              />
-            </label>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-muted-foreground">Còn phải thu:</span>
-              <span className="text-base font-bold text-destructive">
-                {formatVnd(outstandingTotal)}
-              </span>
-            </div>
-          </div>
 
           {loading ? (
             <p role="status" className="py-8 text-center text-sm text-muted-foreground">
@@ -633,9 +629,9 @@ const Bills = () => {
                         </span>
                         <Link
                           to={groupPath(`admin/bills/${bill.id}`)}
-                          className="text-primary hover:underline font-medium"
+                          className="inline-flex min-h-9 items-center rounded-md border px-3 font-medium text-primary hover:bg-primary/10"
                         >
-                          Chi tiết & Đối soát →
+                          Chi tiết & Đối soát
                         </Link>
                       </div>
                     </CardContent>

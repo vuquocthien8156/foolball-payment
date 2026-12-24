@@ -230,19 +230,19 @@ const PlatformAccounts = () => {
         <TableHeader>
           <TableRow>
             <TableHead>Email</TableHead>
-            <TableHead>Tên</TableHead>
-            <TableHead>Vai trò</TableHead>
+            <TableHead className="hidden sm:table-cell">Tên</TableHead>
+            <TableHead className="hidden sm:table-cell">Vai trò</TableHead>
             <TableHead>Trạng thái</TableHead>
-            <TableHead>Ngày tạo</TableHead>
+            <TableHead className="hidden md:table-cell">Ngày tạo</TableHead>
             <TableHead>Hành động</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {accounts.map((account) => (
             <TableRow key={account.uid}>
-              <TableCell className="font-mono text-sm">{account.email}</TableCell>
-              <TableCell className="font-medium">{account.displayName}</TableCell>
-              <TableCell>
+              <TableCell className="font-mono text-sm"><span className="break-all">{account.email}</span><span className="block font-sans text-xs text-muted-foreground sm:hidden">{account.displayName}{account.role === "owner" ? " · Chủ nền tảng" : ""}</span></TableCell>
+              <TableCell className="hidden font-medium sm:table-cell">{account.displayName}</TableCell>
+              <TableCell className="hidden sm:table-cell">
                 {account.role === "owner" ? (
                   <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30">
                     👑 Chủ nền tảng
@@ -252,11 +252,11 @@ const PlatformAccounts = () => {
                 )}
               </TableCell>
               <TableCell>{account.status === "active" ? "Hoạt động" : "Đã khóa"}</TableCell>
-              <TableCell>{account.createdAt ? new Date((account.createdAt._seconds ?? account.createdAt.seconds ?? 0) * 1000).toLocaleDateString("vi-VN") : "—"}</TableCell>
+              <TableCell className="hidden md:table-cell">{account.createdAt ? new Date((account.createdAt._seconds ?? account.createdAt.seconds ?? 0) * 1000).toLocaleDateString("vi-VN") : "—"}</TableCell>
               <TableCell className="text-right">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="h-8 w-8 p-0 hover:bg-muted" title="Thao tác tài khoản">
+                    <Button variant="ghost" size="sm" className="h-10 w-10 p-0 hover:bg-muted" title="Thao tác tài khoản">
                       <MoreHorizontal className="h-4 w-4" />
                       <span className="sr-only">Thao tác tài khoản</span>
                     </Button>

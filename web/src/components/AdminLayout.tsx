@@ -39,13 +39,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { SPORT_LABELS, GroupSport, getGroupEmoji } from "@/lib/groups";
 import { apiRequest } from "@/lib/api";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAuth, signOut } from "firebase/auth";
@@ -249,16 +242,16 @@ const AdminLayout = () => {
                 <>
                   {/* Section: Khoản thu */}
                   <div className="space-y-1">
-                    <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
+                    <div className="px-3 pb-1 text-xs text-muted-foreground">
                       Khoản thu
                     </div>
                     <NavLink
                       to={groupPath("admin/bills?tab=recurring")}
                       onClick={() => setIsSidebarOpen(false)}
                       className={() =>
-                        `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
+                        `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
                           pathname === groupPath("admin/bills") && (!location.search || location.search.includes("tab=recurring"))
-                            ? "bg-muted text-primary font-medium"
+                            ? "bg-primary/10 text-primary font-semibold"
                             : ""
                         }`
                       }
@@ -270,9 +263,9 @@ const AdminLayout = () => {
                       to={groupPath("admin/bills?tab=monthly")}
                       onClick={() => setIsSidebarOpen(false)}
                       className={() =>
-                        `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
+                        `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
                           pathname === groupPath("admin/bills") && location.search.includes("tab=monthly")
-                            ? "bg-muted text-primary font-medium"
+                            ? "bg-primary/10 text-primary font-semibold"
                             : ""
                         }`
                       }
@@ -284,8 +277,8 @@ const AdminLayout = () => {
                       to={groupPath("admin/bill-history")}
                       onClick={() => setIsSidebarOpen(false)}
                       className={({ isActive }) =>
-                        `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
-                          isActive ? "bg-muted text-primary font-medium" : ""
+                        `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
+                          isActive ? "bg-primary/10 text-primary font-semibold" : ""
                         }`
                       }
                     >
@@ -296,16 +289,16 @@ const AdminLayout = () => {
 
                   {/* Section: Tự động hoá */}
                   <div className="space-y-1">
-                    <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
+                    <div className="px-3 pb-1 text-xs text-muted-foreground">
                       Tự động hoá
                     </div>
                     <NavLink
                       to={groupPath("admin/bills?tab=reminders")}
                       onClick={() => setIsSidebarOpen(false)}
                       className={() =>
-                        `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
+                        `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
                           pathname === groupPath("admin/bills") && location.search.includes("tab=reminders")
-                            ? "bg-muted text-primary font-medium"
+                            ? "bg-primary/10 text-primary font-semibold"
                             : ""
                         }`
                       }
@@ -319,7 +312,7 @@ const AdminLayout = () => {
 
               {!sharedBills && (
                 <div className="space-y-1">
-                  <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
+                  <div className="px-3 pb-1 text-xs text-muted-foreground">
                     Hoạt động
                   </div>
                   {(isSuperAdmin || allowedTabs.has("matches")) && (
@@ -327,8 +320,8 @@ const AdminLayout = () => {
                       to={groupPath("admin/matches")}
                       onClick={() => setIsSidebarOpen(false)}
                       className={({ isActive }) =>
-                        `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
-                          isActive ? "bg-muted text-primary" : ""
+                        `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
+                          isActive ? "bg-primary/10 text-primary font-semibold" : ""
                         }`
                       }
                     >
@@ -341,8 +334,8 @@ const AdminLayout = () => {
                       to={groupPath("admin/scoring")}
                       onClick={() => setIsSidebarOpen(false)}
                       className={({ isActive }) =>
-                        `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
-                          isActive ? "bg-muted text-primary" : ""
+                        `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
+                          isActive ? "bg-primary/10 text-primary font-semibold" : ""
                         }`
                       }
                     >
@@ -355,8 +348,8 @@ const AdminLayout = () => {
                       to={groupPath("admin/live")}
                       onClick={() => setIsSidebarOpen(false)}
                       className={({ isActive }) =>
-                        `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
-                          isActive ? "bg-muted text-primary" : ""
+                        `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
+                          isActive ? "bg-primary/10 text-primary font-semibold" : ""
                         }`
                       }
                     >
@@ -369,7 +362,7 @@ const AdminLayout = () => {
 
               {/* Section: Quản lý nhóm */}
               <div className="space-y-1">
-                <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
+                <div className="px-3 pb-1 text-xs text-muted-foreground">
                   Quản lý nhóm
                 </div>
                 {isSuperAdmin || allowedTabs.has("members") ? (
@@ -377,8 +370,8 @@ const AdminLayout = () => {
                     to={groupPath("admin/members")}
                     onClick={() => setIsSidebarOpen(false)}
                     className={({ isActive }) =>
-                      `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
-                        isActive ? "bg-muted text-primary" : ""
+                      `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
+                        isActive ? "bg-primary/10 text-primary font-semibold" : ""
                       }`
                     }
                   >
@@ -392,7 +385,7 @@ const AdminLayout = () => {
                     onClick={() => setIsSidebarOpen(false)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary"
+                    className="flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary"
                   >
                     <Globe className="h-4 w-4" />
                     Trang Public
@@ -403,8 +396,8 @@ const AdminLayout = () => {
                     to={groupPath("admin/config")}
                     onClick={() => setIsSidebarOpen(false)}
                     className={({ isActive }) =>
-                      `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
-                        isActive ? "bg-muted text-primary" : ""
+                      `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
+                        isActive ? "bg-primary/10 text-primary font-semibold" : ""
                       }`
                     }
                   >
@@ -417,15 +410,15 @@ const AdminLayout = () => {
               {/* Section: Hệ thống (nếu có tài khoản platform) */}
               {account ? (
                 <div className="space-y-1 pt-2 border-t">
-                  <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
+                  <div className="px-3 pb-1 text-xs text-muted-foreground">
                     Hệ thống
                   </div>
                   <NavLink
                     to="/platform"
                     onClick={() => setIsSidebarOpen(false)}
                     className={({ isActive }) =>
-                      `flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-muted/60 hover:text-primary ${
-                        isActive ? "bg-muted text-primary font-medium" : ""
+                      `flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-primary ${
+                        isActive ? "bg-primary/10 text-primary font-semibold" : ""
                       }`
                     }
                   >
@@ -436,27 +429,14 @@ const AdminLayout = () => {
               ) : null}
             </nav>
           </div>
-          <div className="mt-auto p-4">
-            <Card>
-              <CardHeader className="p-2 pt-0 md:p-4">
-                <CardTitle className="break-words">{user?.email}</CardTitle>
-                {/* <CardDescription>
-                  {rolesLoading
-                    ? "Đang tải vai trò..."
-                    : `Role: ${role === "owner" ? "Owner" : isSuperAdmin ? "Manager" : "Admin"}${
-                        !isSuperAdmin && tabs.length > 0
-                          ? ` • Tabs: ${tabs.join(", ")}`
-                          : ""
-                      }`}
-                </CardDescription> */}
-              </CardHeader>
-              <CardContent className="p-2 pt-0 md:p-4 md:pt-0">
-                <Button size="sm" className="w-full" onClick={handleSignOut}>
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Đăng xuất
-                </Button>
-              </CardContent>
-            </Card>
+          <div className="mt-auto flex items-center gap-2 border-t p-3 lg:px-4">
+            <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={user?.email ?? undefined}>
+              {user?.email}
+            </span>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={handleSignOut}>
+              <LogOut className="mr-2 h-4 w-4" />
+              Đăng xuất
+            </Button>
           </div>
         </div>
       </div>
@@ -681,7 +661,7 @@ const AdminLayout = () => {
               )}
             </div>
 
-            <div className="text-xs sm:text-sm text-muted-foreground truncate ml-2">
+            <div className="ml-2 hidden truncate text-sm text-muted-foreground sm:block">
               {rolesLoading
                 ? "Đang tải vai trò..."
                 : `Vai trò: ${role === "owner" ? "Chủ nhóm" : isSuperAdmin ? "Quản lý" : "Quản trị viên"}`}

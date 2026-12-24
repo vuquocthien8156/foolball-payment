@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DollarSign, Users, TrendingUp, Loader2, Trophy, Star } from "lucide-react";
 import { collection, query, onSnapshot, getDocs, Timestamp, where } from "firebase/firestore";
@@ -185,24 +186,24 @@ const Dashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background">
-      <div className="container mx-auto px-4 py-8 max-w-7xl">
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
-            <h1 className="text-3xl font-bold text-foreground">Dashboard Tổng Quan</h1>
-            <div className="flex gap-2">
-                <Button variant={timeFilter === 'all' ? 'default' : 'outline'} onClick={() => setTimeFilter('all')}>Tất cả</Button>
-                <Button variant={timeFilter === 'month' ? 'default' : 'outline'} onClick={() => setTimeFilter('month')}>Tháng này</Button>
-                <Button variant={timeFilter === 'week' ? 'default' : 'outline'} onClick={() => setTimeFilter('week')}>Tuần này</Button>
-            </div>
-        </div>
+    <div>
+      <div className="mx-auto max-w-7xl space-y-6">
+        <PageHeader
+          title="Tổng quan"
+          actions={(
+            [["all", "Tất cả"], ["month", "Tháng này"], ["week", "Tuần này"]] as const
+          ).map(([value, label]) => (
+            <Button key={value} size="sm" className="min-h-10" aria-pressed={timeFilter === value} variant={timeFilter === value ? "default" : "outline"} onClick={() => setTimeFilter(value)}>{label}</Button>
+          ))}
+        />
 
-        <div className="grid gap-8 md:grid-cols-1 lg:grid-cols-3">
+        <div className="grid gap-4 xl:grid-cols-3">
             <LeaderboardCard title="Top 3 Trả Nhiều Nhất" data={stats.topPayers} icon={DollarSign} format={(v) => `${v.toLocaleString()} VND`} valueKey="total" />
             <LeaderboardCard title="Top 3 MVP (điểm cao)" data={stats.topRated} icon={Star} format={(v) => v.toFixed(2)} valueKey="avg" />
             <LeaderboardCard title="Top 3 Ấn tượng (vote)" data={stats.topMvps} icon={Trophy} format={(v) => `${v} phiếu`} valueKey="count" />
         </div>
 
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
+        <div className="max-w-2xl">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -215,16 +216,18 @@ const Dashboard = () => {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">Tiêu đề</label>
+                <label htmlFor="notify-title" className="text-sm font-medium">Tiêu đề</label>
                 <Input
+                  id="notify-title"
                   value={notifyTitle}
                   onChange={(e) => setNotifyTitle(e.target.value)}
                   placeholder="Thông báo từ admin"
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Nội dung</label>
+                <label htmlFor="notify-body" className="text-sm font-medium">Nội dung</label>
                 <Textarea
+                  id="notify-body"
                   value={notifyBody}
                   onChange={(e) => setNotifyBody(e.target.value)}
                   rows={4}
@@ -265,17 +268,17 @@ const LeaderboardCard = ({ title, data, icon: Icon, format, valueKey }: { title:
             {data.length > 0 ? (
                 <ul className="space-y-4">
                     {data.map((item, index) => (
-                        <li key={index} className="flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                                <span className={`flex items-center justify-center w-8 h-8 rounded-full font-bold ${index === 0 ? 'bg-yellow-400' : index === 1 ? 'bg-gray-300' : 'bg-yellow-600/70'}`}>{index + 1}</span>
-                                <p className="font-medium">{item.name}</p>
+                        <li key={index} className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-3">
+                                <span className={`flex shrink-0 items-center justify-center w-8 h-8 rounded-full font-bold text-neutral-900 ${index === 0 ? 'bg-yellow-400' : index === 1 ? 'bg-gray-300' : 'bg-yellow-600/70'}`}>{index + 1}</span>
+                                <p className="truncate font-medium">{item.name}</p>
                             </div>
-                            <p className="font-bold text-lg">{format(item[valueKey])}</p>
+                            <p className="shrink-0 font-bold tabular-nums">{format(item[valueKey])}</p>
                         </li>
                     ))}
                 </ul>
             ) : (
-                <p className="text-sm text-muted-foreground text-center">Không có dữ liệu.</p>
+                <p className="text-sm text-muted-foreground text-center">Chưa có dữ liệu trong khoảng thời gian này.</p>
             )}
         </CardContent>
     </Card>

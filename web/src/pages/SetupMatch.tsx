@@ -1,4 +1,5 @@
 import { DEFAULT_GROUP_ID, groupIdOf, settingsDocPath } from "@/lib/groups";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { usePlatformAccount } from "@/hooks/usePlatformAccount";
 import { useState, useEffect, useCallback, useMemo } from "react";
@@ -19,7 +20,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   Calendar,
   Copy,
-  Trophy,
   Users,
   DollarSign,
   Percent,
@@ -329,6 +329,7 @@ const SetupMatch = () => {
   >("PENDING");
   const [wasPublished, setWasPublished] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [isTestMatch, setIsTestMatch] = useState(false);
   const [skipAutoAttendance, setSkipAutoAttendance] = useState(false);
   const [venueName, setVenueName] = useState("");
@@ -2263,32 +2264,27 @@ const SetupMatch = () => {
   }, [pool, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-secondary/20 to-background">
-      <div className="container mx-auto px-4 py-8 max-w-7xl">
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-3 bg-primary rounded-xl shadow-card">
-              <Trophy className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold text-foreground">
-                {usesTeams
-                  ? matchId
-                    ? "Chỉnh sửa trận đấu"
-                    : "Tạo trận đấu mới"
-                  : matchId
-                    ? "Chỉnh sửa buổi cầu lông"
-                    : "Tạo buổi cầu lông"}
-              </h1>
-              <p className="text-muted-foreground">
-                {matchId
-                  ? `ID: ${matchId}`
-                  : usesTeams
-                    ? "Phân chia đội và tính tiền tự động"
-                    : "Chọn người tham gia và chia chi phí buổi cầu lông"}
-              </p>
-            </div>
-          </div>
+    <div>
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-4">
+          <PageHeader
+            title={
+              usesTeams
+                ? matchId
+                  ? "Chỉnh sửa trận đấu"
+                  : "Tạo trận đấu mới"
+                : matchId
+                  ? "Chỉnh sửa buổi cầu lông"
+                  : "Tạo buổi cầu lông"
+            }
+            description={
+              matchId
+                ? `ID: ${matchId}`
+                : usesTeams
+                  ? "Phân chia đội và tính tiền tự động"
+                  : "Chọn người tham gia và chia chi phí buổi cầu lông"
+            }
+          />
         </div>
 
         {/* Template Selector Bar */}
@@ -2619,7 +2615,8 @@ const SetupMatch = () => {
               {usesTeams ? "Thông tin trận đấu" : "Thông tin buổi chơi"}
             </CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-6 md:grid-cols-2 lg:grid-cols-7">
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div className="space-y-2">
               <Label htmlFor="date">
                 {usesTeams ? "Ngày đá" : "Ngày chơi"}
@@ -2687,32 +2684,38 @@ const SetupMatch = () => {
                 </div>
               </div>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="is-test-match">Trận test</Label>
-              <div className="flex items-center gap-3 h-10">
-                <Switch
-                  id="is-test-match"
-                  checked={isTestMatch}
-                  onCheckedChange={setIsTestMatch}
-                />
-                <span className="text-sm text-muted-foreground">
-                  Luôn hiện nút xóa
-                </span>
-              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="skip-auto-attend">Bỏ tự động điểm danh</Label>
-              <div className="flex items-center gap-3 h-10">
-                <Switch
-                  id="skip-auto-attend"
-                  checked={skipAutoAttendance}
-                  onCheckedChange={setSkipAutoAttendance}
-                />
-                <span className="text-sm text-muted-foreground">
-                  Mọi người tự điểm danh
-                </span>
+            <details className="rounded-lg border px-3 py-2" open={showMoreOptions || isTestMatch || skipAutoAttendance} onToggle={(e) => setShowMoreOptions(e.currentTarget.open)}>
+              <summary className="cursor-pointer py-1 text-sm font-medium">Tùy chọn khác</summary>
+              <div className="grid gap-4 pt-2 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="is-test-match">Trận test</Label>
+                  <div className="flex items-center gap-3 h-10">
+                    <Switch
+                      id="is-test-match"
+                      checked={isTestMatch}
+                      onCheckedChange={setIsTestMatch}
+                    />
+                    <span className="text-sm text-muted-foreground">
+                      Luôn hiện nút xóa
+                    </span>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="skip-auto-attend">Bỏ tự động điểm danh</Label>
+                  <div className="flex items-center gap-3 h-10">
+                    <Switch
+                      id="skip-auto-attend"
+                      checked={skipAutoAttendance}
+                      onCheckedChange={setSkipAutoAttendance}
+                    />
+                    <span className="text-sm text-muted-foreground">
+                      Mọi người tự điểm danh
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            </details>
           </CardContent>
         </Card>
 
@@ -3536,7 +3539,7 @@ const SetupMatch = () => {
         <div
           className={cn(
             "grid gap-4 md:grid-cols-2 mb-6",
-            usesTeams && "lg:grid-cols-4",
+            usesTeams && "xl:grid-cols-4",
           )}
         >
           <Card
@@ -4240,9 +4243,14 @@ const SetupMatch = () => {
           );
         })()}
 
-        <div className="sticky bottom-0 z-10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-xl border bg-background/95 backdrop-blur p-4 shadow-lg">
+        <div className="sticky bottom-0 z-10 grid grid-cols-2 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border bg-background/95 backdrop-blur p-3 shadow-lg">
+          {matchId && hasPaidShares ? (
+            <p className="col-span-2 w-full text-xs sm:text-sm text-amber-700 dark:text-amber-400">
+              Đã có người thanh toán nên không thể tính lại hóa đơn.
+            </p>
+          ) : null}
           {/* Nhóm 1: Tiện ích sao chép Link theo ngữ cảnh */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-2 [&_button]:w-full sm:[&_button]:w-auto [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10 [&_button]:text-xs sm:[&_button]:text-sm">
             {existingStatus === "PUBLISHED" || existingStatus === "COMPLETED" ? (
               <TooltipProvider delayDuration={150}>
                 <Tooltip>
@@ -4302,7 +4310,7 @@ const SetupMatch = () => {
           </div>
 
           {/* Nhóm 2: Thao tác buổi chơi & Tính tiền */}
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="contents sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-2 [&_button]:w-full sm:[&_button]:w-auto [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10 [&_button]:text-xs sm:[&_button]:text-sm">
             {!matchId && (
               <>
                 <TooltipProvider delayDuration={150}>
@@ -4339,7 +4347,7 @@ const SetupMatch = () => {
                         onClick={() => void handleCreateMatch(true)}
                         disabled={isBusy}
                         variant="default"
-                        className="bg-blue-600 hover:bg-blue-700 text-white font-medium"
+                        className="col-span-2 sm:col-span-1 bg-blue-600 hover:bg-blue-700 text-white font-medium"
                       >
                         {isCreatingWithAttendance ? (
                           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
