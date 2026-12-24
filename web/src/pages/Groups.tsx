@@ -219,6 +219,7 @@ const Groups = () => {
   const [sport, setSport] = useState<GroupSport | "">("");
   const [kind, setKind] = useState<GroupKind>("sports");
   const [isTest, setIsTest] = useState(false);
+  const [showCreateMore, setShowCreateMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [autoAddMeMember, setAutoAddMeMember] = useState(true);
 
@@ -1092,35 +1093,37 @@ const Groups = () => {
                 className="flex items-center gap-1.5 flex-wrap"
                 onClick={(e) => e.stopPropagation()}
               >
-                <a
-                  href={`/g/${group.id}/public`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-primary hover:underline transition-colors"
-                  title="Mở cổng thông tin công khai trong tab mới"
-                >
-                  /g/{group.id}
-                  <ExternalLink className="h-3 w-3 opacity-70" />
-                </a>
+                <div className="flex max-w-full items-center gap-1">
+                  <a
+                    href={`/g/${group.id}/public`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-w-0 items-center gap-1 break-all font-mono text-xs text-muted-foreground hover:text-primary hover:underline transition-colors"
+                    title="Mở cổng thông tin công khai trong tab mới"
+                  >
+                    /g/{group.id}
+                    <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+                  </a>
 
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-5 w-5 text-muted-foreground hover:text-foreground"
-                  title="Sao chép link công khai"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigator.clipboard.writeText(
-                      `${window.location.origin}/g/${group.id}/public`,
-                    );
-                    toast({
-                      title: "Đã sao chép link công khai",
-                      description: `${window.location.origin}/g/${group.id}/public`,
-                    });
-                  }}
-                >
-                  <Copy className="h-3 w-3" />
-                </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                    title="Sao chép link công khai"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigator.clipboard.writeText(
+                        `${window.location.origin}/g/${group.id}/public`,
+                      );
+                      toast({
+                        title: "Đã sao chép link công khai",
+                        description: `${window.location.origin}/g/${group.id}/public`,
+                      });
+                    }}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                </div>
 
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -1846,11 +1849,11 @@ const Groups = () => {
       {/* Filter / Search Bar */}
       {!loading && !error && groups.length > 0 && (
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 p-1 bg-muted/60 rounded-lg w-fit">
+          <div className="flex max-w-full items-center gap-1.5 overflow-x-auto p-1 bg-muted/60 rounded-lg w-fit [&>button]:shrink-0">
             <Button
               variant={activeCategory === "all" ? "secondary" : "ghost"}
               size="sm"
-              className="text-xs h-8 gap-1.5 font-medium"
+              className="text-xs h-10 gap-1.5 font-medium"
               onClick={() => setActiveCategory("all")}
             >
               <Layers className="h-3.5 w-3.5" />
@@ -1862,7 +1865,7 @@ const Groups = () => {
             <Button
               variant={activeCategory === "sports" ? "secondary" : "ghost"}
               size="sm"
-              className="text-xs h-8 gap-1.5 font-medium"
+              className="text-xs h-10 gap-1.5 font-medium"
               onClick={() => setActiveCategory("sports")}
             >
               <Trophy className="h-3.5 w-3.5 text-amber-500" />
@@ -1876,7 +1879,7 @@ const Groups = () => {
                 activeCategory === "shared_bills" ? "secondary" : "ghost"
               }
               size="sm"
-              className="text-xs h-8 gap-1.5 font-medium"
+              className="text-xs h-10 gap-1.5 font-medium"
               onClick={() => setActiveCategory("shared_bills")}
             >
               <Receipt className="h-3.5 w-3.5 text-blue-500" />
@@ -1893,7 +1896,7 @@ const Groups = () => {
               placeholder="Tìm kiếm nhóm..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 h-9 text-sm"
+              className="pl-8 h-10 text-sm"
             />
           </div>
         </div>
@@ -1914,7 +1917,7 @@ const Groups = () => {
           {/* SECTION 1: Nhóm Thể thao */}
           {(activeCategory === "all" || activeCategory === "sports") && (
             <section className="space-y-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
                     <Trophy className="h-5 w-5" />
@@ -1941,7 +1944,7 @@ const Groups = () => {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="text-xs h-8 gap-1.5"
+                    className="text-xs h-10 shrink-0 gap-1.5"
                     onClick={() => {
                       setName("");
                       setSlug("");
@@ -1976,7 +1979,7 @@ const Groups = () => {
             <section
               className={`space-y-3.5 ${activeCategory === "all" ? "pt-6 border-t" : ""}`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
                     <Receipt className="h-5 w-5" />
@@ -2002,7 +2005,7 @@ const Groups = () => {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="text-xs h-8 gap-1.5"
+                    className="text-xs h-10 shrink-0 gap-1.5"
                     onClick={() => {
                       setName("");
                       setSlug("");
@@ -2089,8 +2092,14 @@ const Groups = () => {
       )}
 
       {/* Dialog Tạo Nhóm */}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md">
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setShowCreateMore(false);
+        }}
+      >
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Tạo nhóm mới</DialogTitle>
             <DialogDescription>
@@ -2197,28 +2206,31 @@ const Groups = () => {
               </div>
             </div>
 
-            <div className="flex items-start space-x-2 pt-2 border-t">
-              <Checkbox
-                id="is-test-group"
-                checked={isTest}
-                onCheckedChange={(checked) => setIsTest(!!checked)}
-                className="mt-0.5"
-              />
-              <div className="grid gap-0.5 leading-none">
-                <Label
-                  htmlFor="is-test-group"
-                  className="text-xs font-medium cursor-pointer"
-                >
-                  Đánh dấu đây là nhóm thử nghiệm (Test group)
-                </Label>
-                <p className="text-[11px] text-muted-foreground">
-                  Nhóm thử nghiệm sẽ được gom ở cuối trang và tách biệt khỏi các
-                  nhóm chính thức.
-                </p>
+            <details className="border-t pt-2" open={showCreateMore} onToggle={(e) => setShowCreateMore(e.currentTarget.open)}>
+              <summary className="cursor-pointer py-2 text-xs font-medium">Tùy chọn khác</summary>
+              <div className="flex items-start space-x-2 pt-2">
+                <Checkbox
+                  id="is-test-group"
+                  checked={isTest}
+                  onCheckedChange={(checked) => setIsTest(!!checked)}
+                  className="mt-0.5"
+                />
+                <div className="grid gap-0.5 leading-none">
+                  <Label
+                    htmlFor="is-test-group"
+                    className="text-xs font-medium cursor-pointer"
+                  >
+                    Đánh dấu đây là nhóm thử nghiệm (Test group)
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Nhóm thử nghiệm sẽ được gom ở cuối trang và tách biệt khỏi các
+                    nhóm chính thức.
+                  </p>
+                </div>
               </div>
-            </div>
+            </details>
 
-            <DialogFooter className="pt-2">
+            <DialogFooter className="gap-2 pt-2 sm:gap-0">
               <Button
                 variant="outline"
                 type="button"
@@ -2246,7 +2258,7 @@ const Groups = () => {
         open={!!selectedGroupForManagers}
         onOpenChange={(isOpen) => !isOpen && setSelectedGroupForManagers(null)}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-primary" />
@@ -2261,7 +2273,7 @@ const Groups = () => {
           <div className="p-3.5 rounded-lg border bg-amber-500/10 border-amber-500/30">
             <div className="flex items-center justify-between">
               <div>
-                <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
+                <div className="flex items-center gap-2 font-semibold text-sm text-foreground flex-wrap">
                   <span className="text-base">👑</span>
                   <span>
                     {selectedGroupForManagers?.ownerDisplayName ||
@@ -2270,7 +2282,7 @@ const Groups = () => {
                   </span>
                   <Badge
                     variant="outline"
-                    className="text-xs border-amber-500/40 text-amber-600 dark:text-amber-400 bg-amber-500/10 font-medium"
+                    className="shrink-0 whitespace-nowrap text-xs border-amber-500/40 text-amber-600 dark:text-amber-400 bg-amber-500/10 font-medium"
                   >
                     Chủ nhóm (Owner)
                   </Badge>
@@ -2384,7 +2396,7 @@ const Groups = () => {
         open={!!editGroup}
         onOpenChange={(isOpen) => !isOpen && setEditGroup(null)}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Chỉnh sửa thông tin nhóm</DialogTitle>
             <DialogDescription>
@@ -2481,7 +2493,7 @@ const Groups = () => {
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button
               variant="outline"
               onClick={() => setEditGroup(null)}
@@ -2508,7 +2520,7 @@ const Groups = () => {
 
       {/* Dialog Đối soát Hoàn tiền Toàn nền tảng (Platform Owner) */}
       <Dialog open={settlementOpen} onOpenChange={setSettlementOpen}>
-        <DialogContent className="max-w-5xl w-[95vw] max-h-[88vh] overflow-y-auto">
+        <DialogContent className="max-w-5xl w-[95vw] max-h-[88vh] grid-cols-[minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center gap-2">
               <CreditCard className="h-5 w-5 text-emerald-600" />
@@ -3212,7 +3224,7 @@ const Groups = () => {
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-7 text-xs text-purple-700 border-purple-300"
+                          className="h-auto min-h-10 max-w-full whitespace-normal py-1 text-xs text-purple-700 border-purple-300"
                           onClick={() => setSettlementTab("owner")}
                         >
                           Xem{" "}
@@ -4047,7 +4059,7 @@ const Groups = () => {
         open={!!settlementQr}
         onOpenChange={(open) => !open && setSettlementQr(null)}
       >
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center gap-2">
               <QrCode className="h-5 w-5 text-emerald-600" />
@@ -4345,7 +4357,7 @@ const Groups = () => {
 
       {/* Account-level refund (payout) bank account, shared across all groups */}
       <Dialog open={payoutAccountOpen} onOpenChange={setPayoutAccountOpen}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Tài khoản hoàn tiền</DialogTitle>
             <DialogDescription>

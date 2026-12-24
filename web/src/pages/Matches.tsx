@@ -381,7 +381,7 @@ const MatchListItem = ({
               variant="outline"
               className={cn(
                 "text-[10px] px-1.5 py-0 h-4 border-blue-500/40 text-blue-600 dark:text-blue-400 bg-blue-500/10",
-                isSelected && "border-white/50 text-white bg-white/20",
+                isSelected && "border-white/50 text-white dark:text-white bg-white/20",
               )}
             >
               Đang điểm danh

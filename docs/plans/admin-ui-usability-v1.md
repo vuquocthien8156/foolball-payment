@@ -41,3 +41,5 @@ screenshots against the Firebase emulators with seeded fake data.
 ## Found during work
 
 - The `admin/dashboard` route is commented out in `web/src/App.tsx`, so users cannot open the Dashboard. The page was restyled but the route stays disabled.
+- Groups dialogs were checked at desktop and 375px. Long dialogs now scroll and the settlement dialog no longer overflows sideways.
+- Dark mode has no switch in the app, so users cannot turn it on. It was spot-checked by adding the `dark` class; Bill detail, the recurring tab and Dashboard were not checked in dark mode.
