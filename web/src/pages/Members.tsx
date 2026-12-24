@@ -443,9 +443,10 @@ const Members = () => {
         getDocs(query(collectionGroup(db, "shares"), where("groupId", "==", groupId))),
       ]);
 
-      const membersList = membersSnapshot.docs.map(
-        (doc) => ({ id: doc.id, ...doc.data() } as Member)
-      );
+      // Match-mode opponents are payers only, not group members.
+      const membersList = membersSnapshot.docs
+        .filter((doc) => !doc.data().isOpponent)
+        .map((doc) => ({ id: doc.id, ...doc.data() } as Member));
       setMembers(membersList);
 
       const matchDateMap = new Map<string, Date>();

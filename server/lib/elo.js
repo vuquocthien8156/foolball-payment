@@ -55,7 +55,7 @@ async function computeGroupElo(members, matches, getShares) {
       memberId: m.id,
       name: m.name || "Cầu thủ",
       nickname: m.nickname || "",
-      inactive: !!m.inactive,
+      inactive: !!(m.inactive || m.isOpponent),
       elo: BASE_ELO,
       rank: 0,
       matchesPlayed: 0,
@@ -74,6 +74,8 @@ async function computeGroupElo(members, matches, getShares) {
   for (const m of sortedMatches) {
     if (m.isDeleted) continue;
     if (m.status && m.status !== "PUBLISHED") continue;
+    // Match-mode games are against outsiders and do not rate group members.
+    if (m.isChallenge) continue;
 
     const teams = m.teamsConfig || [];
     if (teams.length < 2) continue;
@@ -136,7 +138,7 @@ async function computeGroupElo(members, matches, getShares) {
           memberId: id,
           name: mem?.name || "Cầu thủ",
           nickname: mem?.nickname || "",
-          inactive: !!mem?.inactive,
+          inactive: !!(mem?.inactive || mem?.isOpponent),
           elo: BASE_ELO,
           rank: 0,
           matchesPlayed: 0,
@@ -182,7 +184,7 @@ async function computeGroupElo(members, matches, getShares) {
           memberId: id,
           name: mem?.name || "Cầu thủ",
           nickname: mem?.nickname || "",
-          inactive: !!mem?.inactive,
+          inactive: !!(mem?.inactive || mem?.isOpponent),
           elo: BASE_ELO,
           rank: 0,
           matchesPlayed: 0,

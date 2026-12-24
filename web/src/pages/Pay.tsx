@@ -109,6 +109,7 @@ interface Member {
   nickname?: string;
   avatarUrl?: string;
   isExemptFromPayment?: boolean;
+  isOpponent?: boolean;
 }
 
 interface TeamShareInfo {
@@ -316,13 +317,27 @@ const Pay = () => {
     // [RATING_FLOW_DISABLED] — fetchTopPayers();
   }, [groupId]);
 
+  // Match mode: `?opponent=<id>` is the private pay link for one opponent payer.
+  const opponentId = new URLSearchParams(window.location?.search || "").get("opponent");
+  const linkedOpponent = members.find((member) => member.id === opponentId && member.isOpponent);
+  const selectableMembers = members.filter((member) => !member.isOpponent);
+
   // Effect to load last selected member from localStorage
   useEffect(() => {
+    // Lets the cancel page send an opponent back to their own link.
+    const linkKey = scopedKey("opponentPayLink", groupId);
+    if (opponentId) window.sessionStorage?.setItem(linkKey, opponentId);
+    else window.sessionStorage?.removeItem(linkKey);
+    if (opponentId) {
+      // Do not overwrite the member this browser normally uses.
+      setSelectedMemberId(opponentId);
+      return;
+    }
     const lastSelectedId = localStorage.getItem(scopedKey("lastSelectedMemberId", groupId));
     if (lastSelectedId) {
       setSelectedMemberId(lastSelectedId);
     }
-  }, [groupId]);
+  }, [groupId, opponentId]);
 
   useEffect(() => {
     const checkNotificationStatus = async () => {
@@ -1193,118 +1208,124 @@ const Pay = () => {
                 </Card>
                 */}
 
-                <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                  <Label htmlFor="group-payment">{t("pay.groupPayLabel")}</Label>
-                  <Switch id="group-payment" checked={isGroupPayment} onCheckedChange={handlePaymentModeChange} disabled={isCreatingPayment} />
-                </div>
-                <div className="space-y-2">
-                  <Label
-                    htmlFor="member-selector"
-                    className="text-base font-semibold text-foreground"
-                  >
-                    {isGroupPayment ? t("pay.step1Group") : t("pay.step1Single")}
-                  </Label>
-                  <Popover
-                    open={isComboboxOpen}
-                    onOpenChange={setIsComboboxOpen}
-                  >
-                    <PopoverTrigger asChild>
-                      <Button
-                        id="member-selector"
-                        variant={(isGroupPayment ? groupMemberIds.length > 0 : selectedMemberId) ? "secondary" : "outline"}
-                        role="combobox"
-                        aria-expanded={isComboboxOpen}
-                        className="w-full justify-between h-12 text-base"
-                        disabled={isLoadingMembers || isCreatingPayment}
+                {linkedOpponent ? (
+                  <p className="rounded-lg border p-3 text-base font-semibold">{linkedOpponent.name}</p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                      <Label htmlFor="group-payment">{t("pay.groupPayLabel")}</Label>
+                      <Switch id="group-payment" checked={isGroupPayment} onCheckedChange={handlePaymentModeChange} disabled={isCreatingPayment} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label
+                        htmlFor="member-selector"
+                        className="text-base font-semibold text-foreground"
                       >
-                        {isGroupPayment
-                          ? t("pay.selectedPeopleCount", { count: groupMemberIds.length })
-                          : selectedMemberId
-                          ? (() => {
-                              const m = members.find((member) => member.id === selectedMemberId);
-                              if (!m) return t("pay.selectYourNamePlaceholder");
-                              return (
-                                <span className="flex items-center gap-2 min-w-0 truncate">
-                                  <MemberAvatar name={m.name} avatarUrl={m.avatarUrl} size="xs" />
-                                  <span className="truncate">
-                                    {m.nickname ? `${m.name} (${m.nickname})` : m.name}
-                                  </span>
-                                </span>
-                              );
-                            })()
-                          : t("pay.selectYourNamePlaceholder")}
-                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                      <Command
-                        filter={(value, search) => {
-                          const normalizedValue = removeDiacritics(
-                            value.toLowerCase()
-                          );
-                          const normalizedSearch = removeDiacritics(
-                            search.toLowerCase()
-                          );
-                          return normalizedValue.includes(normalizedSearch)
-                            ? 1
-                            : 0;
-                        }}
+                        {isGroupPayment ? t("pay.step1Group") : t("pay.step1Single")}
+                      </Label>
+                      <Popover
+                        open={isComboboxOpen}
+                        onOpenChange={setIsComboboxOpen}
                       >
-                        <CommandInput placeholder={t("pay.searchMemberPlaceholder")} />
-                        <CommandList>
-                          <CommandEmpty>
-                            {t("pay.noMemberFound")}
-                          </CommandEmpty>
-                          <CommandGroup>
-                            {members.map((member) => (
-                              <CommandItem
-                                key={member.id}
-                                value={`${member.name} ${member.nickname || ""}`}
-                                aria-label={
-                                  isGroupPayment
-                                    ? `${member.name}${member.nickname ? ` (${member.nickname})` : ""}, ${groupMemberIds.includes(member.id) ? t("pay.selectedLabel") : t("pay.notSelectedLabel")}`
-                                    : `${member.name}${member.nickname ? ` (${member.nickname})` : ""}`
-                                }
-                                onSelect={() => {
-                                  handleMemberChange(member.id);
-                                  if (!isGroupPayment) setIsComboboxOpen(false);
-                                }}
-                                className="flex items-center py-2"
-                              >
-                                <Check
-                                  className={`mr-2 h-4 w-4 shrink-0 ${
-                                    (isGroupPayment ? groupMemberIds.includes(member.id) : selectedMemberId === member.id)
-                                      ? "opacity-100"
-                                      : "opacity-0"
-                                  }`}
-                                />
-                                <MemberAvatar
-                                  name={member.name}
-                                  avatarUrl={member.avatarUrl}
-                                  size="sm"
-                                  className="mr-2"
-                                />
-                                <div className="flex flex-col min-w-0 text-left">
-                                  <span className="font-medium truncate">{member.name}</span>
-                                  {member.nickname && (
-                                    <span className="text-xs text-muted-foreground truncate">
-                                      {member.nickname}
+                        <PopoverTrigger asChild>
+                          <Button
+                            id="member-selector"
+                            variant={(isGroupPayment ? groupMemberIds.length > 0 : selectedMemberId) ? "secondary" : "outline"}
+                            role="combobox"
+                            aria-expanded={isComboboxOpen}
+                            className="w-full justify-between h-12 text-base"
+                            disabled={isLoadingMembers || isCreatingPayment}
+                          >
+                            {isGroupPayment
+                              ? t("pay.selectedPeopleCount", { count: groupMemberIds.length })
+                              : selectedMemberId
+                              ? (() => {
+                                  const m = members.find((member) => member.id === selectedMemberId);
+                                  if (!m) return t("pay.selectYourNamePlaceholder");
+                                  return (
+                                    <span className="flex items-center gap-2 min-w-0 truncate">
+                                      <MemberAvatar name={m.name} avatarUrl={m.avatarUrl} size="xs" />
+                                      <span className="truncate">
+                                        {m.nickname ? `${m.name} (${m.nickname})` : m.name}
+                                      </span>
                                     </span>
-                                  )}
-                                </div>
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
-                  {isGroupPayment && groupMemberIds.length > 0 && (
-                    <p className="text-sm text-muted-foreground">
-                      {members.filter((member) => groupMemberIds.includes(member.id)).map((member) => member.nickname ? `${member.name} (${member.nickname})` : member.name).join(", ")}
-                    </p>
-                  )}
-                </div>
+                                  );
+                                })()
+                              : t("pay.selectYourNamePlaceholder")}
+                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                          <Command
+                            filter={(value, search) => {
+                              const normalizedValue = removeDiacritics(
+                                value.toLowerCase()
+                              );
+                              const normalizedSearch = removeDiacritics(
+                                search.toLowerCase()
+                              );
+                              return normalizedValue.includes(normalizedSearch)
+                                ? 1
+                                : 0;
+                            }}
+                          >
+                            <CommandInput placeholder={t("pay.searchMemberPlaceholder")} />
+                            <CommandList>
+                              <CommandEmpty>
+                                {t("pay.noMemberFound")}
+                              </CommandEmpty>
+                              <CommandGroup>
+                                {selectableMembers.map((member) => (
+                                  <CommandItem
+                                    key={member.id}
+                                    value={`${member.name} ${member.nickname || ""}`}
+                                    aria-label={
+                                      isGroupPayment
+                                        ? `${member.name}${member.nickname ? ` (${member.nickname})` : ""}, ${groupMemberIds.includes(member.id) ? t("pay.selectedLabel") : t("pay.notSelectedLabel")}`
+                                        : `${member.name}${member.nickname ? ` (${member.nickname})` : ""}`
+                                    }
+                                    onSelect={() => {
+                                      handleMemberChange(member.id);
+                                      if (!isGroupPayment) setIsComboboxOpen(false);
+                                    }}
+                                    className="flex items-center py-2"
+                                  >
+                                    <Check
+                                      className={`mr-2 h-4 w-4 shrink-0 ${
+                                        (isGroupPayment ? groupMemberIds.includes(member.id) : selectedMemberId === member.id)
+                                          ? "opacity-100"
+                                          : "opacity-0"
+                                      }`}
+                                    />
+                                    <MemberAvatar
+                                      name={member.name}
+                                      avatarUrl={member.avatarUrl}
+                                      size="sm"
+                                      className="mr-2"
+                                    />
+                                    <div className="flex flex-col min-w-0 text-left">
+                                      <span className="font-medium truncate">{member.name}</span>
+                                      {member.nickname && (
+                                        <span className="text-xs text-muted-foreground truncate">
+                                          {member.nickname}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </CommandItem>
+                                ))}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
+                      {isGroupPayment && groupMemberIds.length > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                          {members.filter((member) => groupMemberIds.includes(member.id)).map((member) => member.nickname ? `${member.name} (${member.nickname})` : member.name).join(", ")}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
 
                 {isLoadingShares && (
                   <div className="flex justify-center items-center h-40">

@@ -57,6 +57,7 @@ interface Match {
   status: "PENDING" | "COMPLETED" | "PUBLISHED";
   isDeleted?: boolean;
   teamsConfig?: { id: string; name: string }[];
+  isChallenge?: boolean;
   teamNames?: Record<string, string>;
 }
 
@@ -217,7 +218,11 @@ const ScoringMatches = () => {
       } else if (currentMatch?.teamNames) {
         teamNames = currentMatch.teamNames;
       }
-      const data: Share[] = snapshot.docs.map((doc) => ({
+      // Match mode: team B is the opponent payer, not a player to score.
+      const playerDocs = currentMatch?.isChallenge
+        ? snapshot.docs.filter((doc) => doc.data().teamId !== "B")
+        : snapshot.docs;
+      const data: Share[] = playerDocs.map((doc) => ({
         memberId: doc.data().memberId,
         teamId: doc.data().teamId,
         teamName: teamNames[doc.data().teamId] || `Đội ${doc.data().teamId}`,

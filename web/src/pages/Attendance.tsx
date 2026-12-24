@@ -89,6 +89,7 @@ interface Member {
   avatarUrl?: string;
   autoAttendance?: boolean;
   inactive?: boolean;
+  isOpponent?: boolean;
   isPriority?: boolean;
   elo?: number;
   eloTier?: EloTier;
@@ -372,7 +373,7 @@ const Attendance = () => {
       if (version !== fetchVersion.current) return;
       setMembers(membersSnapshot.docs
         .map((snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Member))
-        .filter((member) => !member.inactive));
+        .filter((member) => !member.inactive && !member.isOpponent));
       setAttendance(new Map(attendanceSnapshot.docs.map((snapshot) =>
         [snapshot.id, snapshot.data() as AttendanceRecord])));
       setNotAttendance(new Map(notAttendanceSnapshot.docs.map((snapshot) =>

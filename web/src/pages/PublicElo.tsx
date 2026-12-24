@@ -94,6 +94,7 @@ const PublicElo: React.FC = () => {
           query(collection(db, "members"), where("groupId", "==", groupId)),
         );
         const membersList: MemberEloStats[] = snap.docs
+          .filter((d) => !d.data().isOpponent)
           .map((d) => {
             const data = d.data();
             return {

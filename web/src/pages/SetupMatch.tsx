@@ -93,6 +93,7 @@ import {
 import { cn, createMatchDate, getMatchDateTimeInput } from "@/lib/utils";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { balanceTeamsByElo } from "@/lib/elo";
+import { OpponentPicker } from "@/components/matches/OpponentPicker";
 
 // Interfaces
 interface Member {
@@ -108,6 +109,8 @@ interface Member {
   eloTier?: string;
   accountUid?: string | null;
   isPlatformOwner?: boolean;
+  isOpponent?: boolean;
+  opponentTeam?: string;
 }
 
 interface Team {
@@ -194,6 +197,7 @@ interface MatchConfig {
   paidByMemberId?: string | null;
   skipAutoAttendance?: boolean;
   sufficientPlayerCount?: number;
+  isChallenge?: boolean;
 }
 
 // Helper
@@ -302,6 +306,7 @@ const SetupMatch = () => {
     },
   ]);
   const [teamCount, setTeamCount] = useState<2 | 3>(2);
+  const [isChallenge, setIsChallenge] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isCreatingWithAttendance, setIsCreatingWithAttendance] =
@@ -354,8 +359,25 @@ const SetupMatch = () => {
     { id: "C", name: "Đội C", color: "bg-yellow-500", members: [], percent: 0 },
   ]);
 
-  const activeTeams = teams.slice(0, usesTeams ? teamCount : 1);
+  // Match mode is always two teams, even if a template says three.
+  const activeTeams = teams.slice(0, usesTeams ? (isChallenge ? 2 : teamCount) : 1);
   const totalPercent = activeTeams.reduce((sum, t) => sum + t.percent, 0);
+
+  // Match mode: the opponent is one payer, so a per-head split would undercharge them.
+  const splitExpenses = useMemo(
+    () =>
+      isChallenge
+        ? expenseItems.map((e) =>
+            e.type === "EQUAL" ? { ...e, type: "SHARED" as const } : e,
+          )
+        : expenseItems,
+    [expenseItems, isChallenge],
+  );
+  const opponents = allMembers.filter((m) => m.isOpponent);
+  const regularMembers = allMembers.filter((m) => !m.isOpponent);
+  const selectedOpponentId = isChallenge
+    ? teams[1].members.find((m) => m.isOpponent)?.id || ""
+    : "";
 
   const getTeamEffectivePercent = (teamId: string) => {
     if (!usesTeams) return teamId === "A" ? 100 : 0;
@@ -459,7 +481,7 @@ const SetupMatch = () => {
           sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
         paidByMemberId: paidByMemberId || null,
         kickoffTime: time,
-        teamCount: usesTeams ? teamCount : 1,
+        teamCount: usesTeams ? activeTeams.length : 1,
         expenseItems,
         schedule: templateScheduleEnabled
           ? {
@@ -514,13 +536,13 @@ const SetupMatch = () => {
           sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
         paidByMemberId: paidByMemberId || null,
         kickoffTime: time,
-        teamCount: usesTeams ? teamCount : 1,
+        teamCount: usesTeams ? activeTeams.length : 1,
         expenseItems: sanitizeExpenseItems(expenseItems),
         teamsConfig: activeTeams.map((t) => ({
           id: t.id,
           name: t.name,
           percent: getTeamEffectivePercent(t.id),
-          members: t.members.map((m) => ({
+          members: t.members.filter((m) => !m.isOpponent).map((m) => ({
             id: m.id,
             percent: m.percent === undefined ? null : m.percent,
             reason: m.reason || null,
@@ -675,6 +697,10 @@ const SetupMatch = () => {
             (st) => st.id === originalTeam.id,
           );
           if (!savedTeam) return { ...originalTeam, members: [] };
+          // The opponent belongs only to team B of a match-mode game.
+          const canJoin = (member: Member) =>
+            !member.isOpponent ||
+            Boolean(usesTeams && savedConfig.isChallenge && originalTeam.id === "B");
 
           let newTeamMembers: Member[] = [];
           if (savedTeam.members) {
@@ -705,7 +731,7 @@ const SetupMatch = () => {
             ...originalTeam,
             name: savedTeam.name,
             percent: savedTeam.percent,
-            members: newTeamMembers,
+            members: newTeamMembers.filter(canJoin),
           };
         });
 
@@ -726,7 +752,9 @@ const SetupMatch = () => {
         const membersInNewTeams = new Set(
           newTeams.flatMap((t) => t.members.map((m) => m.id)),
         );
-        const newPool = membersList.filter((m) => !membersInNewTeams.has(m.id));
+        const newPool = membersList.filter(
+          (m) => !m.isOpponent && !membersInNewTeams.has(m.id),
+        );
 
         const initialTeamPercents = savedConfig.teamsConfig?.reduce(
           (acc, team) => {
@@ -777,6 +805,7 @@ const SetupMatch = () => {
         }
 
         setTeamCount(savedConfig.teamCount === 3 ? 3 : 2);
+        setIsChallenge(Boolean(usesTeams && savedConfig.isChallenge));
         setIsTestMatch(savedConfig.isTest || false);
         setVenueName(savedConfig.venueName || "");
         setMapIframe(savedConfig.mapIframe || "");
@@ -797,7 +826,7 @@ const SetupMatch = () => {
           setTime(configSource.kickoffTime);
         }
       } else {
-        setPool(membersList);
+        setPool(membersList.filter((m) => !m.isOpponent));
         if (!usesTeams) {
           setTeams((current) =>
             current.map((team) => ({
@@ -835,6 +864,78 @@ const SetupMatch = () => {
     fetchData();
   }, [fetchData]);
 
+  const handleToggleChallenge = (enabled: boolean) => {
+    setIsChallenge(enabled);
+    const [teamA, teamB, teamC] = teams;
+    if (enabled) {
+      // Real members of B and C go back to the list; B is reserved for the opponent.
+      setTeamCount(2);
+      setPool([...pool, ...teamB.members, ...teamC.members]);
+      setTeams([
+        { ...teamA, percent: 50 },
+        { ...teamB, members: [], percent: 50 },
+        { ...teamC, members: [], percent: 0 },
+      ]);
+      setExpenseItems((items) =>
+        items.map((e) =>
+          ({
+            ...e,
+            type: e.type === "EQUAL" ? "SHARED" : e.type,
+            teamPercents:
+              (e.teamPercents?.A ?? 50) + (e.teamPercents?.B ?? 50) === 100
+                ? e.teamPercents
+                : { A: 50, B: 50, C: 0 },
+          }),
+        ),
+      );
+    } else {
+      setTeams([teamA, { ...teamB, name: "Đội B", members: [] }, teamC]);
+    }
+  };
+
+  const setOpponent = (opponent: Member) => {
+    setTeams((current) =>
+      current.map((team) =>
+        team.id === "B"
+          ? { ...team, name: opponent.opponentTeam || opponent.name, members: [opponent] }
+          : team,
+      ),
+    );
+  };
+
+  const handleSelectOpponent = (id: string) => {
+    const opponent = opponents.find((m) => m.id === id);
+    if (opponent) setOpponent(opponent);
+  };
+
+  const handleCreateOpponent = async (teamName: string, payerName: string) => {
+    try {
+      const data = {
+        name: `${payerName} (${teamName})`,
+        opponentTeam: teamName,
+        isOpponent: true,
+        groupId,
+      };
+      const ref = doc(collection(db, "members"));
+      await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+      const opponent: Member = { id: ref.id, ...data };
+      setAllMembers((current) => [...current, opponent]);
+      setOpponent(opponent);
+      return true;
+    } catch (error) {
+      console.error("Failed to create opponent:", error);
+      toast({ variant: "destructive", title: "Lỗi", description: "Không thể thêm đối thủ." });
+      return false;
+    }
+  };
+
+  const handleCopyOpponentLink = () => {
+    copyLink(
+      `${window.location.origin}${groupPath("public/pay")}?opponent=${encodeURIComponent(selectedOpponentId)}`,
+      "Link thanh toán của đối thủ đã được sao chép.",
+    );
+  };
+
   const handleDragStart = (
     e: React.DragEvent,
     member: Member,
@@ -848,6 +949,9 @@ const SetupMatch = () => {
     e.preventDefault();
     const member: Member = JSON.parse(e.dataTransfer.getData("member"));
     const source = e.dataTransfer.getData("source");
+
+    // Match mode: the opponent stays in team B and nobody else can join it.
+    if (isChallenge && (targetTeamId === "B" || member.isOpponent)) return;
 
     if (
       targetTeamId !== "pool" &&
@@ -1013,15 +1117,15 @@ const SetupMatch = () => {
   };
 
   const calculatedShares = useMemo(() => {
-    const totalSubsidyAmount = expenseItems
+    const totalSubsidyAmount = splitExpenses
       .filter((e) => e.type === "SUBSIDY")
       .reduce((sum, e) => sum + e.amount, 0);
 
-    const totalSharedExpenses = expenseItems
+    const totalSharedExpenses = splitExpenses
       .filter((e) => e.type !== "SUBSIDY" && e.type !== "INDIVIDUAL")
       .reduce((sum, e) => sum + e.amount, 0);
 
-    const totalIndividualExpenses = expenseItems
+    const totalIndividualExpenses = splitExpenses
       .filter((e) => e.type === "INDIVIDUAL")
       .reduce((sum, e) => sum + e.amount, 0);
 
@@ -1039,7 +1143,7 @@ const SetupMatch = () => {
     if (grandMatchTotal <= 0 && totalSubsidyAmount <= 0) return memberAmounts;
 
     // Loop through each expense
-    expenseItems.forEach((expense) => {
+    splitExpenses.forEach((expense) => {
       if (expense.amount <= 0) return;
 
       if (expense.type === "SUBSIDY") {
@@ -1163,7 +1267,7 @@ const SetupMatch = () => {
     if (Math.abs(diff) > 0 && Math.abs(diff) <= 100) {
       const eligibleAdjustId = Object.keys(memberAmounts).find(
         (id) =>
-          !expenseItems.some(
+          !splitExpenses.some(
             (e) =>
               (e.type === "SUBSIDY" || e.type === "INDIVIDUAL") &&
               e.targetMemberId === id,
@@ -1181,7 +1285,7 @@ const SetupMatch = () => {
       }
     }
     return memberAmounts;
-  }, [activeTeams, expenseItems, teams]);
+  }, [activeTeams, splitExpenses, teams]);
 
   const matchDivisionDetails = useMemo(() => {
     const teamShares = activeTeams.map((team) => {
@@ -1200,7 +1304,7 @@ const SetupMatch = () => {
     Object.entries(calculatedShares).forEach(([memberId, share]) => {
       if (!activeMemberIds.has(memberId) && share.totalAmount > 0) {
         const member = allMembers.find((m) => m.id === memberId);
-        const subsidyItem = expenseItems.find(
+        const subsidyItem = splitExpenses.find(
           (e) => e.type === "SUBSIDY" && e.targetMemberId === memberId,
         );
         const label = subsidyItem
@@ -1231,8 +1335,8 @@ const SetupMatch = () => {
       const kickoff = createMatchDate(date, time);
       const configToSave = {
         kickoffTime: time,
-        expenseItems: sanitizeExpenseItems(expenseItems),
-        teamCount: usesTeams ? teamCount : 1,
+        expenseItems: sanitizeExpenseItems(splitExpenses),
+        teamCount: usesTeams ? activeTeams.length : 1,
         venueName: venueName || null,
         mapIframe: mapIframe || null,
         attendanceCloseHours,
@@ -1241,6 +1345,7 @@ const SetupMatch = () => {
           sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
         paidByMemberId: paidByMemberId || null,
         skipAutoAttendance,
+        isChallenge,
         teamsConfig: activeTeams.map((t) => ({
           id: t.id,
           name: t.name,
@@ -1286,15 +1391,15 @@ const SetupMatch = () => {
     if (!matchId) return;
     setIsUpdatingConfig(true);
     try {
-      const totalAmount = expenseItems
+      const totalAmount = splitExpenses
         .filter((e) => e.type !== "SUBSIDY")
         .reduce((sum, e) => sum + e.amount, 0);
       const matchRef = doc(db, "matches", matchId);
       const matchData: any = {
         date: createMatchDate(date, time),
         totalAmount: totalAmount,
-        expenseItems: expenseItems,
-        teamCount: usesTeams ? teamCount : 1,
+        expenseItems: splitExpenses,
+        teamCount: usesTeams ? activeTeams.length : 1,
         isTest: isTestMatch,
         venueName: venueName || null,
         mapIframe: mapIframe || null,
@@ -1304,6 +1409,7 @@ const SetupMatch = () => {
           sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
         paidByMemberId: paidByMemberId || null,
         skipAutoAttendance,
+        isChallenge,
         teamsConfig: activeTeams.map((t) => ({
           id: t.id,
           name: t.name,
@@ -1342,7 +1448,7 @@ const SetupMatch = () => {
           });
         }
       } else {
-        const subsidyExpenses = expenseItems.filter(
+        const subsidyExpenses = splitExpenses.filter(
           (e) => e.type === "SUBSIDY" && e.targetMemberId && e.amount > 0,
         );
 
@@ -1415,7 +1521,7 @@ const SetupMatch = () => {
       setIsCreatingWithoutAttendance(true);
     }
     try {
-      const totalAmount = expenseItems
+      const totalAmount = splitExpenses
         .filter((e) => e.type !== "SUBSIDY")
         .reduce((sum, e) => sum + e.amount, 0);
       const matchRef = doc(collection(db, "matches"));
@@ -1423,8 +1529,8 @@ const SetupMatch = () => {
         groupId,
         date: createMatchDate(date, time),
         totalAmount: totalAmount,
-        expenseItems: sanitizeExpenseItems(expenseItems),
-        teamCount: usesTeams ? teamCount : 1,
+        expenseItems: sanitizeExpenseItems(splitExpenses),
+        teamCount: usesTeams ? activeTeams.length : 1,
         status: "PENDING",
         isTest: isTestMatch,
         venueName: venueName || null,
@@ -1435,6 +1541,7 @@ const SetupMatch = () => {
           sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
         paidByMemberId: paidByMemberId || null,
         skipAutoAttendance: withAttendance ? skipAutoAttendance : true,
+        isChallenge,
         createdAt: serverTimestamp(),
         teamsConfig: activeTeams.map((t) => ({
           id: t.id,
@@ -1498,8 +1605,8 @@ const SetupMatch = () => {
 
   const handleSave = async (publish = false) => {
     // Validate từng chi phí
-    for (let i = 0; i < expenseItems.length; i++) {
-      const expense = expenseItems[i];
+    for (let i = 0; i < splitExpenses.length; i++) {
+      const expense = splitExpenses[i];
       if (!expense.type || expense.type === "SHARED") {
         const sum = activeTeams.reduce((acc, team) => {
           const p = expense.teamPercents?.[team.id] ?? team.percent;
@@ -1543,11 +1650,11 @@ const SetupMatch = () => {
       }
     }
 
-    const totalSubsidyAmount = expenseItems
+    const totalSubsidyAmount = splitExpenses
       .filter((e) => e.type === "SUBSIDY")
       .reduce((sum, e) => sum + e.amount, 0);
 
-    const totalSharedExpenses = expenseItems
+    const totalSharedExpenses = splitExpenses
       .filter((e) => e.type !== "SUBSIDY" && e.type !== "INDIVIDUAL")
       .reduce((sum, e) => sum + e.amount, 0);
 
@@ -1560,7 +1667,7 @@ const SetupMatch = () => {
       return;
     }
 
-    const numericTotalAmount = expenseItems
+    const numericTotalAmount = splitExpenses
       .filter((e) => e.type !== "SUBSIDY")
       .reduce((sum, e) => sum + e.amount, 0);
     if (numericTotalAmount <= 0) {
@@ -1635,7 +1742,7 @@ const SetupMatch = () => {
       const subsidyDiscountFactor =
         totalSharedExpenses > 0 ? netSharedPool / totalSharedExpenses : 1;
 
-      expenseItems.forEach((expense) => {
+      splitExpenses.forEach((expense) => {
         if (expense.amount <= 0) return;
 
         if (expense.type === "SUBSIDY") {
@@ -1888,7 +1995,7 @@ const SetupMatch = () => {
       if (Math.abs(diff) > 0 && Math.abs(diff) <= 100 && shares.length > 0) {
         const eligibleShare = shares.find(
           (s) =>
-            !expenseItems.some(
+            !splitExpenses.some(
               (e) =>
                 (e.type === "SUBSIDY" || e.type === "INDIVIDUAL") &&
                 e.targetMemberId === s.memberId,
@@ -1905,8 +2012,8 @@ const SetupMatch = () => {
         groupId,
         date: createMatchDate(date, time),
         totalAmount: numericTotalAmount,
-        expenseItems: sanitizeExpenseItems(expenseItems),
-        teamCount: usesTeams ? teamCount : 1,
+        expenseItems: sanitizeExpenseItems(splitExpenses),
+        teamCount: usesTeams ? activeTeams.length : 1,
         isTest: isTestMatch,
         venueName: venueName || null,
         mapIframe: mapIframe || null,
@@ -1916,6 +2023,7 @@ const SetupMatch = () => {
           sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
         paidByMemberId: paidByMemberId || null,
         skipAutoAttendance,
+        isChallenge,
         teamsConfig: activeTeams.map((t) => ({
           id: t.id,
           name: t.name,
@@ -2086,8 +2194,11 @@ const SetupMatch = () => {
 
   const handleReset = () => {
     const membersInTeams = teams.flatMap((t) => t.members);
-    const newPool = [...pool, ...membersInTeams];
-    const resetTeams = teams.map((t) => ({ ...t, members: [] }));
+    const newPool = [...pool, ...membersInTeams.filter((m) => !m.isOpponent)];
+    const resetTeams = teams.map((t) => ({
+      ...t,
+      members: t.members.filter((m) => m.isOpponent),
+    }));
 
     setPool(newPool);
     setTeams(resetTeams);
@@ -2544,6 +2655,7 @@ const SetupMatch = () => {
                   <Button
                     variant={teamCount === 2 ? "default" : "outline"}
                     onClick={() => setTeamCount(2)}
+                    disabled={isChallenge}
                     className="flex-1"
                   >
                     2 đội
@@ -2551,10 +2663,27 @@ const SetupMatch = () => {
                   <Button
                     variant={teamCount === 3 ? "default" : "outline"}
                     onClick={() => setTeamCount(3)}
+                    disabled={isChallenge}
                     className="flex-1"
                   >
                     3 đội
                   </Button>
+                </div>
+              </div>
+            )}
+            {usesTeams && (
+              <div className="space-y-2">
+                <Label htmlFor="is-challenge">Đá kèo</Label>
+                <div className="flex items-center gap-3 h-10">
+                  <Switch
+                    id="is-challenge"
+                    checked={isChallenge}
+                    disabled={isBusy || hasPaidShares}
+                    onCheckedChange={handleToggleChallenge}
+                  />
+                  <span className="text-sm text-muted-foreground">
+                    Đội B là đối thủ
+                  </span>
                 </div>
               </div>
             )}
@@ -2679,16 +2808,18 @@ const SetupMatch = () => {
                         Chia theo đội
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant={expense.type === "EQUAL" ? "default" : "outline"}
-                      size="sm"
-                      onClick={() =>
-                        handleUpdateExpense(expense.id, "type", "EQUAL")
-                      }
-                    >
-                      Chia đều tất cả
-                    </Button>
+                    {!isChallenge && (
+                      <Button
+                        type="button"
+                        variant={expense.type === "EQUAL" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() =>
+                          handleUpdateExpense(expense.id, "type", "EQUAL")
+                        }
+                      >
+                        Chia đều tất cả
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant={
@@ -2828,7 +2959,7 @@ const SetupMatch = () => {
                               Không tìm thấy thành viên.
                             </CommandEmpty>
                             <CommandGroup>
-                              {allMembers
+                              {regularMembers
                                 .filter(
                                   (m) =>
                                     !expense.exemptMemberIds.includes(m.id),
@@ -2935,7 +3066,7 @@ const SetupMatch = () => {
                               Không tìm thấy thành viên.
                             </CommandEmpty>
                             <CommandGroup>
-                              {allMembers.map((m) => (
+                              {regularMembers.map((m) => (
                                 <CommandItem
                                   key={m.id}
                                   value={`${m.name} ${m.nickname || ""}`}
@@ -3028,7 +3159,7 @@ const SetupMatch = () => {
                                   Không tìm thấy thành viên.
                                 </CommandEmpty>
                                 <CommandGroup>
-                                  {allMembers.map((m) => (
+                                  {regularMembers.map((m) => (
                                     <CommandItem
                                       key={m.id}
                                       value={`${m.name} ${m.nickname || ""}`}
@@ -3302,7 +3433,7 @@ const SetupMatch = () => {
                             />
                             — Không có —
                           </CommandItem>
-                          {allMembers.map((m) => (
+                          {regularMembers.map((m) => (
                             <CommandItem
                               key={m.id}
                               value={`${m.name} ${m.nickname || ""}`}
@@ -3381,6 +3512,27 @@ const SetupMatch = () => {
           </Card>
         )}
 
+        {isChallenge && (
+          <Card className="mb-6 shadow-card">
+            <CardHeader>
+              <CardTitle>Đối thủ (đá kèo)</CardTitle>
+              <CardDescription>
+                Một người đại diện trả toàn bộ phần của đội đối thủ.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <OpponentPicker
+                opponents={opponents}
+                selectedId={selectedOpponentId}
+                disabled={isBusy}
+                onSelect={handleSelectOpponent}
+                onCreate={handleCreateOpponent}
+                onCopyLink={handleCopyOpponentLink}
+              />
+            </CardContent>
+          </Card>
+        )}
+
         <div
           className={cn(
             "grid gap-4 md:grid-cols-2 mb-6",
@@ -3411,7 +3563,7 @@ const SetupMatch = () => {
                 </Button>
               )}
               <div className="flex flex-col gap-2 mt-2">
-                {usesTeams && (
+                {usesTeams && !isChallenge && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -3521,11 +3673,11 @@ const SetupMatch = () => {
                       0,
                     );
 
-                    const totalSubsidyAmount = expenseItems
+                    const totalSubsidyAmount = splitExpenses
                       .filter((e) => e.type === "SUBSIDY")
                       .reduce((sum, e) => sum + e.amount, 0);
 
-                    const totalSharedExpenses = expenseItems
+                    const totalSharedExpenses = splitExpenses
                       .filter((e) => e.type !== "SUBSIDY" && e.type !== "INDIVIDUAL")
                       .reduce((sum, e) => sum + e.amount, 0);
 
@@ -3539,7 +3691,7 @@ const SetupMatch = () => {
                       amount: number;
                     }[] = [];
 
-                    expenseItems.forEach((expense) => {
+                    splitExpenses.forEach((expense) => {
                       if (expense.amount <= 0) return;
 
                       if (expense.type === "SUBSIDY") {
@@ -4025,7 +4177,7 @@ const SetupMatch = () => {
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {externalShares.map(([memberId, share]) => {
                     const member = allMembers.find((m) => m.id === memberId);
-                    const isSubsidy = expenseItems.some(
+                    const isSubsidy = splitExpenses.some(
                       (e) =>
                         e.type === "SUBSIDY" && e.targetMemberId === memberId,
                     );

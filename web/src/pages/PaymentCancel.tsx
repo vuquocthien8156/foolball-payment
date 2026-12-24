@@ -5,13 +5,17 @@ import { Link } from "react-router-dom";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { PublicPageShell } from "@/components/PublicPageShell";
-import { groupKindOf } from "@/lib/groups";
+import { groupKindOf, scopedKey } from "@/lib/groups";
 
 const PaymentCancel = () => {
   const groupPath = useGroupPath();
-  const { group } = useGroup();
+  const { group, groupId } = useGroup();
   const { t } = useLanguage();
-  const retryPath = groupKindOf(group) === "shared_bills" ? groupPath("public") : groupPath("public/pay");
+  const opponentId = window.sessionStorage?.getItem(scopedKey("opponentPayLink", groupId));
+  const payPath = opponentId
+    ? `${groupPath("public/pay")}?opponent=${encodeURIComponent(opponentId)}`
+    : groupPath("public/pay");
+  const retryPath = groupKindOf(group) === "shared_bills" ? groupPath("public") : payPath;
 
   return (
     <PublicPageShell

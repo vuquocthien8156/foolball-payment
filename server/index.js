@@ -1521,6 +1521,9 @@ apiRoutes.post("/teams/propose", async (req, res) => {
     const match = matchSnap.data();
     const groupId = groupIdOf(match);
     if (groupId !== DEFAULT_GROUP_ID) return res.status(404).json({ error: "NOT_FOUND" });
+    if (match.isChallenge) {
+      return res.status(409).json({ error: "Trận đá kèo không dùng đề xuất đội hình." });
+    }
 
     // Token expires at match time — after kickoff the lineup is locked anyway.
     let expiresAt = null;
@@ -1616,6 +1619,8 @@ apiRoutes.post("/teams/lock", async (req, res) => {
       }
       const match = matchSnap.data();
       if (groupIdOf(match) !== DEFAULT_GROUP_ID) return { ok: false, reason: "NOT_FOUND", code: 404 };
+      // An older proposal link must not overwrite the opponent of a match-mode game.
+      if (match.isChallenge) return { ok: false, reason: "Trận đá kèo không dùng đề xuất đội hình.", code: 409 };
       const proposed = match.proposedTeam;
 
       if (!proposed) {
