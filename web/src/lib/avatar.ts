@@ -73,6 +73,50 @@ export async function processAvatarFile(
   return { blob, contentType };
 }
 
+const FUN_AVATAR_EMOJIS = [
+  "🦁", "🐼", "🦊", "🐯", "🐨", "🐸",
+  "🦄", "🐧", "🦉", "🐙", "🦖", "🦈",
+  "🐬", "🦝", "🦥", "🦩", "🐝", "🦆",
+  "🐺", "🐹", "🐵", "🦅", "🐢", "🐲",
+] as const;
+
+const FUN_AVATAR_GRADIENTS = [
+  "bg-gradient-to-br from-rose-400 to-orange-300",
+  "bg-gradient-to-br from-emerald-400 to-teal-300",
+  "bg-gradient-to-br from-sky-400 to-indigo-400",
+  "bg-gradient-to-br from-amber-400 to-yellow-300",
+  "bg-gradient-to-br from-violet-400 to-fuchsia-400",
+  "bg-gradient-to-br from-cyan-400 to-blue-400",
+  "bg-gradient-to-br from-pink-400 to-rose-400",
+  "bg-gradient-to-br from-lime-400 to-emerald-400",
+  "bg-gradient-to-br from-orange-400 to-amber-300",
+  "bg-gradient-to-br from-indigo-400 to-purple-400",
+  "bg-gradient-to-br from-teal-400 to-cyan-300",
+  "bg-gradient-to-br from-fuchsia-400 to-pink-300",
+] as const;
+
+function hashString(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Pick a deterministic, fun mascot emoji + matching gradient for members without an uploaded avatar.
+ * Same name always gets the same avatar across all public pages (zero network requests).
+ */
+export function getFunAvatar(seed: string): { emoji: string; gradient: string } {
+  const normalized = (seed || "?").trim().toLowerCase() || "?";
+  const h = hashString(normalized);
+  return {
+    emoji: FUN_AVATAR_EMOJIS[h % FUN_AVATAR_EMOJIS.length],
+    gradient: FUN_AVATAR_GRADIENTS[(h >>> 5) % FUN_AVATAR_GRADIENTS.length],
+  };
+}
+
 /**
  * Upload a resized avatar to a fixed path (overwriting previous version)
  * and return a cache-busted download URL.

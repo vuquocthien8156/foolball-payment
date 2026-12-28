@@ -1,19 +1,29 @@
+import { useLocation } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import { getFunAvatar } from "@/lib/avatar";
 import { cn } from "@/lib/utils";
 
 type AvatarSize = "xs" | "sm" | "md" | "lg" | "xl";
 
 const SIZE_CLASSES: Record<AvatarSize, string> = {
-  xs: "h-6 w-6 text-[10px]",
-  sm: "h-8 w-8 text-xs",
-  md: "h-10 w-10 text-sm",
-  lg: "h-12 w-12 text-base",
-  xl: "h-16 w-16 text-xl",
+  xs: "h-6 w-6 text-xs",
+  sm: "h-8 w-8 text-base",
+  md: "h-10 w-10 text-xl",
+  lg: "h-12 w-12 text-2xl",
+  xl: "h-16 w-16 text-3xl",
+};
+
+const INITIAL_SIZE_CLASSES: Record<AvatarSize, string> = {
+  xs: "text-[10px]",
+  sm: "text-xs",
+  md: "text-sm",
+  lg: "text-base",
+  xl: "text-xl",
 };
 
 // Hover preview is about 4x the avatar size.
@@ -31,6 +41,8 @@ interface MemberAvatarProps {
   size?: AvatarSize;
   className?: string;
   fallbackClassName?: string;
+  /** Override whether to show a fun mascot fallback. Defaults to true on /public routes only. */
+  funFallback?: boolean;
 }
 
 export function MemberAvatar({
@@ -39,8 +51,14 @@ export function MemberAvatar({
   size = "md",
   className,
   fallbackClassName,
+  funFallback,
 }: MemberAvatarProps) {
+  const { pathname } = useLocation();
+  const isPublicRoute = /\/public(\/|$)/.test(pathname);
+  const useFunFallback = funFallback ?? isPublicRoute;
+
   const initial = (name || "?").trim().charAt(0).toUpperCase() || "?";
+  const fun = useFunFallback ? getFunAvatar(name) : null;
 
   const avatar = (
     <Avatar className={cn(SIZE_CLASSES[size], "shrink-0", className)}>
@@ -49,11 +67,19 @@ export function MemberAvatar({
       ) : null}
       <AvatarFallback
         className={cn(
-          "bg-primary/15 text-primary font-semibold select-none",
-          fallbackClassName
+          fun
+            ? cn(fun.gradient, "text-white shadow-inner select-none leading-none")
+            : cn("bg-primary/15 text-primary font-semibold select-none", INITIAL_SIZE_CLASSES[size]),
+          !fun && fallbackClassName
         )}
       >
-        {initial}
+        {fun ? (
+          <span role="img" aria-label={name}>
+            {fun.emoji}
+          </span>
+        ) : (
+          initial
+        )}
       </AvatarFallback>
     </Avatar>
   );
