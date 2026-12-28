@@ -251,7 +251,8 @@ const PublicElo: React.FC = () => {
             {topPlayer && (
               <Card
                 onClick={() => handleOpenMember(topPlayer)}
-                className="cursor-pointer bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/30 hover:border-amber-500/60 transition-all shadow-sm"
+                style={{ animationDelay: "40ms" }}
+                className="foil-card animate-fade-up cursor-pointer bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/30 hover:border-amber-500/60 active:scale-[0.98] transition-all shadow-sm"
               >
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300">
@@ -276,7 +277,8 @@ const PublicElo: React.FC = () => {
             {bestWinratePlayer && (
               <Card
                 onClick={() => handleOpenMember(bestWinratePlayer)}
-                className="cursor-pointer bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent border-emerald-500/30 hover:border-emerald-500/60 transition-all shadow-sm"
+                style={{ animationDelay: "100ms" }}
+                className="foil-card animate-fade-up cursor-pointer bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent border-emerald-500/30 hover:border-emerald-500/60 active:scale-[0.98] transition-all shadow-sm"
               >
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-300">
@@ -302,7 +304,8 @@ const PublicElo: React.FC = () => {
             {hotStreakPlayer && (
               <Card
                 onClick={() => handleOpenMember(hotStreakPlayer)}
-                className="cursor-pointer bg-gradient-to-br from-rose-500/10 via-rose-500/5 to-transparent border-rose-500/30 hover:border-rose-500/60 transition-all shadow-sm"
+                style={{ animationDelay: "160ms" }}
+                className="foil-card animate-fade-up cursor-pointer bg-gradient-to-br from-rose-500/10 via-rose-500/5 to-transparent border-rose-500/30 hover:border-rose-500/60 active:scale-[0.98] transition-all shadow-sm"
               >
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-rose-500/20 text-rose-600 dark:text-rose-300">

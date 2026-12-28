@@ -4,6 +4,7 @@ import { doc, onSnapshot, collection, query, where, getDocs } from "firebase/fir
 import { db } from "@/lib/firebase";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { AnimatedNumber } from "@/components/AnimatedNumber";
 import {
   MemberEloStats,
   GroupEloSnapshot,
@@ -246,7 +247,8 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                     {top3[1] && (
                       <div
                         onClick={() => handleOpenMember(top3[1])}
-                        className="group relative cursor-pointer flex flex-col items-center p-2 sm:p-4 rounded-2xl bg-gradient-to-b from-slate-100 to-slate-200/80 dark:from-slate-800/60 dark:to-slate-900/60 border border-slate-300/80 dark:border-slate-700 hover:shadow-md hover:scale-[1.02] transition-all"
+                        style={{ animationDelay: "120ms" }}
+                        className="foil-card animate-fade-up group relative cursor-pointer flex flex-col items-center p-2 sm:p-4 rounded-2xl bg-gradient-to-b from-slate-100 to-slate-200/80 dark:from-slate-800/60 dark:to-slate-900/60 border border-slate-300/80 dark:border-slate-700 hover:shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all"
                       >
                         <div className="absolute -top-3.5 flex items-center justify-center w-7 h-7 rounded-full bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-extrabold text-xs shadow-sm border-2 border-background">
                           2
@@ -269,8 +271,8 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           )}
                         </div>
                         <div className="mt-1 text-center">
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-black text-xs sm:text-sm">
-                            {top3[1].elo}
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-black text-xs sm:text-sm tabular-nums">
+                            <AnimatedNumber value={top3[1].elo} />
                           </span>
                         </div>
                         <p className="text-[10px] text-muted-foreground mt-1 font-medium">
@@ -283,7 +285,8 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                     {top3[0] && (
                       <div
                         onClick={() => handleOpenMember(top3[0])}
-                        className="group relative cursor-pointer flex flex-col items-center p-2.5 sm:p-5 rounded-2xl bg-gradient-to-b from-amber-50 via-yellow-100/90 to-amber-200/90 dark:from-amber-950/40 dark:via-yellow-950/30 dark:to-amber-900/40 border-2 border-amber-400 dark:border-amber-500 shadow-md hover:shadow-lg hover:scale-[1.03] transition-all -translate-y-2 z-10"
+                        style={{ animationDelay: "40ms" }}
+                        className="foil-card animate-fade-up group relative cursor-pointer flex flex-col items-center p-2.5 sm:p-5 rounded-2xl bg-gradient-to-b from-amber-50 via-yellow-100/90 to-amber-200/90 dark:from-amber-950/40 dark:via-yellow-950/30 dark:to-amber-900/40 border-2 border-amber-400 dark:border-amber-500 shadow-md hover:shadow-lg hover:scale-[1.03] active:scale-[0.98] transition-all -translate-y-2 z-10"
                       >
                         <div className="absolute -top-4 flex items-center justify-center w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-400 text-amber-950 font-black text-sm shadow-md border-2 border-background">
                           👑
@@ -309,8 +312,8 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           )}
                         </div>
                         <div className="mt-1 text-center">
-                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-600 text-white font-black text-sm sm:text-base shadow-xs">
-                            {top3[0].elo}
+                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-600 text-white font-black text-sm sm:text-base shadow-xs tabular-nums">
+                            <AnimatedNumber value={top3[0].elo} />
                           </span>
                         </div>
                         <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-400 mt-1">
@@ -323,7 +326,8 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                     {top3[2] && (
                       <div
                         onClick={() => handleOpenMember(top3[2])}
-                        className="group relative cursor-pointer flex flex-col items-center p-2 sm:p-4 rounded-2xl bg-gradient-to-b from-orange-50 to-amber-100/70 dark:from-orange-950/30 dark:to-amber-950/30 border border-orange-300/80 dark:border-orange-800 hover:shadow-md hover:scale-[1.02] transition-all"
+                        style={{ animationDelay: "180ms" }}
+                        className="foil-card animate-fade-up group relative cursor-pointer flex flex-col items-center p-2 sm:p-4 rounded-2xl bg-gradient-to-b from-orange-50 to-amber-100/70 dark:from-orange-950/30 dark:to-amber-950/30 border border-orange-300/80 dark:border-orange-800 hover:shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all"
                       >
                         <div className="absolute -top-3.5 flex items-center justify-center w-7 h-7 rounded-full bg-orange-300 dark:bg-orange-800 text-orange-950 dark:text-orange-100 font-extrabold text-xs shadow-sm border-2 border-background">
                           3
@@ -346,8 +350,8 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           )}
                         </div>
                         <div className="mt-1 text-center">
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-orange-700 text-white font-black text-xs sm:text-sm">
-                            {top3[2].elo}
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-orange-700 text-white font-black text-xs sm:text-sm tabular-nums">
+                            <AnimatedNumber value={top3[2].elo} />
                           </span>
                         </div>
                         <p className="text-[10px] text-muted-foreground mt-1 font-medium">
@@ -372,13 +376,14 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
 
               {/* LEADERBOARD LIST / TABLE */}
               <div className="space-y-1.5 divide-y divide-border/40">
-                {(searchQuery.trim() ? filteredRankings : restRankings).map((member) => {
+                {(searchQuery.trim() ? filteredRankings : restRankings).map((member, idx) => {
                   const tier = TIER_CONFIG[member.tier] || TIER_CONFIG.silver;
                   return (
                     <div
                       key={member.memberId}
                       onClick={() => handleOpenMember(member)}
-                      className="py-2 px-2 rounded-xl flex items-center gap-3 hover:bg-muted/50 cursor-pointer transition-colors"
+                      style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}
+                      className="animate-fade-up py-2 px-2 rounded-xl flex items-center gap-3 hover:bg-muted/50 active:scale-[0.99] cursor-pointer transition-all"
                     >
                       {/* Left: Fixed Rank */}
                       <span

@@ -1,6 +1,7 @@
 import { groupIdOf, scopedKey } from "@/lib/groups";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { PublicPageShell } from "@/components/PublicPageShell";
+import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -1129,10 +1130,10 @@ const Pay = () => {
           variant="banner"
           className="bg-card text-card-foreground border shadow-sm"
         />
-        <Card className="shadow-card">
+        <Card className="shadow-card animate-fade-up">
           <CardHeader className="text-center px-4 pt-6 sm:px-6 sm:pt-8">
-            <div className="mx-auto mb-4 h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-primary flex items-center justify-center shadow-card">
-              <Users className="h-7 w-7 sm:h-8 sm:w-8 text-white" />
+            <div className="mx-auto mb-4 h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-primary flex items-center justify-center shadow-card animate-pop-in">
+              <Users className="h-7 w-7 sm:h-8 sm:w-8 text-primary-foreground" />
             </div>
             <CardTitle className="text-2xl sm:text-3xl">
               {t("pay.pageTitle")}
@@ -1669,7 +1670,10 @@ const Pay = () => {
                             <div className="flex items-baseline gap-1 sm:gap-2 tabular-nums">
                               <DollarSign className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
                               <span className="text-2xl sm:text-3xl font-bold text-primary">
-                                {totalAmount.toLocaleString(intlLocale)}
+                                <AnimatedNumber
+                                  value={totalAmount}
+                                  format={(n) => Math.round(n).toLocaleString(intlLocale)}
+                                />
                               </span>
                               <span className="text-sm sm:text-base text-muted-foreground">
                                 VND
@@ -1679,7 +1683,7 @@ const Pay = () => {
                         </div>
                         <Button
                           size="lg"
-                          className="w-full h-12 text-base sm:h-14 sm:text-lg"
+                          className="w-full h-12 text-base sm:h-14 sm:text-lg active:scale-[0.98] transition-transform"
                           onClick={handlePayment}
                           disabled={!canProceedToRating || isCreatingPayment || isLoadingShares}
                         >

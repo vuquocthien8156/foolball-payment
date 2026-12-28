@@ -57,7 +57,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
   return (
     <div
       className={cn(
-        "min-h-screen flex flex-col",
+        "min-h-screen flex flex-col overflow-x-clip",
         isDark
           ? "bg-slate-950 text-slate-100"
           : "bg-gradient-surface text-foreground",
@@ -74,18 +74,18 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
       >
         <div
           className={cn(
-            "mx-auto w-full px-3 sm:px-6 h-14 flex items-center justify-between gap-2",
+            "mx-auto w-full px-3 sm:px-6 h-14 flex items-center justify-between gap-2 min-w-0",
             MAX_WIDTH_CLASS[maxWidth]
           )}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
             {backTo && (
               <Button
                 asChild
                 variant="ghost"
                 size="sm"
                 className={cn(
-                  "-ml-2 gap-1.5 px-2.5 shrink-0",
+                  "-ml-2 gap-1 px-2 sm:px-2.5 shrink-0",
                   isDark
                     ? "text-slate-300 hover:text-white hover:bg-slate-800/70"
                     : "text-muted-foreground hover:text-foreground hover:bg-accent"
@@ -93,7 +93,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
               >
                 <Link to={backTo}>
                   <ArrowLeft className="h-4 w-4 shrink-0" />
-                  <span className="truncate max-w-[140px] sm:max-w-none">
+                  <span className="hidden min-[420px]:inline truncate max-w-[100px] sm:max-w-none">
                     {backLabel || t("publicElo.backToHome")}
                   </span>
                 </Link>
@@ -101,7 +101,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 justify-end">
             {topBarExtra}
             {showGroupSwitcher && (
               <PublicGroupSwitcher

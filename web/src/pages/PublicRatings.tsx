@@ -1,5 +1,6 @@
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { PublicPageShell } from "@/components/PublicPageShell";
+import { FloatingReactions } from "@/components/FloatingReactions";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { groupIdOf } from "@/lib/groups";
 import { useState, useEffect, useMemo, useCallback } from "react";
@@ -853,13 +854,16 @@ const PublicRatings = () => {
       maxWidth="5xl"
     >
       <div>
-        <div className="text-center mb-6 sm:mb-8">
+        <div className="text-center mb-6 sm:mb-8 animate-fade-up">
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">
             {t("ratings.pageTitle")}
           </h1>
           <p className="text-sm sm:text-base text-muted-foreground mt-1.5">
             {t("ratings.latestMatch", { date: latestMatchDateLabel || t("ratings.noData") })}
           </p>
+          <div className="mt-3">
+            <FloatingReactions />
+          </div>
         </div>
 
         <div className="mb-8 grid gap-6 md:grid-cols-2">

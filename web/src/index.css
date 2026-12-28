@@ -197,3 +197,173 @@ All colors MUST be HSL.
     opacity: 0;
   }
 }
+
+/* Public page micro-animations */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes shimmer-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes qr-ring-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 6px hsl(var(--primary) / 0.08);
+  }
+}
+
+@keyframes reaction-float {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-72px) scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-130px) scale(0.95);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-check-draw {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 64;
+  animation: check-draw 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+}
+
+.animate-pop-in {
+  animation: pop-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.qr-frame-glow {
+  animation: qr-ring-pulse 2.8s ease-in-out infinite;
+}
+
+.foil-card {
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.foil-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    hsl(0 0% 100% / 0.32) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: shimmer-sweep 4.2s ease-in-out infinite;
+}
+
+.dark .foil-card::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    hsl(0 0% 100% / 0.16) 50%,
+    transparent 100%
+  );
+}
+
+.shimmer-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    hsl(0 0% 100% / 0.35) 50%,
+    transparent 100%
+  );
+  animation: shimmer-sweep 2.6s ease-in-out infinite;
+}
+
+/* Circular spotlight transition for ThemeToggle (View Transitions API) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-check-draw,
+  .animate-pop-in,
+  .qr-frame-glow,
+  .foil-card::after,
+  .shimmer-bar::after {
+    animation: none !important;
+  }
+  .animate-check-draw {
+    stroke-dashoffset: 0;
+  }
+  .animated-gradient,
+  .dark .animated-gradient {
+    animation: none !important;
+  }
+}

@@ -146,7 +146,7 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
         type="button"
         onClick={handleOpenSheet}
         className={cn(
-          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all shadow-xs active:scale-95",
+          "inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-full text-xs font-medium transition-all shadow-xs active:scale-95 min-w-0 max-w-full overflow-hidden",
           variant === "on-primary"
             ? "bg-white/15 hover:bg-white/25 text-white border border-white/20 backdrop-blur-sm"
             : "bg-background/90 hover:bg-background text-foreground border border-border/80 hover:border-primary/50 shadow-xs",
@@ -155,13 +155,13 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
         title={t("switcher.tooltip")}
       >
         <span className="text-sm shrink-0">{currentEmoji}</span>
-        <span className="max-w-[130px] sm:max-w-[200px] truncate font-semibold">
+        <span className="min-w-0 max-w-[125px] sm:max-w-[200px] truncate font-semibold">
           {group?.name || "Bún Pay"}
         </span>
         {otherGroupsCount > 0 && (
           <span
             className={cn(
-              "px-1.5 py-0.2 rounded-full text-[10px] font-bold shrink-0",
+              "hidden sm:inline-flex px-1.5 py-0.2 rounded-full text-[10px] font-bold shrink-0",
               variant === "on-primary"
                 ? "bg-white/25 text-white"
                 : "bg-primary/10 text-primary"

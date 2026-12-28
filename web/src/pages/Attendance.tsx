@@ -1067,6 +1067,27 @@ const Attendance = () => {
                     </div>
                   </div>
 
+                  {/* Shimmering squad turnout bar */}
+                  {(attendance.size > 0 || notAttendance.size > 0) && (
+                    <div className="border-t border-border/60 px-5 py-2.5 bg-muted/20">
+                      <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className="shimmer-bar h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 transition-all duration-700 ease-out"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (attendance.size /
+                                  Math.max(1, attendance.size + notAttendance.size)) *
+                                  100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {/* Closing time hint / closed warning */}
                   {isAttendanceClosed ? (
                     <div className={`border-t px-5 py-3 text-center text-sm ${countdownToneClass}`}>

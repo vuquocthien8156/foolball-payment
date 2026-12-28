@@ -6,6 +6,8 @@ import { getApiBaseUrl } from "@/lib/api";
 import { PayOSCheckoutDialog } from "@/components/PayOSCheckoutDialog";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 import { EloLeaderboardCard } from "@/components/elo/EloLeaderboardCard";
+import { AnimatedNumber } from "@/components/AnimatedNumber";
+import { FireConfetti } from "@/components/FireConfetti";
 import {
   Card,
   CardContent,
@@ -273,7 +275,8 @@ const SharedBillsPublicPortal = ({
 
             {selectedMemberId ? (
               memberUnpaidAllocations.length === 0 ? (
-                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300 text-sm flex items-center gap-3">
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300 text-sm flex items-center gap-3 animate-pop-in">
+                  <FireConfetti key={selectedMemberId} />
                   <Check className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <div>
                     <p className="font-semibold">{t("portal.noDebtsTitle", { name: selectedMemberName })}</p>
@@ -333,8 +336,11 @@ const SharedBillsPublicPortal = ({
                     <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-4">
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-medium text-foreground">{t("portal.totalSelected", { count: selectedAllocations.length })}</span>
-                        <span className="text-2xl font-black text-primary font-mono">
-                          {totalSelected.toLocaleString(intlLocale)} VND
+                        <span className="text-2xl font-black text-primary font-mono tabular-nums">
+                          <AnimatedNumber
+                            value={totalSelected}
+                            format={(n) => `${Math.round(n).toLocaleString(intlLocale)} VND`}
+                          />
                         </span>
                       </div>
 
@@ -365,7 +371,7 @@ const SharedBillsPublicPortal = ({
                             {t("portal.orScanQr", { amount: totalSelected.toLocaleString(intlLocale) })}
                           </p>
                           <div className="flex flex-col sm:flex-row items-center justify-center gap-5">
-                            <div className="rounded-xl border bg-white p-2 shadow-sm shrink-0">
+                            <div className="qr-frame-glow rounded-xl border bg-white p-2 shadow-sm shrink-0">
                               <img
                                 src={vietQrUrl}
                                 alt={t("portal.qrAlt")}
@@ -830,9 +836,9 @@ const PublicPortal = () => {
   return (
     <PublicPageShell currentSubPath="public" maxWidth="5xl">
       <div className="space-y-6 sm:space-y-8">
-        <header className="flex items-center gap-4">
-          <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-2xl bg-primary flex items-center justify-center shadow-card">
-            <Trophy className="h-6 w-6 sm:h-7 sm:w-7 text-white" />
+        <header className="flex items-center gap-4 animate-fade-up">
+          <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-2xl bg-primary flex items-center justify-center shadow-card animate-pop-in">
+            <Trophy className="h-6 w-6 sm:h-7 sm:w-7 text-primary-foreground" />
           </div>
           <div className="min-w-0">
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground truncate">
@@ -1022,8 +1028,8 @@ const PublicPortal = () => {
           >
             {/* Quick Action Link for Elo Leaderboard */}
             {showElo && (
-              <Link to={groupPath("public/elo")} className="block">
-                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer border-amber-500/25 hover:border-amber-500/50 bg-card">
+              <Link to={groupPath("public/elo")} className="block animate-fade-up" style={{ animationDelay: "50ms" }}>
+                <Card className="shadow-card hover:shadow-card-hover active:scale-[0.98] transition-all cursor-pointer border-amber-500/25 hover:border-amber-500/50 bg-card">
                   <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                     <div className="h-11 w-11 shrink-0 rounded-xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 flex items-center justify-center shadow-sm text-white">
                       <Trophy className="h-5 w-5" />
@@ -1040,11 +1046,11 @@ const PublicPortal = () => {
               </Link>
             )}
 
-            <Link to={groupPath("public/attendance")} className="block">
-              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-card">
+            <Link to={groupPath("public/attendance")} className="block animate-fade-up" style={{ animationDelay: "100ms" }}>
+              <Card className="shadow-card hover:shadow-card-hover active:scale-[0.98] transition-all cursor-pointer hover:border-primary/40 bg-card">
                 <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                   <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
-                    <CalendarCheck className="h-5 w-5 text-white" />
+                    <CalendarCheck className="h-5 w-5 text-primary-foreground" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <CardTitle className="text-base sm:text-lg">{t("portal.attendanceCardTitle")}</CardTitle>
@@ -1057,11 +1063,11 @@ const PublicPortal = () => {
               </Card>
             </Link>
 
-            <Link to={groupPath("public/pay")} className="block">
-              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-card">
+            <Link to={groupPath("public/pay")} className="block animate-fade-up" style={{ animationDelay: "150ms" }}>
+              <Card className="shadow-card hover:shadow-card-hover active:scale-[0.98] transition-all cursor-pointer hover:border-primary/40 bg-card">
                 <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                   <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
-                    <CreditCard className="h-5 w-5 text-white" />
+                    <CreditCard className="h-5 w-5 text-primary-foreground" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <CardTitle className="text-base sm:text-lg">{t("portal.payCardTitle")}</CardTitle>
@@ -1075,11 +1081,11 @@ const PublicPortal = () => {
             </Link>
 
             {hasFeature(groupId, group, "ratings") && (
-              <Link to={groupPath("public/ratings")} className="block">
-                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-card">
+              <Link to={groupPath("public/ratings")} className="block animate-fade-up" style={{ animationDelay: "200ms" }}>
+                <Card className="shadow-card hover:shadow-card-hover active:scale-[0.98] transition-all cursor-pointer hover:border-primary/40 bg-card">
                   <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                     <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
-                      <TrendingUp className="h-5 w-5 text-white" />
+                      <TrendingUp className="h-5 w-5 text-primary-foreground" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <CardTitle className="text-base sm:text-lg">{t("portal.ratingsCardTitle")}</CardTitle>

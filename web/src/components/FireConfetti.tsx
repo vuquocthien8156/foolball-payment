@@ -163,8 +163,7 @@ export const FireConfetti = () => {
   return (
     <canvas
       ref={canvasRef}
-      className="fixed inset-0 pointer-events-none z-50 w-full h-full"
-      style={{ mixBlendMode: "screen" }}
+      className="fixed inset-0 pointer-events-none z-50 w-full h-full dark:mix-blend-screen"
     />
   );
 };
