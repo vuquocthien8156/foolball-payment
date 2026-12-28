@@ -267,6 +267,72 @@ All colors MUST be HSL.
   }
 }
 
+@keyframes hero-arc-flight {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+    transform: scale(0.75) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+    transform: scale(1.05) rotate(360deg);
+  }
+}
+
+@keyframes spotlight-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(120px, 24px, 0);
+  }
+}
+
+@keyframes hero-sweep {
+  0% {
+    transform: translateX(-10%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(460%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.hero-arc-runner {
+  pointer-events: none;
+}
+
+.hero-arc-icon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  offset-path: path("M 10 82 Q 110 -12 208 58");
+  offset-rotate: 0deg;
+  animation: hero-arc-flight 3.4s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+}
+
+.hero-light-sweep {
+  animation: hero-sweep 6.5s ease-in-out infinite;
+}
+
+.spotlight-drift {
+  animation: spotlight-drift 16s ease-in-out infinite;
+}
+
 @keyframes gentle-float {
   0%, 100% {
     transform: translateY(0) rotate(-6deg);
@@ -366,6 +432,9 @@ All colors MUST be HSL.
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
   .animate-gentle-float,
+  .hero-arc-icon,
+  .hero-light-sweep,
+  .spotlight-drift,
   .animate-check-draw,
   .animate-pop-in,
   .qr-frame-glow,

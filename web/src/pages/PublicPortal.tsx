@@ -1,7 +1,8 @@
-import { groupIdOf, scopedKey, groupKindOf, getGroupEmoji } from "@/lib/groups";
+import { groupIdOf, scopedKey, groupKindOf } from "@/lib/groups";
 import { hasFeature } from "@/lib/features";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { PublicPageShell } from "@/components/PublicPageShell";
+import { SportHeroBanner } from "@/components/SportHeroBanner";
 import { getApiBaseUrl } from "@/lib/api";
 import { PayOSCheckoutDialog } from "@/components/PayOSCheckoutDialog";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
@@ -244,14 +245,11 @@ const SharedBillsPublicPortal = ({
   return (
     <PublicPageShell currentSubPath="public" maxWidth="5xl">
       <div className="space-y-6 sm:space-y-8">
-        <header className="space-y-1.5">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-            {group?.name || t("portal.sharedDefaultTitle")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {t("portal.sharedSubtitle")}
-          </p>
-        </header>
+        <SportHeroBanner
+          group={group}
+          title={group?.name || t("portal.sharedDefaultTitle")}
+          subtitle={t("portal.sharedSubtitle")}
+        />
 
         {/* PWA Install Banner */}
         <PWAInstallPrompt variant="banner" />
@@ -853,21 +851,11 @@ const PublicPortal = () => {
   return (
     <PublicPageShell currentSubPath="public" maxWidth="5xl">
       <div className="space-y-6 sm:space-y-8">
-        <header className="flex items-center gap-4 animate-fade-up">
-          <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-2xl bg-primary/12 border border-primary/25 flex items-center justify-center shadow-card animate-pop-in text-2xl sm:text-3xl">
-            <span role="img" aria-label={group?.sport || "sport"}>
-              {getGroupEmoji(group)}
-            </span>
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground truncate">
-              {group?.name || "Bún Pay"}
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground">
-              {t("portal.chooseAction")}
-            </p>
-          </div>
-        </header>
+        <SportHeroBanner
+          group={group}
+          title={group?.name || "Bún Pay"}
+          subtitle={t("portal.chooseAction")}
+        />
 
         {/* PWA Install Banner */}
         <PWAInstallPrompt variant="banner" />
