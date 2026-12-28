@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { PublicGroupSwitcher } from "@/components/PublicGroupSwitcher";
 import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { SportBackdrop } from "@/components/SportBackdrop";
+import { useGroup } from "@/contexts/GroupContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { cn } from "@/lib/utils";
 
@@ -52,18 +54,20 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
   contentClassName,
 }) => {
   const { t } = useLanguage();
+  const { group } = useGroup();
   const isDark = variant === "dark";
 
   return (
     <div
       className={cn(
-        "min-h-screen flex flex-col overflow-x-clip",
+        "relative min-h-screen flex flex-col overflow-x-clip",
         isDark
           ? "bg-slate-950 text-slate-100"
           : "bg-gradient-surface text-foreground",
         className
       )}
     >
+      <SportBackdrop group={group} isDarkShell={isDark} />
       <header
         className={cn(
           "sticky top-0 z-30 border-b backdrop-blur-md",
@@ -117,7 +121,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
 
       <main
         className={cn(
-          "flex-1 w-full mx-auto px-3 sm:px-6 py-5 sm:py-8",
+          "relative z-10 flex-1 w-full mx-auto px-3 sm:px-6 py-5 sm:py-8",
           MAX_WIDTH_CLASS[maxWidth],
           centered && "flex flex-col items-center justify-center",
           contentClassName

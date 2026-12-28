@@ -7,16 +7,28 @@ interface FloatingEmoji {
   leftPct: number;
 }
 
-const REACTIONS = ["🔥", "⚽", "👏", "💯"];
+const DEFAULT_REACTIONS = ["🔥", "🏆", "👏", "💯"];
+const SPORT_REACTIONS: Record<string, string[]> = {
+  football: ["🔥", "⚽", "👏", "💯"],
+  badminton: ["🔥", "🏸", "⚡", "👏"],
+  shared_bills: ["💸", "✅", "👏", "🎉"],
+};
 
 let nextId = 1;
 
 /**
  * Lightweight client-side floating emoji reaction bar for public pages.
- * Uses CSS transform/opacity only (zero backend writes).
+ * Automatically adapts emojis by sport/kind (football, badminton, shared bills).
  */
-export const FloatingReactions = ({ className }: { className?: string }) => {
+export const FloatingReactions = ({
+  className,
+  sport,
+}: {
+  className?: string;
+  sport?: string;
+}) => {
   const [items, setItems] = useState<FloatingEmoji[]>([]);
+  const reactions = (sport && SPORT_REACTIONS[sport]) || DEFAULT_REACTIONS;
 
   const trigger = useCallback((emoji: string) => {
     const id = nextId++;
@@ -44,7 +56,7 @@ export const FloatingReactions = ({ className }: { className?: string }) => {
         ))}
       </div>
       <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/90 backdrop-blur-sm px-2 py-1 shadow-xs">
-        {REACTIONS.map((emoji) => (
+        {reactions.map((emoji) => (
           <button
             key={emoji}
             type="button"

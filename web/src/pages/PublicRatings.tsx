@@ -862,7 +862,7 @@ const PublicRatings = () => {
             {t("ratings.latestMatch", { date: latestMatchDateLabel || t("ratings.noData") })}
           </p>
           <div className="mt-3">
-            <FloatingReactions />
+            <FloatingReactions sport={group?.sport} />
           </div>
         </div>
 

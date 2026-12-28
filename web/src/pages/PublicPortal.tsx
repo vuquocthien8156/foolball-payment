@@ -1,4 +1,4 @@
-import { groupIdOf, scopedKey, groupKindOf } from "@/lib/groups";
+import { groupIdOf, scopedKey, groupKindOf, getGroupEmoji } from "@/lib/groups";
 import { hasFeature } from "@/lib/features";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { PublicPageShell } from "@/components/PublicPageShell";
@@ -854,8 +854,10 @@ const PublicPortal = () => {
     <PublicPageShell currentSubPath="public" maxWidth="5xl">
       <div className="space-y-6 sm:space-y-8">
         <header className="flex items-center gap-4 animate-fade-up">
-          <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-2xl bg-primary flex items-center justify-center shadow-card animate-pop-in">
-            <Trophy className="h-6 w-6 sm:h-7 sm:w-7 text-primary-foreground" />
+          <div className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-2xl bg-primary/12 border border-primary/25 flex items-center justify-center shadow-card animate-pop-in text-2xl sm:text-3xl">
+            <span role="img" aria-label={group?.sport || "sport"}>
+              {getGroupEmoji(group)}
+            </span>
           </div>
           <div className="min-w-0">
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground truncate">
