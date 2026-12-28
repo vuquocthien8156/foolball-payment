@@ -74,10 +74,17 @@ export async function processAvatarFile(
 }
 
 const FUN_AVATAR_EMOJIS = [
-  "🦁", "🐼", "🦊", "🐯", "🐨", "🐸",
-  "🦄", "🐧", "🦉", "🐙", "🦖", "🦈",
-  "🐬", "🦝", "🦥", "🦩", "🐝", "🦆",
-  "🐺", "🐹", "🐵", "🦅", "🐢", "🐲",
+  "🤡", "🗿", "🤪", "🥴", "🥸", "👹",
+  "👺", "👽", "💩", "👻", "💀", "😈",
+  "🤑", "🤓", "🫠", "🫡", "🦍", "🦐",
+  "🦑", "🐓", "🐷", "🐸", "🍌", "🌶️",
+  "🧄", "🥔", "🪿", "🦝",
+] as const;
+
+const FUN_AVATAR_BG_HEX = [
+  "ffd5dc", "ffdfbf", "c0aede", "b6e3f4",
+  "d1d4f9", "bbf7d0", "fef08a", "fecdd3",
+  "e9d5ff", "bae6fd", "fed7aa", "f5d0fe",
 ] as const;
 
 const FUN_AVATAR_GRADIENTS = [
@@ -105,15 +112,18 @@ function hashString(input: string): number {
 }
 
 /**
- * Pick a deterministic, fun mascot emoji + matching gradient for members without an uploaded avatar.
- * Same name always gets the same avatar across all public pages (zero network requests).
+ * Pick a deterministic, hilariously goofy avatar for members without an uploaded photo.
+ * Uses DiceBear v9 "croodles" hand-drawn chaotic doodle SVGs with instant meme emoji fallback.
  */
-export function getFunAvatar(seed: string): { emoji: string; gradient: string } {
+export function getFunAvatar(seed: string): { emoji: string; gradient: string; url: string } {
   const normalized = (seed || "?").trim().toLowerCase() || "?";
   const h = hashString(normalized);
+  const bg = FUN_AVATAR_BG_HEX[(h >>> 5) % FUN_AVATAR_BG_HEX.length];
+  const url = `https://api.dicebear.com/9.x/croodles/svg?seed=${encodeURIComponent(normalized)}&backgroundColor=${bg}&scale=110`;
   return {
     emoji: FUN_AVATAR_EMOJIS[h % FUN_AVATAR_EMOJIS.length],
     gradient: FUN_AVATAR_GRADIENTS[(h >>> 5) % FUN_AVATAR_GRADIENTS.length],
+    url,
   };
 }
 

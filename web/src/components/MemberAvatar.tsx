@@ -58,12 +58,25 @@ export function MemberAvatar({
   const useFunFallback = funFallback ?? isPublicRoute;
 
   const initial = (name || "?").trim().charAt(0).toUpperCase() || "?";
-  const fun = useFunFallback ? getFunAvatar(name) : null;
+  const fun = !avatarUrl && useFunFallback ? getFunAvatar(name) : null;
+  const resolvedSrc = avatarUrl || fun?.url;
 
   const avatar = (
-    <Avatar className={cn(SIZE_CLASSES[size], "shrink-0", className)}>
-      {avatarUrl ? (
-        <AvatarImage src={avatarUrl} alt={name} className="object-cover" />
+    <Avatar
+      className={cn(
+        SIZE_CLASSES[size],
+        "shrink-0",
+        fun && "transition-transform duration-200 hover:scale-110 hover:rotate-6",
+        className
+      )}
+    >
+      {resolvedSrc ? (
+        <AvatarImage
+          src={resolvedSrc}
+          alt={name}
+          className="object-cover"
+          loading="lazy"
+        />
       ) : null}
       <AvatarFallback
         className={cn(
@@ -84,7 +97,7 @@ export function MemberAvatar({
     </Avatar>
   );
 
-  if (!avatarUrl) return avatar;
+  if (!resolvedSrc) return avatar;
 
   return (
     <HoverCard openDelay={150} closeDelay={50}>
@@ -94,11 +107,11 @@ export function MemberAvatar({
         className="w-auto p-1.5 rounded-full pointer-events-none"
       >
         <img
-          src={avatarUrl}
+          src={resolvedSrc}
           alt={name}
           className={cn(
             PREVIEW_CLASSES[size],
-            "rounded-full object-cover aspect-square"
+            "rounded-full object-cover aspect-square bg-white"
           )}
         />
       </HoverCardContent>
