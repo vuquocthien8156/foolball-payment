@@ -345,14 +345,42 @@ const Attendance = () => {
     setTeamSearch("");
     setMapExpanded(false);
     try {
+      const membersCacheKey = `bun_pay_members_cache_v1:${groupId}`;
+      try {
+        const cachedRaw = localStorage.getItem(membersCacheKey);
+        if (cachedRaw) {
+          const cachedMembers = JSON.parse(cachedRaw) as Member[];
+          if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
+            setMembers(cachedMembers.filter((member) => !member.inactive && !member.isOpponent));
+          }
+        }
+      } catch {}
+
       const matchesQuery = query(
         collection(db, "matches"),
         where("groupId", "==", groupId),
         where("status", "==", "PENDING"),
         orderBy("createdAt", "desc")
       );
-      const matchSnapshot = await getDocs(matchesQuery);
+      const membersQuery = query(
+        collection(db, "members"),
+        where("groupId", "==", groupId),
+        orderBy("name", "asc")
+      );
+      // Run matches and members queries in parallel instead of sequentially
+      const [matchSnapshot, membersSnapshot] = await Promise.all([
+        getDocs(matchesQuery),
+        getDocs(membersQuery),
+      ]);
       if (version !== fetchVersion.current) return;
+      const allMembersList = membersSnapshot.docs.map(
+        (snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Member)
+      );
+      try {
+        localStorage.setItem(membersCacheKey, JSON.stringify(allMembersList));
+      } catch {}
+      setMembers(allMembersList.filter((member) => !member.inactive && !member.isOpponent));
+
       const availableMatches = matchSnapshot.docs
         .filter((snapshot) => !snapshot.data().isDeleted)
         .map((snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Match));
@@ -365,15 +393,11 @@ const Attendance = () => {
         return;
       }
 
-      const [membersSnapshot, attendanceSnapshot, notAttendanceSnapshot] = await Promise.all([
-        getDocs(query(collection(db, "members"), where("groupId", "==", groupId), orderBy("name", "asc"))),
+      const [attendanceSnapshot, notAttendanceSnapshot] = await Promise.all([
         getDocs(collection(db, "matches", selectedMatch.id, "attendance")),
         getDocs(collection(db, "matches", selectedMatch.id, "not_attending")),
       ]);
       if (version !== fetchVersion.current) return;
-      setMembers(membersSnapshot.docs
-        .map((snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Member))
-        .filter((member) => !member.inactive && !member.isOpponent));
       setAttendance(new Map(attendanceSnapshot.docs.map((snapshot) =>
         [snapshot.id, snapshot.data() as AttendanceRecord])));
       setNotAttendance(new Map(notAttendanceSnapshot.docs.map((snapshot) =>
