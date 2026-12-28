@@ -50,11 +50,12 @@ const LoadingSplash = () => (
 );
 
 export const PlatformRoute = ({ ownerOnly = false, children }: { ownerOnly?: boolean; children: JSX.Element }) => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { account, loading } = usePlatformAccount();
   useEffect(() => {
-    if (user && !loading && !account) void signOut(auth);
-  }, [user, loading, account]);
+    if (!authLoading && user && !loading && !account) void signOut(auth);
+  }, [authLoading, user, loading, account]);
+  if (authLoading) return <LoadingSplash />;
   if (!user) return <Navigate to="/platform/login" replace />;
   if (loading) return <LoadingSplash />;
   if (!account) return <p role="alert" className="p-6">Tài khoản không có quyền truy cập nền tảng. Đang đăng xuất…</p>;
@@ -64,10 +65,11 @@ export const PlatformRoute = ({ ownerOnly = false, children }: { ownerOnly?: boo
 
 const AdminProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const groupPath = useGroupPath();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { groupId, group } = useGroup();
   const { role, loading } = useGroupRole(groupId);
 
+  if (authLoading) return <LoadingSplash />;
   if (!user) return <Navigate to="/platform/login" replace />;
   if (loading) return <LoadingSplash />;
 
@@ -184,13 +186,18 @@ const PublicGroupOutlet = (): JSX.Element => {
   return <Outlet />;
 };
 
-const App = () => {
+const RootRedirect = () => {
   const { user, loading } = useAuth();
   const { role, loading: rolesLoading } = useGroupRole(DEFAULT_GROUP_ID);
   const { account, loading: platformLoading } = usePlatformAccount();
 
-  if (loading || rolesLoading || platformLoading) return <LoadingSplash />;
+  if (loading || (user && (rolesLoading || platformLoading))) return <LoadingSplash />;
+  if (user && account) return <Navigate to="/platform" replace />;
+  if (user && role) return <Navigate to={groupPath(DEFAULT_GROUP_ID, "admin")} replace />;
+  return <Navigate to={groupPath(DEFAULT_GROUP_ID, "public")} replace />;
+};
 
+const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
         <TooltipProvider>
@@ -310,18 +317,7 @@ const App = () => {
                 </Route>
 
                 {/* Root path redirect */}
-                <Route
-                  path="/"
-                  element={
-                    user && account ? (
-                      <Navigate to="/platform" replace />
-                    ) : user && role ? (
-                      <Navigate to={groupPath(DEFAULT_GROUP_ID, "admin")} replace />
-                    ) : (
-                      <Navigate to={groupPath(DEFAULT_GROUP_ID, "public")} replace />
-                    )
-                  }
-                />
+                <Route path="/" element={<RootRedirect />} />
 
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 <Route path="*" element={<NotFound />} />

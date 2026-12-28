@@ -67,18 +67,35 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
   const [selectedMember, setSelectedMember] = useState<MemberEloStats | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Subscribe to snapshot from groups/{groupId}/stats/elo
+  // Subscribe to snapshot from groups/{groupId}/stats/elo (with instant localStorage cache)
   useEffect(() => {
     if (!groupId) return;
-    setLoading(true);
+    const cacheKey = `bun_pay_elo_cache_v1:${groupId}`;
+    let hasCached = false;
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as GroupEloSnapshot;
+        if (parsed && Array.isArray(parsed.rankings)) {
+          setSnapshot(parsed);
+          setLoading(false);
+          hasCached = true;
+        }
+      }
+    } catch {}
+    if (!hasCached) setLoading(true);
 
     const statsRef = doc(db, "groups", groupId, "stats", "elo");
     const unsubscribe = onSnapshot(
       statsRef,
       (docSnap) => {
         if (docSnap.exists()) {
-          setSnapshot(docSnap.data() as GroupEloSnapshot);
+          const next = docSnap.data() as GroupEloSnapshot;
+          setSnapshot(next);
           setLoading(false);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(next));
+          } catch {}
         } else {
           // Fallback: try reading member collection directly
           loadFromMembersCollection();

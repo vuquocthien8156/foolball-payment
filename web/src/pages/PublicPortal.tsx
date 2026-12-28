@@ -83,15 +83,29 @@ const SharedBillsPublicPortal = ({
     returnUrl?: string;
   }>({ open: false, checkoutUrl: "" });
 
+  const sharedBillsCacheKey = `bun_pay_shared_bills_v1:${groupId}`;
+
   const loadData = () => {
     fetch(`${getApiBaseUrl()}/public/${groupId}/shared-bills`)
       .then((res) => res.json())
-      .then((res) => setData(res))
+      .then((res) => {
+        setData(res);
+        try {
+          localStorage.setItem(sharedBillsCacheKey, JSON.stringify(res));
+        } catch {}
+      })
       .catch((e) => console.error(e))
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
+    try {
+      const cached = localStorage.getItem(sharedBillsCacheKey);
+      if (cached) {
+        setData(JSON.parse(cached));
+        setLoading(false);
+      }
+    } catch {}
     loadData();
   }, [groupId]);
 
@@ -527,11 +541,14 @@ const PublicPortal = () => {
     return <SharedBillsPublicPortal groupId={groupId} group={group} />;
   }
   const [highlight, setHighlight] = useState<TopHighlight | null>(null);
+  const SHOW_HIGHLIGHT = false;
+  const SHOW_SCOREBOARD = false;
+
   const [isLoadingHighlight, setIsLoadingHighlight] = useState(false);
   const [scoreboard, setScoreboard] = useState<
     { teamId: string; teamName: string; wins: number }[]
   >([]);
-  const [isLoadingScoreboard, setIsLoadingScoreboard] = useState(true);
+  const [isLoadingScoreboard, setIsLoadingScoreboard] = useState(false);
 
   useEffect(() => {
     const requestNotify = async () => {
@@ -550,7 +567,7 @@ const PublicPortal = () => {
   }, [groupId]);
 
   useEffect(() => {
-    if (!hasFeature(groupId, group, "ratings")) {
+    if (!SHOW_HIGHLIGHT || !hasFeature(groupId, group, "ratings")) {
       setIsLoadingHighlight(false);
       return;
     }
@@ -723,7 +740,7 @@ const PublicPortal = () => {
   }, [groupId, group]);
 
   useEffect(() => {
-    if (!hasFeature(groupId, group, "scoring")) {
+    if (!SHOW_SCOREBOARD || !hasFeature(groupId, group, "scoring")) {
       setIsLoadingScoreboard(false);
       return;
     }
