@@ -64,6 +64,7 @@ import {
   orderBy,
   where,
   onSnapshot,
+  limit,
 } from "firebase/firestore";
 import { useToast } from "@/components/ui/use-toast";
 import { db } from "@/lib/firebase";
@@ -315,7 +316,8 @@ const Attendance = () => {
 
     const logQuery = query(
       collection(db, "matches", matchId, "attendanceLog"),
-      orderBy("timestamp", "desc")
+      orderBy("timestamp", "desc"),
+      limit(50)
     );
 
     const version = fetchVersion.current;
@@ -334,28 +336,61 @@ const Attendance = () => {
   const fetchMatchAndMembers = useCallback(async (requestedMatchId?: string) => {
     const version = ++fetchVersion.current;
     if (requestedMatchId) selectedMatchRef.current = requestedMatchId;
-    setIsLoading(true);
-    setMatchId(null);
-    setAttendance(new Map());
-    setNotAttendance(new Map());
-    setAttendanceHistory([]);
+
+    const membersCacheKey = `bun_pay_members_cache_v1:${groupId}`;
+    const attendanceCacheKey = `bun_pay_attendance_cache_v1:${groupId}`;
+
+    let cachedMatchId: string | null = requestedMatchId || selectedMatchRef.current || null;
+    let hydratedFromCache = false;
+
+    if (!requestedMatchId) {
+      try {
+        const cachedMembersRaw = localStorage.getItem(membersCacheKey);
+        if (cachedMembersRaw) {
+          const cachedMembers = JSON.parse(cachedMembersRaw) as Member[];
+          if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
+            setMembers(cachedMembers.filter((member) => !member.inactive && !member.isOpponent));
+          }
+        }
+        const cachedRaw = localStorage.getItem(attendanceCacheKey);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw) as {
+            pendingMatches?: Match[];
+            selectedMatchId?: string | null;
+            attendance?: [string, AttendanceRecord][];
+            notAttendance?: [string, AttendanceRecord][];
+          };
+          if (Array.isArray(parsed.pendingMatches) && parsed.selectedMatchId) {
+            const cachedMatch = parsed.pendingMatches.find((item) => item.id === parsed.selectedMatchId);
+            if (cachedMatch) {
+              setPendingMatches(parsed.pendingMatches);
+              setMatch(cachedMatch);
+              setMatchId(cachedMatch.id);
+              selectedMatchRef.current = cachedMatch.id;
+              cachedMatchId = cachedMatch.id;
+              if (Array.isArray(parsed.attendance)) setAttendance(new Map(parsed.attendance));
+              if (Array.isArray(parsed.notAttendance)) setNotAttendance(new Map(parsed.notAttendance));
+              setIsLoading(false);
+              hydratedFromCache = true;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    if (!hydratedFromCache) {
+      setIsLoading(true);
+      setMatchId(null);
+      setAttendance(new Map());
+      setNotAttendance(new Map());
+      setAttendanceHistory([]);
+    }
     setTeams([]);
     setTeamPool([]);
     setTeamBuilderInitialized(false);
     setTeamSearch("");
     setMapExpanded(false);
     try {
-      const membersCacheKey = `bun_pay_members_cache_v1:${groupId}`;
-      try {
-        const cachedRaw = localStorage.getItem(membersCacheKey);
-        if (cachedRaw) {
-          const cachedMembers = JSON.parse(cachedRaw) as Member[];
-          if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
-            setMembers(cachedMembers.filter((member) => !member.inactive && !member.isOpponent));
-          }
-        }
-      } catch {}
-
       const matchesQuery = query(
         collection(db, "matches"),
         where("groupId", "==", groupId),
@@ -367,12 +402,17 @@ const Attendance = () => {
         where("groupId", "==", groupId),
         orderBy("name", "asc")
       );
-      // Run matches and members queries in parallel instead of sequentially
-      const [matchSnapshot, membersSnapshot] = await Promise.all([
+
+      // Fire matches + members AND speculative attendance fetch in ONE parallel round-trip
+      // when a matchId is already known (cached or explicitly requested).
+      const [matchSnapshot, membersSnapshot, prefetchedAtt, prefetchedNotAtt] = await Promise.all([
         getDocs(matchesQuery),
         getDocs(membersQuery),
+        cachedMatchId ? getDocs(collection(db, "matches", cachedMatchId, "attendance")) : Promise.resolve(null),
+        cachedMatchId ? getDocs(collection(db, "matches", cachedMatchId, "not_attending")) : Promise.resolve(null),
       ]);
       if (version !== fetchVersion.current) return;
+
       const allMembersList = membersSnapshot.docs.map(
         (snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Member)
       );
@@ -389,31 +429,56 @@ const Attendance = () => {
         || availableMatches[0];
       if (!selectedMatch) {
         setMatch(null);
+        setMatchId(null);
         selectedMatchRef.current = null;
+        try { localStorage.removeItem(attendanceCacheKey); } catch {}
         return;
       }
 
-      const [attendanceSnapshot, notAttendanceSnapshot] = await Promise.all([
-        getDocs(collection(db, "matches", selectedMatch.id, "attendance")),
-        getDocs(collection(db, "matches", selectedMatch.id, "not_attending")),
-      ]);
+      const [attendanceSnapshot, notAttendanceSnapshot] =
+        cachedMatchId === selectedMatch.id && prefetchedAtt && prefetchedNotAtt
+          ? [prefetchedAtt, prefetchedNotAtt]
+          : await Promise.all([
+              getDocs(collection(db, "matches", selectedMatch.id, "attendance")),
+              getDocs(collection(db, "matches", selectedMatch.id, "not_attending")),
+            ]);
       if (version !== fetchVersion.current) return;
-      setAttendance(new Map(attendanceSnapshot.docs.map((snapshot) =>
-        [snapshot.id, snapshot.data() as AttendanceRecord])));
-      setNotAttendance(new Map(notAttendanceSnapshot.docs.map((snapshot) =>
-        [snapshot.id, snapshot.data() as AttendanceRecord])));
+
+      const attendanceEntries: [string, AttendanceRecord][] = attendanceSnapshot.docs.map(
+        (snapshot) => [snapshot.id, snapshot.data() as AttendanceRecord]
+      );
+      const notAttendanceEntries: [string, AttendanceRecord][] = notAttendanceSnapshot.docs.map(
+        (snapshot) => [snapshot.id, snapshot.data() as AttendanceRecord]
+      );
+
+      setAttendance(new Map(attendanceEntries));
+      setNotAttendance(new Map(notAttendanceEntries));
       selectedMatchRef.current = selectedMatch.id;
       setMatch(selectedMatch);
       setMatchId(selectedMatch.id);
+
+      try {
+        localStorage.setItem(
+          attendanceCacheKey,
+          JSON.stringify({
+            pendingMatches: availableMatches,
+            selectedMatchId: selectedMatch.id,
+            attendance: attendanceEntries,
+            notAttendance: notAttendanceEntries,
+          })
+        );
+      } catch {}
     } catch (error) {
       if (version !== fetchVersion.current) return;
-      setMatch(null);
+      if (!hydratedFromCache) {
+        setMatch(null);
+        toast({
+          variant: "destructive",
+          title: t("common.error"),
+          description: t("attendance.loadError"),
+        });
+      }
       console.error("Error fetching data: ", error);
-      toast({
-        variant: "destructive",
-        title: t("common.error"),
-        description: t("attendance.loadError"),
-      });
     } finally {
       if (version === fetchVersion.current) setIsLoading(false);
     }
