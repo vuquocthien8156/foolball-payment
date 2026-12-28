@@ -8,6 +8,8 @@ All colors MUST be HSL.
 
 @layer base {
   :root {
+    color-scheme: light;
+
     --background: 0 0% 100%;
     --foreground: 340 60% 10%;
 
@@ -41,6 +43,9 @@ All colors MUST be HSL.
     --pending: 38 92% 50%;
     --pending-foreground: 0 0% 100%;
 
+    --info: 217 91% 50%;
+    --info-foreground: 0 0% 100%;
+
     --border: 340 30% 90%;
     --input: 340 30% 90%;
     --ring: 335 96% 64%;
@@ -58,60 +63,78 @@ All colors MUST be HSL.
       hsl(0 0% 100%) 0%,
       hsl(340 60% 98%) 100%
     );
+    --gradient-surface: linear-gradient(
+      180deg,
+      hsl(340 100% 99%) 0%,
+      hsl(0 0% 100%) 50%,
+      hsl(340 100% 98%) 100%
+    );
     --shadow-card: 0 4px 20px -2px hsl(335 96% 64% / 0.12);
     --shadow-hover: 0 8px 30px -4px hsl(335 96% 64% / 0.2);
   }
 
   .dark {
-    --background: 340 50% 5%;
-    --foreground: 340 40% 95%;
+    color-scheme: dark;
 
-    --card: 340 40% 8%;
-    --card-foreground: 340 40% 95%;
+    --background: 240 10% 4%;
+    --foreground: 0 0% 96%;
 
-    --popover: 340 40% 8%;
-    --popover-foreground: 340 40% 95%;
+    --card: 240 6% 8%;
+    --card-foreground: 0 0% 96%;
 
-    --primary: 335 96% 70%;
-    --primary-foreground: 340 50% 5%;
+    --popover: 240 6% 10%;
+    --popover-foreground: 0 0% 96%;
 
-    --secondary: 340 30% 15%;
-    --secondary-foreground: 340 40% 95%;
+    --primary: 335 90% 67%;
+    --primary-foreground: 240 10% 4%;
 
-    --muted: 340 30% 15%;
-    --muted-foreground: 340 20% 60%;
+    --secondary: 240 5% 15%;
+    --secondary-foreground: 0 0% 96%;
 
-    --accent: 340 25% 15%;
-    --accent-foreground: 340 40% 95%;
+    --muted: 240 5% 15%;
+    --muted-foreground: 240 5% 65%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 340 40% 95%;
+    --accent: 336 35% 16%;
+    --accent-foreground: 0 0% 96%;
 
-    --success: 142 76% 45%;
-    --success-foreground: 340 50% 5%;
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 98%;
 
-    --warning: 38 92% 50%;
-    --warning-foreground: 340 50% 5%;
+    --success: 142 65% 48%;
+    --success-foreground: 145 80% 7%;
 
-    --pending: 38 92% 50%;
-    --pending-foreground: 340 50% 5%;
+    --warning: 38 92% 56%;
+    --warning-foreground: 30 80% 7%;
 
-    --border: 340 30% 20%;
-    --input: 340 30% 20%;
-    --ring: 335 96% 70%;
+    --pending: 38 92% 56%;
+    --pending-foreground: 30 80% 7%;
+
+    --info: 217 91% 65%;
+    --info-foreground: 222 60% 8%;
+
+    --border: 240 5% 19%;
+    --input: 240 5% 22%;
+    --ring: 335 90% 67%;
 
     --gradient-pitch: linear-gradient(
       135deg,
-      hsl(340 60% 25%) 0%,
-      hsl(340 50% 20%) 100%
+      hsl(336 62% 28%) 0%,
+      hsl(340 48% 18%) 60%,
+      hsl(240 10% 12%) 100%
     );
     --gradient-card: linear-gradient(
       180deg,
-      hsl(340 40% 8%) 0%,
-      hsl(340 30% 10%) 100%
+      hsl(240 6% 8%) 0%,
+      hsl(240 6% 10%) 100%
     );
-    --shadow-card: 0 4px 20px -2px hsl(0 0% 0% / 0.3);
-    --shadow-hover: 0 8px 30px -4px hsl(0 0% 0% / 0.4);
+    --gradient-surface: linear-gradient(
+      180deg,
+      hsl(240 10% 5%) 0%,
+      hsl(240 10% 4%) 50%,
+      hsl(336 22% 7%) 100%
+    );
+    --shadow-card: 0 4px 20px -2px hsl(0 0% 0% / 0.45);
+    --shadow-hover: 0 8px 30px -4px hsl(0 0% 0% / 0.6);
   }
 }
 
@@ -144,6 +167,18 @@ All colors MUST be HSL.
     hsl(330, 100%, 95%),
     hsl(340, 100%, 92%),
     hsl(350, 100%, 95%)
+  );
+  background-size: 400% 400%;
+  animation: gradient-animation 15s ease infinite;
+}
+
+.dark .animated-gradient {
+  background: linear-gradient(
+    -45deg,
+    hsl(240, 10%, 4%),
+    hsl(336, 30%, 10%),
+    hsl(240, 8%, 6%),
+    hsl(340, 26%, 9%)
   );
   background-size: 400% 400%;
   animation: gradient-animation 15s ease infinite;

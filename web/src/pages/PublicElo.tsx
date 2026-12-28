@@ -454,7 +454,7 @@ const PublicElo: React.FC = () => {
                         className={cn(
                           "w-7 shrink-0 text-center font-extrabold text-sm sm:text-base",
                           member.rank === 1 && "text-amber-500 font-black",
-                          member.rank === 2 && "text-slate-500 font-black",
+                          member.rank === 2 && "text-slate-500 dark:text-slate-300 font-black",
                           member.rank === 3 && "text-amber-700 font-black",
                           member.rank > 3 && "text-muted-foreground font-bold"
                         )}

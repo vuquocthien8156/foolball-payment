@@ -18,8 +18,8 @@ const PaymentSuccess = () => {
     >
       <Card className="w-full text-center shadow-card">
         <CardHeader>
-          <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-green-100 flex items-center justify-center">
-            <CheckCircle className="h-10 w-10 text-green-600" />
+          <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-green-100 dark:bg-emerald-500/15 flex items-center justify-center">
+            <CheckCircle className="h-10 w-10 text-green-600 dark:text-emerald-400" />
           </div>
           <CardTitle className="text-2xl">{t("payment.successTitle")}</CardTitle>
         </CardHeader>

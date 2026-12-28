@@ -9,7 +9,18 @@
     <link rel="icon" type="image/x-icon" href="/favicon.ico?v=20261026" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=20261026" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261026" />
-    <meta name="theme-color" content="#18181b" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff8fa" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("theme");
+          var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var isDark = t === "dark" || ((t === "system" || !t) && prefersDark);
+          document.documentElement.classList.toggle("dark", isDark);
+        } catch (e) {}
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       // Use the per-group manifest on /g/{groupId}/... so "Install app" opens that group.

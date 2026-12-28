@@ -18,7 +18,7 @@ const NotFound = () => {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-[#FFF8FA] via-background to-[#FFF4F7] p-4">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-surface p-4">
       <Card className="w-full max-w-md text-center shadow-card">
         <CardContent className="pt-10 pb-8 px-6 space-y-5">
           <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary text-2xl font-extrabold tabular-nums">

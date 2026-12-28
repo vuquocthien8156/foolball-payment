@@ -385,7 +385,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                         className={cn(
                           "w-6 shrink-0 text-center font-bold text-sm",
                           member.rank === 1 && "text-amber-500 font-extrabold",
-                          member.rank === 2 && "text-slate-500 font-extrabold",
+                          member.rank === 2 && "text-slate-500 dark:text-slate-300 font-extrabold",
                           member.rank === 3 && "text-amber-700 font-extrabold",
                           member.rank > 3 && "text-muted-foreground"
                         )}

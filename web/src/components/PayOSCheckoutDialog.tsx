@@ -234,7 +234,7 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
           {isLoading && !isPaid && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-background/90 backdrop-blur-xs z-10 space-y-3 px-6 text-center animate-in fade-in-50 duration-200">
               <div className="relative flex items-center justify-center">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 animate-pulse">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 animate-pulse">
                   <QrCode className="h-7 w-7" />
                 </div>
                 <Loader2 className="absolute -bottom-1 -right-1 h-5 w-5 animate-spin text-primary" />

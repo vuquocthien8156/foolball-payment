@@ -2470,11 +2470,11 @@ const Matches = () => {
                                           : null;
                                   const medalClass =
                                     medal === "gold"
-                                      ? "border-emerald-400 bg-emerald-50"
+                                      ? "border-emerald-400 bg-emerald-50 dark:border-emerald-500/50 dark:bg-emerald-500/10"
                                       : medal === "silver"
-                                        ? "border-blue-400 bg-blue-50"
+                                        ? "border-blue-400 bg-blue-50 dark:border-blue-500/50 dark:bg-blue-500/10"
                                         : medal === "bronze"
-                                          ? "border-amber-400 bg-amber-50"
+                                          ? "border-amber-400 bg-amber-50 dark:border-amber-500/50 dark:bg-amber-500/10"
                                           : "";
                                   return (
                                     <div
@@ -2493,39 +2493,39 @@ const Matches = () => {
                                       </div>
                                       <div className="flex flex-wrap gap-1">
                                         {stats.goal > 0 && (
-                                          <Badge className="bg-emerald-100 text-emerald-700 cursor-default">
+                                          <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 cursor-default">
                                             {labelFor("goal")} {stats.goal}
                                           </Badge>
                                         )}
                                         {stats.assist > 0 && (
-                                          <Badge className="bg-blue-100 text-blue-700 cursor-default">
+                                          <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 cursor-default">
                                             {labelFor("assist")} {stats.assist}
                                           </Badge>
                                         )}
                                         {stats.save_gk > 0 && (
-                                          <Badge className="bg-cyan-100 text-cyan-700 cursor-default">
+                                          <Badge className="bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300 cursor-default">
                                             {labelFor("save_gk")}{" "}
                                             {stats.save_gk}
                                           </Badge>
                                         )}
                                         {stats.tackle > 0 && (
-                                          <Badge className="bg-indigo-100 text-indigo-700 cursor-default">
+                                          <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 cursor-default">
                                             {labelFor("tackle")} {stats.tackle}
                                           </Badge>
                                         )}
                                         {stats.dribble > 0 && (
-                                          <Badge className="bg-purple-100 text-purple-700 cursor-default">
+                                          <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300 cursor-default">
                                             {labelFor("dribble")}{" "}
                                             {stats.dribble}
                                           </Badge>
                                         )}
                                         {stats.yellow > 0 && (
-                                          <Badge className="bg-amber-100 text-amber-800 cursor-default">
+                                          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 cursor-default">
                                             {labelFor("yellow")} {stats.yellow}
                                           </Badge>
                                         )}
                                         {stats.red > 0 && (
-                                          <Badge className="bg-red-100 text-red-700 cursor-default">
+                                          <Badge className="bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300 cursor-default">
                                             {labelFor("red")} {stats.red}
                                           </Badge>
                                         )}
@@ -2981,7 +2981,7 @@ const Matches = () => {
                               className={cn(
                                 "flex items-center gap-2 py-3",
                                 highlightedShareId === share.id &&
-                                  "bg-yellow-200/50 transition-all duration-500",
+                                  "bg-yellow-200/50 dark:bg-yellow-500/20 transition-all duration-500",
                               )}
                             >
                               <div className="min-w-0 flex-1 space-y-0.5">
@@ -3115,7 +3115,7 @@ const Matches = () => {
                         </span>
                         <Badge
                           variant="secondary"
-                          className="bg-amber-100 text-amber-800 hover:bg-amber-100"
+                          className="bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/20"
                         >
                           {selectedMatch.paidByMemberId
                             ? members.get(selectedMatch.paidByMemberId) ||
@@ -3322,7 +3322,7 @@ const Matches = () => {
                 <div
                   ref={debtScreenshotRef}
                   id="debt-screenshot-portal"
-                  className="space-y-3 bg-white p-1"
+                  className="space-y-3 bg-background p-1"
                 >
                   {Array.from(pendingSharesMap.entries())
                     .sort(

@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PublicGroupSwitcher } from "@/components/PublicGroupSwitcher";
 import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +60,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
         "min-h-screen flex flex-col",
         isDark
           ? "bg-slate-950 text-slate-100"
-          : "bg-gradient-to-b from-[#FFF8FA] via-background to-[#FFF4F7] text-foreground",
+          : "bg-gradient-surface text-foreground",
         className
       )}
     >
@@ -68,7 +69,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
           "sticky top-0 z-30 border-b backdrop-blur-md",
           isDark
             ? "bg-slate-950/80 border-slate-800/80"
-            : "bg-white/80 border-rose-100/80"
+            : "bg-background/80 border-border/80"
         )}
       >
         <div
@@ -87,7 +88,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
                   "-ml-2 gap-1.5 px-2.5 shrink-0",
                   isDark
                     ? "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                    : "text-muted-foreground hover:text-foreground hover:bg-rose-50"
+                    : "text-muted-foreground hover:text-foreground hover:bg-accent"
                 )}
               >
                 <Link to={backTo}>
@@ -109,6 +110,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
               />
             )}
             <PublicLanguageSwitcher variant={isDark ? "on-primary" : "default"} />
+            <ThemeToggle variant={isDark ? "on-primary" : "default"} />
           </div>
         </div>
       </header>

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { ThemeToggle } from "@/components/ThemeToggle";
 const PlatformLogin = () => {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -30,14 +31,17 @@ const PlatformLogin = () => {
     } finally { setPassword(""); setBusy(false); }
   };
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center p-4 bg-gradient-to-b from-[#FFF8FA] via-background to-[#FFF4F7]">
+    <main className="min-h-screen flex flex-col items-center justify-center p-4 bg-gradient-surface">
       <div className="w-full max-w-md space-y-3">
-        <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground gap-1.5">
-          <Link to="/">
-            <ArrowLeft className="h-4 w-4" />
-            <span>Trang chủ</span>
-          </Link>
-        </Button>
+        <div className="flex items-center justify-between">
+          <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground gap-1.5">
+            <Link to="/">
+              <ArrowLeft className="h-4 w-4" />
+              <span>Trang chủ</span>
+            </Link>
+          </Button>
+          <ThemeToggle />
+        </div>
         <Card className="w-full shadow-card">
     <CardHeader>
       <div className="flex items-center gap-3 mb-2">

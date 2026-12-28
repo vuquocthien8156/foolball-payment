@@ -431,7 +431,7 @@ export function BillForm({ members, busy, recurring = false, initial, onSave }: 
                 type="checkbox"
                 checked={hasSubsidy}
                 onChange={(e) => setHasSubsidy(e.target.checked)}
-                className="h-4 w-4 rounded border-gray-300"
+                className="h-4 w-4 rounded border-input accent-primary"
               />
             </div>
 

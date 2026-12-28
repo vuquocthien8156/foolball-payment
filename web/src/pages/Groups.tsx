@@ -32,6 +32,7 @@ import { buildTransferMemo, groupSettlementHistory } from "@/lib/settlementMemo"
 import { SettlementTransferCard } from "@/components/settlement/SettlementTransferCard";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1601,6 +1602,7 @@ const Groups = () => {
               Đối soát
             </Button>
           )}
+          <ThemeToggle />
           {/* User Profile & Account Dropdown Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -2872,13 +2874,13 @@ const Groups = () => {
                                 </span>
                               )}
                               {m.isFullyCollected ? (
-                                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30">
                                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                   Đã thu đủ qua PayOS (
                                   {m.collectedAmount?.toLocaleString()}đ)
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30">
                                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                                   Mới thu {m.collectedAmount?.toLocaleString()}{" "}
                                   / {m.totalAmount?.toLocaleString()}đ
@@ -2984,7 +2986,7 @@ const Groups = () => {
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-auto min-h-10 max-w-full whitespace-normal py-1 text-xs text-purple-700 border-purple-300"
+                          className="h-auto min-h-10 max-w-full whitespace-normal py-1 text-xs text-purple-700 border-purple-300 dark:text-purple-300 dark:border-purple-500/40"
                           onClick={() => setSettlementTab("owner")}
                         >
                           Xem{" "}
@@ -4076,7 +4078,7 @@ const Groups = () => {
                   </Button>
                 </div>
               ) : (
-                <div className="p-4 border border-dashed rounded-lg bg-amber-50/30 text-center space-y-3">
+                <div className="p-4 border border-dashed rounded-lg bg-amber-50/30 dark:bg-amber-500/5 dark:border-amber-500/30 text-center space-y-3">
                   <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
                     ⚠️ Nhóm chưa cấu hình thông tin nhận hoàn tiền
                   </p>

@@ -26,8 +26,8 @@ const PaymentCancel = () => {
     >
       <Card className="w-full text-center shadow-card">
         <CardHeader>
-          <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-red-100 flex items-center justify-center">
-            <XCircle className="h-10 w-10 text-red-600" />
+          <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-red-100 dark:bg-red-500/15 flex items-center justify-center">
+            <XCircle className="h-10 w-10 text-red-600 dark:text-red-400" />
           </div>
           <CardTitle className="text-2xl">{t("payment.cancelTitle")}</CardTitle>
         </CardHeader>

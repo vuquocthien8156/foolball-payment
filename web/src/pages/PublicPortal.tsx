@@ -211,7 +211,7 @@ const SharedBillsPublicPortal = ({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <p className="text-muted-foreground">{t("portal.sharedLoading")}</p>
       </div>
     );
@@ -241,7 +241,7 @@ const SharedBillsPublicPortal = ({
         <PWAInstallPrompt variant="banner" />
 
         {/* Member Debt Consolidation & Pay Box */}
-        <Card className="border-primary/30 shadow-md bg-white overflow-hidden">
+        <Card className="border-primary/30 shadow-md bg-card overflow-hidden">
           <CardHeader className="bg-primary/5 pb-4 border-b">
             <CardTitle className="text-lg flex items-center gap-2">
               <CreditCard className="h-5 w-5 text-primary" />
@@ -253,14 +253,14 @@ const SharedBillsPublicPortal = ({
           </CardHeader>
           <CardContent className="pt-5 space-y-5">
             <div>
-              <label htmlFor="member-select" className="text-xs font-semibold text-slate-600 block mb-1.5 uppercase tracking-wider">
+              <label htmlFor="member-select" className="text-xs font-semibold text-muted-foreground block mb-1.5 uppercase tracking-wider">
                 {t("portal.selectYourName")}
               </label>
               <select
                 id="member-select"
                 value={selectedMemberId}
                 onChange={(e) => setSelectedMemberId(e.target.value)}
-                className="w-full rounded-lg border border-input bg-white px-3 py-2.5 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                className="w-full rounded-lg border border-input bg-background text-foreground px-3 py-2.5 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary font-medium"
               >
                 <option value="">{t("portal.selectMemberPlaceholder")}</option>
                 {allMembers.map((m) => (
@@ -273,17 +273,17 @@ const SharedBillsPublicPortal = ({
 
             {selectedMemberId ? (
               memberUnpaidAllocations.length === 0 ? (
-                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 text-sm flex items-center gap-3">
-                  <Check className="h-5 w-5 text-emerald-600 shrink-0" />
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300 text-sm flex items-center gap-3">
+                  <Check className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <div>
                     <p className="font-semibold">{t("portal.noDebtsTitle", { name: selectedMemberName })}</p>
-                    <p className="text-xs text-emerald-700 mt-0.5">{t("portal.noDebtsDesc")}</p>
+                    <p className="text-xs text-emerald-700 dark:text-emerald-300/90 mt-0.5">{t("portal.noDebtsDesc")}</p>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-4 pt-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                       {t("portal.selectPeriods", { selected: selectedAllocationKeys.size, total: memberUnpaidAllocations.length })}
                     </span>
                     <Button
@@ -296,7 +296,7 @@ const SharedBillsPublicPortal = ({
                     </Button>
                   </div>
 
-                  <div className="divide-y rounded-lg border bg-slate-50/50">
+                  <div className="divide-y rounded-lg border bg-muted/40">
                     {memberUnpaidAllocations.map((alloc) => {
                       const isSelected = selectedAllocationKeys.has(alloc.key);
                       return (
@@ -304,19 +304,19 @@ const SharedBillsPublicPortal = ({
                           key={alloc.key}
                           onClick={() => toggleAllocation(alloc.key)}
                           className={`flex items-center justify-between p-3 cursor-pointer transition-colors ${
-                            isSelected ? "bg-primary/5" : "hover:bg-white"
+                            isSelected ? "bg-primary/5" : "hover:bg-card"
                           }`}
                         >
                           <div className="flex items-center gap-3">
                             {isSelected ? (
                               <CheckSquare className="h-5 w-5 text-primary shrink-0" />
                             ) : (
-                              <Square className="h-5 w-5 text-slate-400 shrink-0" />
+                              <Square className="h-5 w-5 text-muted-foreground shrink-0" />
                             )}
                             <div>
-                              <p className="font-medium text-sm text-slate-900">{alloc.billTitle}</p>
+                              <p className="font-medium text-sm text-foreground">{alloc.billTitle}</p>
                               {alloc.billingDate ? (
-                                <p className="text-xs text-slate-500">{t("portal.periodLabel", { date: alloc.billingDate })}</p>
+                                <p className="text-xs text-muted-foreground">{t("portal.periodLabel", { date: alloc.billingDate })}</p>
                               ) : null}
                             </div>
                           </div>
@@ -332,7 +332,7 @@ const SharedBillsPublicPortal = ({
                   {totalSelected > 0 ? (
                     <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-4">
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-slate-700">{t("portal.totalSelected", { count: selectedAllocations.length })}</span>
+                        <span className="text-sm font-medium text-foreground">{t("portal.totalSelected", { count: selectedAllocations.length })}</span>
                         <span className="text-2xl font-black text-primary font-mono">
                           {totalSelected.toLocaleString(intlLocale)} VND
                         </span>
@@ -361,7 +361,7 @@ const SharedBillsPublicPortal = ({
 
                       {vietQrUrl && payout?.accountNumber ? (
                         <div className="pt-3 border-t border-primary/10 space-y-3">
-                          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider text-center">
+                          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider text-center">
                             {t("portal.orScanQr", { amount: totalSelected.toLocaleString(intlLocale) })}
                           </p>
                           <div className="flex flex-col sm:flex-row items-center justify-center gap-5">
@@ -373,9 +373,9 @@ const SharedBillsPublicPortal = ({
                               />
                             </div>
                             <div className="space-y-2 text-xs sm:text-left text-center">
-                              <p><span className="text-slate-500">{t("portal.bankLabel")}</span> <strong>{payout.bankName || payout.bankBin}</strong></p>
+                              <p><span className="text-muted-foreground">{t("portal.bankLabel")}</span> <strong>{payout.bankName || payout.bankBin}</strong></p>
                               <p className="flex items-center justify-center sm:justify-start gap-1.5">
-                                <span className="text-slate-500">{t("portal.accountNoLabel")}</span>
+                                <span className="text-muted-foreground">{t("portal.accountNoLabel")}</span>
                                 <strong className="font-mono text-sm">{payout.accountNumber}</strong>
                                 <Button
                                   size="sm"
@@ -391,7 +391,7 @@ const SharedBillsPublicPortal = ({
                                 </Button>
                               </p>
                               <p className="flex items-center justify-center sm:justify-start gap-1.5">
-                                <span className="text-slate-500">{t("portal.amountLabel")}</span>
+                                <span className="text-muted-foreground">{t("portal.amountLabel")}</span>
                                 <strong className="font-mono text-sm text-primary">{totalSelected.toLocaleString(intlLocale)} VND</strong>
                                 <Button
                                   size="sm"
@@ -406,8 +406,8 @@ const SharedBillsPublicPortal = ({
                                   {copiedAmount ? t("portal.copiedAmount") : t("portal.copyAmount")}
                                 </Button>
                               </p>
-                              <p><span className="text-slate-500">{t("portal.accountHolderLabel")}</span> <strong>{payout.accountHolder || "—"}</strong></p>
-                              <p className="text-[11px] text-slate-400">{t("portal.transferMemoLabel")} <strong className="text-slate-600">{memoTransfer}</strong></p>
+                              <p><span className="text-muted-foreground">{t("portal.accountHolderLabel")}</span> <strong>{payout.accountHolder || "—"}</strong></p>
+                              <p className="text-[11px] text-muted-foreground">{t("portal.transferMemoLabel")} <strong className="text-foreground">{memoTransfer}</strong></p>
                             </div>
                           </div>
                         </div>
@@ -417,7 +417,7 @@ const SharedBillsPublicPortal = ({
                 </div>
               )
             ) : (
-              <p className="text-xs text-slate-400 italic text-center py-2">
+              <p className="text-xs text-muted-foreground italic text-center py-2">
                 {t("portal.selectNameHint")}
               </p>
             )}
@@ -430,7 +430,7 @@ const SharedBillsPublicPortal = ({
             <span>{t("portal.openBillsTitle", { count: bills.length })}</span>
           </h2>
           {!bills.length ? (
-            <Card className="p-8 text-center text-slate-500 border-dashed">
+            <Card className="p-8 text-center text-muted-foreground border-dashed">
               {t("portal.noOpenBills")}
             </Card>
           ) : (
@@ -443,7 +443,7 @@ const SharedBillsPublicPortal = ({
                       <CardTitle className="text-lg">{bill.title}</CardTitle>
                       <CardDescription>
                         {bill.dueDate ? (
-                          <>{t("portal.dueDateLabel")} <strong className="text-slate-700">{bill.dueDate}</strong></>
+                          <>{t("portal.dueDateLabel")} <strong className="text-foreground">{bill.dueDate}</strong></>
                         ) : null}
                       </CardDescription>
                     </div>
@@ -454,10 +454,10 @@ const SharedBillsPublicPortal = ({
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-2">
-                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                       {t("portal.membersListLabel")}
                     </p>
-                    <div className="divide-y rounded-lg border bg-white">
+                    <div className="divide-y rounded-lg border bg-card">
                       {(bill.allocations || []).map((a: any) => (
                         <div
                           key={a.id}
@@ -471,10 +471,10 @@ const SharedBillsPublicPortal = ({
                             <span
                               className={`px-2 py-0.5 rounded text-xs font-medium ${
                                 a.state === "paid"
-                                  ? "bg-emerald-100 text-emerald-700"
+                                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                                   : a.state === "covered_by_payer"
-                                    ? "bg-blue-100 text-blue-700"
-                                    : "bg-amber-100 text-amber-700"
+                                    ? "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+                                    : "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
                               }`}
                             >
                               {a.state === "paid"
@@ -857,8 +857,8 @@ const PublicPortal = () => {
               </CardDescription>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4">
-              <div className="p-4 rounded-xl bg-white/70 backdrop-blur shadow-inner">
-                <div className="flex items-center gap-2 text-amber-600">
+              <div className="p-4 rounded-xl bg-card/70 backdrop-blur shadow-inner">
+                <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                   <Trophy className="h-5 w-5" />
                   <span className="font-semibold">Cầu thủ ấn tượng (vote)</span>
                 </div>
@@ -882,8 +882,8 @@ const PublicPortal = () => {
                 )}
               </div>
 
-              <div className="p-4 rounded-xl bg-white/70 backdrop-blur shadow-inner">
-                <div className="flex items-center gap-2 text-emerald-600">
+              <div className="p-4 rounded-xl bg-card/70 backdrop-blur shadow-inner">
+                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
                   <TrendingUp className="h-5 w-5" />
                   <span className="font-semibold">MVP (điểm cao nhất)</span>
                 </div>
@@ -1023,7 +1023,7 @@ const PublicPortal = () => {
             {/* Quick Action Link for Elo Leaderboard */}
             {showElo && (
               <Link to={groupPath("public/elo")} className="block">
-                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer border-amber-500/25 hover:border-amber-500/50 bg-white">
+                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer border-amber-500/25 hover:border-amber-500/50 bg-card">
                   <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                     <div className="h-11 w-11 shrink-0 rounded-xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 flex items-center justify-center shadow-sm text-white">
                       <Trophy className="h-5 w-5" />
@@ -1041,7 +1041,7 @@ const PublicPortal = () => {
             )}
 
             <Link to={groupPath("public/attendance")} className="block">
-              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-white">
+              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-card">
                 <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                   <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
                     <CalendarCheck className="h-5 w-5 text-white" />
@@ -1058,7 +1058,7 @@ const PublicPortal = () => {
             </Link>
 
             <Link to={groupPath("public/pay")} className="block">
-              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-white">
+              <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-card">
                 <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                   <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
                     <CreditCard className="h-5 w-5 text-white" />
@@ -1076,7 +1076,7 @@ const PublicPortal = () => {
 
             {hasFeature(groupId, group, "ratings") && (
               <Link to={groupPath("public/ratings")} className="block">
-                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-white">
+                <Card className="shadow-card hover:shadow-card-hover transition-all cursor-pointer hover:border-primary/40 bg-card">
                   <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
                     <div className="h-11 w-11 shrink-0 rounded-xl bg-primary flex items-center justify-center shadow-sm">
                       <TrendingUp className="h-5 w-5 text-white" />

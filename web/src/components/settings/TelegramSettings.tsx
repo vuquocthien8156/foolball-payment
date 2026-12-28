@@ -198,7 +198,7 @@ export function TelegramSettings({ groupId }: { groupId: string }): JSX.Element 
       <CardHeader className="bg-muted/30 pb-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="rounded-lg bg-sky-500/10 p-2 text-sky-600">
+            <div className="rounded-lg bg-sky-500/10 p-2 text-sky-600 dark:text-sky-400">
               <Bot className="h-5 w-5" />
             </div>
             <div>

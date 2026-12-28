@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { ThemeProvider } from "next-themes";
 import App from "./App.tsx";
 import "./index.css";
 import { AuthProvider } from "./contexts/AuthContext";
@@ -7,11 +8,18 @@ import { LanguageProvider } from "./contexts/LanguageContext";
 
 
 createRoot(document.getElementById("root")!).render(
-  <LanguageProvider>
-    <AuthProvider>
-      <PWAInstallProvider>
-        <App />
-      </PWAInstallProvider>
-    </AuthProvider>
-  </LanguageProvider>
+  <ThemeProvider
+    attribute="class"
+    defaultTheme="system"
+    enableSystem
+    disableTransitionOnChange
+  >
+    <LanguageProvider>
+      <AuthProvider>
+        <PWAInstallProvider>
+          <App />
+        </PWAInstallProvider>
+      </AuthProvider>
+    </LanguageProvider>
+  </ThemeProvider>
 );

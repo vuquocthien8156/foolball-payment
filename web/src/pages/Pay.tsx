@@ -1127,7 +1127,7 @@ const Pay = () => {
       <div className="max-w-2xl mx-auto space-y-4">
         <PWAInstallPrompt
           variant="banner"
-          className="bg-white text-slate-900 border shadow-sm"
+          className="bg-card text-card-foreground border shadow-sm"
         />
         <Card className="shadow-card">
           <CardHeader className="text-center px-4 pt-6 sm:px-6 sm:pt-8">
@@ -1427,7 +1427,7 @@ const Pay = () => {
                                           share.channel === "MANUAL" && (
                                             <Badge
                                               variant="outline"
-                                              className="border-amber-200 bg-amber-50 text-amber-700"
+                                              className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
                                             >
                                               {usesTeams ? t("pay.manualPaidRatingOnly") : t("pay.manualPaid")}
                                             </Badge>
@@ -1435,7 +1435,7 @@ const Pay = () => {
                                         {share.isRatingOnly && (
                                           <Badge
                                             variant="secondary"
-                                            className="bg-emerald-100 text-emerald-700"
+                                            className="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                                           >
                                             {usesTeams ? t("pay.exemptRatingOnly") : t("pay.exemptOnly")}
                                           </Badge>

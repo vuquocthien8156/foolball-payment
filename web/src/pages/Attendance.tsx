@@ -913,9 +913,9 @@ const Attendance = () => {
 
             const countdownTone = timeUntilClose?.tone ?? "safe";
             const countdownToneClass = {
-              safe: "bg-emerald-50 border-emerald-200 text-emerald-700",
-              warning: "bg-amber-50 border-amber-200 text-amber-700",
-              danger: "bg-red-50 border-red-200 text-red-700",
+              safe: "bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300",
+              warning: "bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300",
+              danger: "bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300",
             }[countdownTone];
 
             return (
@@ -1171,27 +1171,27 @@ const Attendance = () => {
                             ATTEND: {
                               label: t("attendance.actAttend"),
                               className:
-                                "bg-emerald-100 text-emerald-700 hover:bg-emerald-100",
+                                "bg-emerald-100 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20",
                             },
                             NOT_ATTEND: {
                               label: t("attendance.actNotAttend"),
                               className:
-                                "bg-red-100 text-red-700 hover:bg-red-100",
+                                "bg-red-100 text-red-700 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/20",
                             },
                             CANCEL_ATTEND: {
                               label: t("attendance.actCancelAttend"),
                               className:
-                                "bg-amber-100 text-amber-800 hover:bg-amber-100",
+                                "bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/20",
                             },
                             CANCEL_NOT_ATTEND: {
                               label: t("attendance.actCancelNotAttend"),
                               className:
-                                "bg-slate-100 text-slate-700 hover:bg-slate-100",
+                                "bg-slate-100 text-slate-700 hover:bg-slate-100 dark:bg-slate-500/20 dark:text-slate-300 dark:hover:bg-slate-500/25",
                             },
                           };
                           const meta = actionMeta[entry.type] || {
                             label: entry.type,
-                            className: "bg-slate-100 text-slate-700",
+                            className: "bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300",
                           };
 
                           const sameDeviceCount = entry.deviceId
