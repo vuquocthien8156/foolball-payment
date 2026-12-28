@@ -2,6 +2,36 @@
 
 const BASE_ELO = 1000;
 const K_FACTOR = 32;
+const DECAY_GRACE_MATCHES = 1;
+const DECAY_PER_MISSED_MATCH = 5;
+const DECAY_FLOOR = 900;
+const RECENCY_RECENT_WINDOW = 5;
+const MIN_GAMES_FOR_FULL_CONFIDENCE = 5;
+
+/**
+ * Compute recency-weighted K-factor based on chronological match position.
+ * Latest matches carry higher weight so Elo better reflects current form.
+ */
+function getRecencyKFactor(matchIndex, totalMatches, baseK = K_FACTOR) {
+  if (totalMatches <= 0) return baseK;
+  const fromEnd = totalMatches - 1 - matchIndex;
+  if (fromEnd < RECENCY_RECENT_WINDOW) return Math.round(baseK * 1.25);
+  if (fromEnd < RECENCY_RECENT_WINDOW * 2) return baseK;
+  return Math.round(baseK * 0.75);
+}
+
+/**
+ * Calculate inactivity Elo decay for a player who missed consecutive matches.
+ */
+function calculateInactivityDecay(currentElo, missedStreak, {
+  graceMatches = DECAY_GRACE_MATCHES,
+  perMissedMatch = DECAY_PER_MISSED_MATCH,
+  floor = DECAY_FLOOR,
+} = {}) {
+  if (missedStreak <= graceMatches) return 0;
+  if (currentElo <= floor) return 0;
+  return Math.min(perMissedMatch, currentElo - floor);
+}
 
 /**
  * Calculate Elo Delta for two teams based on average Elo ratings.
@@ -65,12 +95,15 @@ async function computeGroupElo(members, matches, getShares) {
       winRate: 0,
       recentForm: [],
       lastDelta: 0,
+      missedStreak: 0,
+      decayTotal: 0,
+      confidence: 0,
       history: []
     });
   }
 
-  let processedMatches = 0;
-
+  // First pass: resolve valid matches so recency weight knows total count
+  const validMatches = [];
   for (const m of sortedMatches) {
     if (m.isDeleted) continue;
     if (m.status && m.status !== "PUBLISHED") continue;
@@ -96,9 +129,19 @@ async function computeGroupElo(members, matches, getShares) {
 
     if (t0Members.length === 0 || t1Members.length === 0) continue;
 
-    // Filter unique member IDs
-    t0Members = Array.from(new Set(t0Members));
-    t1Members = Array.from(new Set(t1Members));
+    validMatches.push({
+      m,
+      teams,
+      t0Members: Array.from(new Set(t0Members)),
+      t1Members: Array.from(new Set(t1Members)),
+    });
+  }
+
+  let processedMatches = 0;
+
+  for (let matchIndex = 0; matchIndex < validMatches.length; matchIndex++) {
+    const { m, teams, t0Members, t1Members } = validMatches[matchIndex];
+    const participants = new Set([...t0Members, ...t1Members]);
 
     // Determine match outcome:
     // In football splitting: the team paying lower percent is the winner.
@@ -120,7 +163,8 @@ async function computeGroupElo(members, matches, getShares) {
       return sum + (p ? p.elo : BASE_ELO);
     }, 0) / t1Members.length;
 
-    const { deltaA, deltaB } = calculateEloDelta(avg0, avg1, score0);
+    const kForMatch = getRecencyKFactor(matchIndex, validMatches.length, K_FACTOR);
+    const { deltaA, deltaB } = calculateEloDelta(avg0, avg1, score0, kForMatch);
 
     const matchDateStr = m.date?._seconds
       ? new Date(m.date._seconds * 1000).toISOString().slice(0, 10)
@@ -148,11 +192,15 @@ async function computeGroupElo(members, matches, getShares) {
           winRate: 0,
           recentForm: [],
           lastDelta: 0,
+          missedStreak: 0,
+          decayTotal: 0,
+          confidence: 0,
           history: []
         };
         playerStats.set(id, stat);
       }
       stat.matchesPlayed += 1;
+      stat.missedStreak = 0;
       const res = score0 === 1 ? "WIN" : score0 === 0.5 ? "DRAW" : "LOSS";
       if (res === "WIN") stat.wins += 1;
       else if (res === "DRAW") stat.draws += 1;
@@ -194,11 +242,15 @@ async function computeGroupElo(members, matches, getShares) {
           winRate: 0,
           recentForm: [],
           lastDelta: 0,
+          missedStreak: 0,
+          decayTotal: 0,
+          confidence: 0,
           history: []
         };
         playerStats.set(id, stat);
       }
       stat.matchesPlayed += 1;
+      stat.missedStreak = 0;
       const res = score0 === 0 ? "WIN" : score0 === 0.5 ? "DRAW" : "LOSS";
       if (res === "WIN") stat.wins += 1;
       else if (res === "DRAW") stat.draws += 1;
@@ -221,22 +273,52 @@ async function computeGroupElo(members, matches, getShares) {
       });
     }
 
+    // Apply gentle inactivity decay for active players who already started playing
+    // and skipped more than DECAY_GRACE_MATCHES consecutive matches.
+    for (const [id, stat] of playerStats.entries()) {
+      if (participants.has(id)) continue;
+      if (stat.inactive || stat.matchesPlayed === 0) continue;
+      stat.missedStreak += 1;
+      const decay = calculateInactivityDecay(stat.elo, stat.missedStreak);
+      if (decay > 0) {
+        stat.elo -= decay;
+        stat.decayTotal += decay;
+        stat.lastDelta = -decay;
+        stat.history.push({
+          matchId: m.id,
+          date: matchDateStr,
+          result: "DECAY",
+          delta: -decay,
+          newElo: stat.elo,
+          teamName: "Vắng mặt",
+          opponentName: "Nghỉ liên tiếp",
+          scoreLabel: `Nghỉ ${stat.missedStreak} trận`
+        });
+      }
+    }
+
     processedMatches++;
   }
 
-  // Calculate final winRates, tiers, and rank
+  // Calculate final winRates, confidence, tiers, and rank
   for (const stat of playerStats.values()) {
     stat.winRate = stat.matchesPlayed > 0
       ? Number(((stat.wins / stat.matchesPlayed) * 100).toFixed(1))
       : 0;
+    stat.confidence = Number(
+      Math.min(1, stat.matchesPlayed / MIN_GAMES_FOR_FULL_CONFIDENCE).toFixed(2)
+    );
     stat.tier = getEloTier(stat.elo);
   }
 
-  // Filter only active members for the active leaderboard
+  // Filter only active members for the active leaderboard.
+  // Players with at least 3 matches rank cleanly by Elo ahead of provisional (<3) players
+  // unless the provisional player has higher confidence.
   const activeList = Array.from(playerStats.values())
     .filter(p => !p.inactive)
     .sort((a, b) => {
       if (b.elo !== a.elo) return b.elo - a.elo;
+      if (b.confidence !== a.confidence) return b.confidence - a.confidence;
       if (b.winRate !== a.winRate) return b.winRate - a.winRate;
       if (b.matchesPlayed !== a.matchesPlayed) return b.matchesPlayed - a.matchesPlayed;
       return a.name.localeCompare(b.name);
@@ -425,6 +507,13 @@ function formatTeamsLineupSlackBlocks(
 module.exports = {
   BASE_ELO,
   K_FACTOR,
+  DECAY_GRACE_MATCHES,
+  DECAY_PER_MISSED_MATCH,
+  DECAY_FLOOR,
+  RECENCY_RECENT_WINDOW,
+  MIN_GAMES_FOR_FULL_CONFIDENCE,
+  getRecencyKFactor,
+  calculateInactivityDecay,
   calculateEloDelta,
   getEloTier,
   computeGroupElo,
@@ -432,7 +521,5 @@ module.exports = {
   loadTeamMemberInfoMap,
   formatTeamsLineupSlack,
   formatTeamsLineupSlackBlocks,
-  loadTeamMemberInfoMap,
-  formatTeamsLineupSlack,
 };
 

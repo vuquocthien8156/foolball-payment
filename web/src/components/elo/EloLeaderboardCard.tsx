@@ -587,6 +587,7 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                     {[...selectedMember.history].reverse().map((h, idx) => {
                       const isWin = h.result === "WIN";
                       const isDraw = h.result === "DRAW";
+                      const isDecay = h.result === "DECAY";
                       return (
                         <div
                           key={idx}
@@ -595,23 +596,24 @@ export const EloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <Badge
-                                variant={isWin ? "default" : isDraw ? "secondary" : "destructive"}
+                                variant={isWin ? "default" : isDraw || isDecay ? "secondary" : "destructive"}
                                 className={cn(
                                   "text-[10px] font-bold px-1.5 py-0 h-4.5",
                                   isWin && "bg-emerald-600 hover:bg-emerald-600 text-white",
                                   isDraw && "bg-amber-500 hover:bg-amber-500 text-white",
-                                  !isWin && !isDraw && "bg-rose-600 hover:bg-rose-600 text-white"
+                                  isDecay && "bg-slate-500 hover:bg-slate-500 text-white",
+                                  !isWin && !isDraw && !isDecay && "bg-rose-600 hover:bg-rose-600 text-white"
                                 )}
                               >
-                                {isWin ? t("elo.winUpper") : isDraw ? t("elo.drawUpper") : t("elo.lossUpper")}
+                                {isWin ? t("elo.winUpper") : isDraw ? t("elo.drawUpper") : isDecay ? "DECAY" : t("elo.lossUpper")}
                               </Badge>
                               <span className="font-medium text-foreground truncate">
-                                {h.teamName} vs {h.opponentName}
+                                {isDecay ? h.teamName : `${h.teamName} vs ${h.opponentName}`}
                               </span>
                             </div>
                             <p className="text-[11px] text-muted-foreground mt-0.5">
                               {h.date ? new Date(h.date).toLocaleDateString(intlLocale) : t("common.match")}
-                              {h.scoreLabel && ` • ${t("elo.scoreRatio", { label: h.scoreLabel })}`}
+                              {h.scoreLabel && (isDecay ? ` • ${h.scoreLabel}` : ` • ${t("elo.scoreRatio", { label: h.scoreLabel })}`)}
                             </p>
                           </div>
 
