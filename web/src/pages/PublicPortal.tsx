@@ -1215,7 +1215,8 @@ const PublicPortal = () => {
               </Card>
             </Link>
 
-            {hasFeature(groupId, group, "ratings") && (
+            {/* Temporarily hidden by request: match history / ratings card */}
+            {false && hasFeature(groupId, group, "ratings") && (
               <Link to={groupPath("public/ratings")} className="block animate-fade-up" style={{ animationDelay: "200ms" }}>
                 <Card className="shadow-card hover:shadow-card-hover active:scale-[0.98] transition-all cursor-pointer hover:border-primary/40 bg-card">
                   <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
