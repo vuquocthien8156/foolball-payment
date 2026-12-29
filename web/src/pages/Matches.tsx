@@ -436,6 +436,24 @@ const Matches = () => {
   const [sendNotificationOnDelete, setSendNotificationOnDelete] =
     useState(false);
   const [deleteReason, setDeleteReason] = useState("");
+
+  const isMatchInPast = (match?: Match | null) => {
+    if (!match?.date) return false;
+    const matchDateObj =
+      typeof match.date === "string"
+        ? new Date(match.date)
+        : typeof (match.date as any).toDate === "function"
+          ? (match.date as any).toDate()
+          : new Date(match.date);
+    return matchDateObj.getTime() < Date.now();
+  };
+
+  useEffect(() => {
+    if (!matchIdToDelete) return;
+    const targetMatch = matches.find((m) => m.id === matchIdToDelete);
+    setSendNotificationOnDelete(!isMatchInPast(targetMatch));
+    setDeleteReason("");
+  }, [matchIdToDelete]);
   const [highlightedShareId, setHighlightedShareId] = useState<string | null>(
     null,
   );
@@ -960,31 +978,31 @@ const Matches = () => {
     }
   };
 
-  const handleDeleteMatch = async () => {
+  const handleDeleteMatch = async (e?: React.MouseEvent<HTMLButtonElement>) => {
     if (!matchIdToDelete) return;
+    const deletingMatch = matches.find((m) => m.id === matchIdToDelete);
+    const isPastMatch = isMatchInPast(deletingMatch);
+    const trimmedReason = deleteReason.trim();
+    if (sendNotificationOnDelete && !isPastMatch && !trimmedReason) {
+      e?.preventDefault();
+      toast({
+        variant: "destructive",
+        title: "Thiếu lý do hủy trận",
+        description: "Vui lòng nhập lý do hủy trận trước khi gửi thông báo.",
+      });
+      return;
+    }
+
     setIsDeleting(true);
     try {
-      const deletingMatch = matches.find((m) => m.id === matchIdToDelete);
-      const matchDateObj = deletingMatch?.date
-        ? typeof deletingMatch.date === "string"
-          ? new Date(deletingMatch.date)
-          : typeof (deletingMatch.date as any).toDate === "function"
-            ? (deletingMatch.date as any).toDate()
-            : new Date(deletingMatch.date)
-        : null;
-      const isPastMatch = matchDateObj
-        ? matchDateObj.getTime() < Date.now()
-        : false;
-
-      // Only send notification if user opted in AND match date has not passed
+      // Only send notification if enabled AND match date has not passed
       if (sendNotificationOnDelete && !isPastMatch) {
-        const trimmedReason = deleteReason.trim();
         try {
           // Wait for notify so the server can read match details before hard-delete
           await postApiJson("/notify/attendance-deleted", {
             matchId: matchIdToDelete,
             groupId,
-            ...(trimmedReason ? { reason: trimmedReason } : {}),
+            reason: trimmedReason,
           });
         } catch (err) {
           console.error("Failed to send delete attendance notification", err);
@@ -3224,87 +3242,87 @@ const Matches = () => {
                 (m) => m.id === matchIdToDelete,
               );
               if (!targetMatch) return null;
-              const matchDateObj = targetMatch.date
-                ? typeof targetMatch.date === "string"
-                  ? new Date(targetMatch.date)
-                  : typeof (targetMatch.date as any).toDate ===
-                      "function"
-                    ? (targetMatch.date as any).toDate()
-                    : new Date(targetMatch.date)
-                : null;
-              const isPast = matchDateObj
-                ? matchDateObj.getTime() < Date.now()
-                : false;
+              const isPast = isMatchInPast(targetMatch);
+              const reasonMissing =
+                !isPast && sendNotificationOnDelete && !deleteReason.trim();
 
               return (
-                <div className="py-2 text-xs text-muted-foreground border-y my-1 space-y-1.5">
-                  <p>
-                    Trận:{" "}
-                    <strong className="text-foreground">
-                      {formatMatchDateTime(targetMatch.date)}
-                    </strong>
-                  </p>
-                  {isPast ? (
-                    <p className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                      💡 Trận đấu trong quá khứ — hệ thống sẽ không gửi thông báo hủy.
+                <>
+                  <div className="py-2 text-xs text-muted-foreground border-y my-1 space-y-1.5">
+                    <p>
+                      Trận:{" "}
+                      <strong className="text-foreground">
+                        {formatMatchDateTime(targetMatch.date)}
+                      </strong>
                     </p>
-                  ) : (
-                    <div className="space-y-2 pt-1">
-                      <div className="flex items-center space-x-2">
-                        <Checkbox
-                          id="notify-delete"
-                          checked={sendNotificationOnDelete}
-                          onCheckedChange={(checked) =>
-                            setSendNotificationOnDelete(
-                              Boolean(checked),
-                            )
-                          }
-                        />
-                        <Label
-                          htmlFor="notify-delete"
-                          className="text-xs text-foreground font-normal cursor-pointer"
-                        >
-                          Gửi thông báo hủy trận (Slack, Telegram & Push) — Mặc định: Tắt
-                        </Label>
-                      </div>
-                      {sendNotificationOnDelete && (
-                        <div className="space-y-1">
-                          <Label
-                            htmlFor="delete-match-reason"
-                            className="text-xs text-foreground font-normal"
-                          >
-                            Lý do hủy trận (tùy chọn — gửi kèm tới Slack, Telegram & Push)
-                          </Label>
-                          <Textarea
-                            id="delete-match-reason"
-                            placeholder="Ví dụ: Trời mưa lớn, sân bảo trì, thiếu người..."
-                            value={deleteReason}
-                            onChange={(e) => setDeleteReason(e.target.value)}
-                            maxLength={500}
-                            rows={2}
-                            className="text-xs resize-none"
+                    {isPast ? (
+                      <p className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
+                        💡 Trận đấu trong quá khứ — mặc định tắt gửi thông báo hủy.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center space-x-2">
+                          <Checkbox
+                            id="notify-delete"
+                            checked={sendNotificationOnDelete}
+                            onCheckedChange={(checked) =>
+                              setSendNotificationOnDelete(
+                                Boolean(checked),
+                              )
+                            }
                           />
+                          <Label
+                            htmlFor="notify-delete"
+                            className="text-xs text-foreground font-normal cursor-pointer"
+                          >
+                            Gửi thông báo hủy trận (Slack, Telegram & Push) — Mặc định: Bật với trận tương lai
+                          </Label>
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                        {sendNotificationOnDelete && (
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor="delete-match-reason"
+                              className="text-xs text-foreground font-normal"
+                            >
+                              Lý do hủy trận <span className="text-destructive">*</span> (bắt buộc — gửi kèm tới Slack, Telegram & Push)
+                            </Label>
+                            <Textarea
+                              id="delete-match-reason"
+                              placeholder="Ví dụ: Trời mưa lớn, sân bảo trì, thiếu người..."
+                              value={deleteReason}
+                              onChange={(e) => setDeleteReason(e.target.value)}
+                              maxLength={500}
+                              rows={2}
+                              required
+                              className="text-xs resize-none"
+                            />
+                            {reasonMissing && (
+                              <p className="text-[11px] text-destructive">
+                                Vui lòng nhập lý do hủy trận khi bật gửi thông báo.
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Hủy</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={handleDeleteMatch}
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      disabled={isDeleting || reasonMissing}
+                    >
+                      {isDeleting && (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      )}{" "}
+                      Xóa
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </>
               );
             })()}
-
-            <AlertDialogFooter>
-              <AlertDialogCancel>Hủy</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleDeleteMatch}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                disabled={isDeleting}
-              >
-                {isDeleting && (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                )}{" "}
-                Xóa
-              </AlertDialogAction>
-            </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
         <MatchScheduleModal
