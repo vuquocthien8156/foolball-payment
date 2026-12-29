@@ -66,6 +66,9 @@ service cloud.firestore {
     match /telegramDestinations/{id} { allow read, write: if false; }
     match /telegramUpdates/{id} { allow read, write: if false; }
     match /notificationState/{id} { allow read, write: if false; }
+    match /memberNotificationLinks/{id} { allow read, write: if false; }
+    match /memberNotificationSubs/{id} { allow read, write: if false; }
+    match /memberNotificationChats/{id} { allow read, write: if false; }
 
     // Platform records: server (Admin SDK) only.
     match /platformAccounts/{uid} {

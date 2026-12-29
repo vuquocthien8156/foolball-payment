@@ -1,5 +1,6 @@
 import { useGroup } from "@/contexts/GroupContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { useGroupRole } from "@/hooks/useGroupRole";
 import { groupIdOf } from "@/lib/groups";
 import { hasFeature } from "@/lib/features";
 import { apiRequest } from "@/lib/api";
@@ -53,6 +54,8 @@ import {
   UserCheck,
   Calendar,
   Camera,
+  Send,
+  BellOff,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -115,6 +118,10 @@ interface Member {
   elo?: number;
   eloRank?: number;
   eloTier?: string;
+  sessionsPlayed?: number;
+  attendanceRate?: number;
+  participationRank?: number;
+  participationTier?: string;
   matchesPlayed?: number;
   wins?: number;
   draws?: number;
@@ -294,10 +301,19 @@ const MemberDetails = ({ memberId }: MemberDetailsProps) => {
 
 // Main Members Component
 
+interface MemberNotifyInfo {
+  linked: boolean;
+  enabled: boolean;
+  lastError: string | null;
+}
+
 const Members = () => {
   const { groupId } = useGroup();
   const { user } = useAuth();
+  const { isManager } = useGroupRole(groupId);
   const [members, setMembers] = useState<Member[]>([]);
+  const [notifyMap, setNotifyMap] = useState<Map<string, MemberNotifyInfo>>(new Map());
+  const [unlinkingNotifyId, setUnlinkingNotifyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [activityFilter, setActivityFilter] = useState<"all" | "30d" | "60d" | "90d" | "never">("all");
@@ -369,19 +385,24 @@ const Members = () => {
   };
 
   const handleSyncElo = async () => {
+    const isParticipation = hasFeature(groupId, group, "participationLeaderboard");
     setIsSyncingElo(true);
     try {
       await apiRequest("POST", `/groups/${groupId}/elo/sync`);
       toast({
-        title: "Đã đồng bộ ELO thành công",
-        description: "Bảng xếp hạng và điểm ELO toàn bộ thành viên đã được cập nhật.",
+        title: isParticipation
+          ? "Đã đồng bộ BXH tham gia"
+          : "Đã đồng bộ ELO thành công",
+        description: isParticipation
+          ? "Bảng xếp hạng số buổi tham gia toàn bộ thành viên đã được cập nhật."
+          : "Bảng xếp hạng và điểm ELO toàn bộ thành viên đã được cập nhật.",
       });
       await fetchMembersAndStats();
     } catch (err: any) {
       toast({
         variant: "destructive",
-        title: "Lỗi đồng bộ ELO",
-        description: err.message || "Không thể đồng bộ ELO",
+        title: isParticipation ? "Lỗi đồng bộ BXH tham gia" : "Lỗi đồng bộ ELO",
+        description: err.message || (isParticipation ? "Không thể đồng bộ BXH tham gia" : "Không thể đồng bộ ELO"),
       });
     } finally {
       setIsSyncingElo(false);
@@ -507,6 +528,61 @@ const Members = () => {
   useEffect(() => {
     fetchMembersAndStats();
   }, [fetchMembersAndStats]);
+
+  const fetchNotifyStatuses = useCallback(async () => {
+    if (!groupId || !isManager) {
+      setNotifyMap(new Map());
+      return;
+    }
+    try {
+      const data = await apiRequest("GET", `/groups/${groupId}/member-notifications`);
+      const next = new Map<string, MemberNotifyInfo>();
+      for (const item of data?.items || []) {
+        const tg = item?.channels?.telegram;
+        if (item?.memberId && tg) {
+          next.set(item.memberId, {
+            linked: Boolean(tg.linked),
+            enabled: Boolean(tg.enabled),
+            lastError: tg.lastError || null,
+          });
+        }
+      }
+      setNotifyMap(next);
+    } catch {
+      // Non-fatal: keep members page usable if notification status cannot load.
+    }
+  }, [groupId, isManager]);
+
+  useEffect(() => {
+    fetchNotifyStatuses();
+  }, [fetchNotifyStatuses]);
+
+  const handleUnlinkTelegram = async (member: Member) => {
+    setUnlinkingNotifyId(member.id);
+    try {
+      await apiRequest(
+        "DELETE",
+        `/groups/${groupId}/members/${member.id}/notifications/telegram`
+      );
+      setNotifyMap((prev) => {
+        const next = new Map(prev);
+        next.set(member.id, { linked: false, enabled: false, lastError: null });
+        return next;
+      });
+      toast({
+        title: "Đã hủy liên kết Telegram",
+        description: `${member.name} có thể liên kết lại tài khoản Telegram khác từ trang công khai.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Lỗi hủy liên kết Telegram",
+        description: err?.message || "Không thể hủy liên kết",
+      });
+    } finally {
+      setUnlinkingNotifyId(null);
+    }
+  };
 
   const removeDiacritics = (str: string) => {
     return str
@@ -858,7 +934,9 @@ const Members = () => {
                   ) : (
                     <Trophy className="h-4 w-4 mr-2 text-amber-500" />
                   )}
-                  {isSyncingElo ? "Đang đồng bộ ELO..." : "Đồng bộ ELO"}
+                  {hasFeature(groupId, group, "participationLeaderboard")
+                    ? (isSyncingElo ? "Đang đồng bộ BXH..." : "Đồng bộ BXH tham gia")
+                    : (isSyncingElo ? "Đang đồng bộ ELO..." : "Đồng bộ ELO")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1213,11 +1291,17 @@ const Members = () => {
                                   )}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  {typeof member.elo === "number" && !member.inactive && (
-                                    <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[11px] font-bold tabular-nums">
-                                      {member.eloRank ? `#${member.eloRank} • ` : ""}{member.elo} ELO
-                                    </Badge>
-                                  )}
+                                  {hasFeature(groupId, group, "participationLeaderboard")
+                                    ? typeof member.sessionsPlayed === "number" && !member.inactive && (
+                                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[11px] font-bold tabular-nums">
+                                          {member.participationRank ? `#${member.participationRank} • ` : ""}{member.sessionsPlayed} buổi
+                                        </Badge>
+                                      )
+                                    : typeof member.elo === "number" && !member.inactive && (
+                                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[11px] font-bold tabular-nums">
+                                          {member.eloRank ? `#${member.eloRank} • ` : ""}{member.elo} ELO
+                                        </Badge>
+                                      )}
                                   {member.isExemptFromPayment && (
                                     <Badge variant="outline" className="border-emerald-500/60 text-emerald-600 text-[11px]">
                                       Miễn chia
@@ -1238,6 +1322,19 @@ const Members = () => {
                                     <Badge variant="outline" className="border-slate-400 text-slate-500 dark:border-slate-600 dark:text-slate-400 text-[11px]">
                                       <UserX className="h-3 w-3 mr-0.5" />
                                       Inactive
+                                    </Badge>
+                                  )}
+                                  {notifyMap.get(member.id)?.linked && (
+                                    <Badge
+                                      variant="outline"
+                                      className={
+                                        notifyMap.get(member.id)?.enabled
+                                          ? "border-sky-500/60 text-sky-600 dark:text-sky-400 text-[11px]"
+                                          : "border-amber-500/60 text-amber-600 dark:text-amber-400 text-[11px]"
+                                      }
+                                    >
+                                      <Send className="h-3 w-3 mr-0.5" />
+                                      {notifyMap.get(member.id)?.enabled ? "Telegram" : "Telegram (tắt)"}
                                     </Badge>
                                   )}
                                 </div>
@@ -1378,6 +1475,16 @@ const Members = () => {
                               >
                                 <X className="h-4 w-4 mr-2 text-muted-foreground" />
                                 Hủy liên kết tài khoản
+                              </DropdownMenuItem>
+                            )}
+
+                            {isManager && notifyMap.get(member.id)?.linked && (
+                              <DropdownMenuItem
+                                disabled={unlinkingNotifyId === member.id}
+                                onClick={() => handleUnlinkTelegram(member)}
+                              >
+                                <BellOff className="h-4 w-4 mr-2 text-sky-600" />
+                                Hủy liên kết Telegram
                               </DropdownMenuItem>
                             )}
 

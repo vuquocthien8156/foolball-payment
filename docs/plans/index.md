@@ -2,6 +2,8 @@
 
 ## Current group platform work
 
+Member Telegram 1-on-1 notifications: [Member Telegram notifications v1](member-telegram-notifications-v1.md) (2026-12-29) adds self-registered Telegram DMs for sports matches (debt reminders, match opened/reminder/cancelled) with a channel-agnostic schema ready for Facebook Messenger v2.
+
 Settlement transfer memo: [Settlement transfer memo v1](settlement-transfer-memo-v1.md) (2026-12-24) gives each refund transfer a readable memo with a match code, and shows the same memo and total in History.
 
 Latest master plan: [Group Platform v4 — Multi-Tenant Ownership, Settlement & Automation](group-platform-v4-tenancy-settlement-automation.md) (2026-10-23) records the architecture for RBAC, custom group slugs, match settlement & payout workflow to managers, auto-attendance cron jobs, and multi-template configs.

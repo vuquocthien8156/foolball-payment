@@ -21,6 +21,8 @@ const { createBillRouter } = require("./lib/billRoutes");
 const { runScheduledBills } = require("./lib/scheduledBills");
 const { createTelegramRouter } = require("./lib/telegramRoutes");
 const { createTelegramClient } = require("./lib/telegram");
+const { createMemberNotifier } = require("./lib/memberNotifier");
+const { createMemberNotifyRouter } = require("./lib/memberNotifyRoutes");
 const { deliverBillNotifications } = require("./lib/billNotifications");
 const { createAuthMiddleware, resolveGroupRole } = require("./lib/auth");
 const { createGroupTargets } = require("./lib/groupTargets");
@@ -109,6 +111,16 @@ const chunkArray = (arr, size) =>
     if (idx % size === 0) acc.push(arr.slice(idx, idx + size));
     return acc;
   }, []);
+
+const getMemberNotifier = (db) =>
+  createMemberNotifier({
+    db,
+    FieldValue,
+    telegramClient: createTelegramClient({ token: process.env.TELEGRAM_BOT_TOKEN }),
+    webBaseUrl: slack.PUBLIC_WEB_URL,
+    formatMatchDate: slack.formatMatchDate,
+    formatVnd: slack.formatVnd,
+  });
 
 const collectGroupTokens = async (groupId) => {
   const db = admin.firestore();
@@ -1103,6 +1115,11 @@ apiRoutes.post("/notify/attendance-created", triggerAuth.requireUser, requireTri
     const sportEmoji = getGroupEmoji(groupData);
     const matchNoun = getMatchNoun(groupData?.sport);
 
+    // Telegram 1-on-1 member notifications (must run before Web Push early return).
+    await getMemberNotifier(db)
+      .sendMatchOpened({ groupId, matchId, match, groupData })
+      .catch((e) => console.error("[memberNotifier] match-opened failed", e));
+
     const tokens = await collectGroupTokens(groupId);
     if (tokens.length === 0) {
       return res.status(200).json({ message: "No subscribers" });
@@ -1210,6 +1227,11 @@ apiRoutes.post("/notify/attendance-deleted", triggerAuth.requireUser, requireTri
     const pushBody = reason
       ? `Điểm danh ${matchNoun.single} ${dateLabel} đã bị hủy.\nLý do: ${reason}`
       : `Điểm danh ${matchNoun.single} ${dateLabel} đã bị hủy. Vui lòng chờ thông báo mới.`;
+
+    // Telegram 1-on-1 member notifications (runs even when there are no Web Push tokens).
+    await getMemberNotifier(db)
+      .sendMatchCancelled({ groupId, matchId, match, groupData, reason })
+      .catch((e) => console.error("[memberNotifier] match-cancelled failed", e));
 
     const tokens = await collectGroupTokens(groupId);
     const result =
@@ -1791,6 +1813,7 @@ apiRoutes.use("/public", createPublicRouter({ db: admin.firestore(), FieldValue,
 }));
 apiRoutes.use("/groups", createBillRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use(createTelegramRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
+apiRoutes.use(createMemberNotifyRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use("/groups", createGroupRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue, slack }));
 // Run verifyPaymentHandler in-process and capture its response (used by PayOS reconcile "record").
 const recordPayosPayment = (orderCode) => new Promise((resolve) => {
@@ -2523,6 +2546,23 @@ exports.debtReminder = onSchedule(
     );
     const grandTotal = sorted.reduce((s, [, g]) => s + g.total, 0);
 
+    // Telegram 1-on-1 debt reminders: each debtor receives ONLY their own unpaid items.
+    const groupSnapForDebt = await db.collection("groups").doc(groupId).get();
+    const groupDataForDebt = groupSnapForDebt.exists ? groupSnapForDebt.data() : null;
+    const memberNotifier = getMemberNotifier(db);
+    for (const [memberId, g] of sorted) {
+      await memberNotifier
+        .sendMemberDebt({
+          groupId,
+          memberId,
+          memberName: nameMap.get(memberId) || "",
+          items: g.items,
+          total: g.total,
+          groupData: groupDataForDebt,
+        })
+        .catch((e) => console.error(`[memberNotifier] debt reminder failed for ${memberId}`, e));
+    }
+
     const debtorBlocks = sorted.map(([memberId, g]) => {
       const name = nameMap.get(memberId) || "Không rõ";
       const itemLines = g.items
@@ -2684,6 +2724,23 @@ exports.dailyAttendanceReminder = onSchedule(
         continue;
       }
 
+      // Telegram 1-on-1 match reminder: only subscribed members NOT in attendance or not_attending.
+      const excludedMemberIds = new Set([
+        ...attSnap.docs.map((d) => d.id),
+        ...notAttSnap.docs.map((d) => d.id),
+      ]);
+      await getMemberNotifier(db)
+        .sendMatchReminder({
+          groupId,
+          matchId,
+          match: data,
+          groupData,
+          excludedMemberIds,
+          daysUntil,
+          attendingCount: attSnap.size,
+        })
+        .catch((e) => console.error("[memberNotifier] daily match reminder failed", e));
+
       const attendeeNames = attSnap.docs
         .map((d) => d.data().memberName || "Không rõ")
         .sort((a, b) => a.localeCompare(b, "vi"));
@@ -2751,7 +2808,14 @@ exports.autoScheduledMatchCreation = onSchedule(
     const { checkAndRunScheduledMatches } = require("./lib/scheduledMatches");
     try {
       const targets = createGroupTargets({ db, env: process.env });
-      const results = await checkAndRunScheduledMatches({ db, FieldValue, slack, targets, now: new Date() });
+      const results = await checkAndRunScheduledMatches({
+        db,
+        FieldValue,
+        slack,
+        targets,
+        memberNotifier: getMemberNotifier(db),
+        now: new Date(),
+      });
       if (results.length > 0) {
         console.log("[autoScheduledMatchCreation] processed results:", results);
       }

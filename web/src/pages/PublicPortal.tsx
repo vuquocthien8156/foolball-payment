@@ -5,6 +5,7 @@ import { PublicPageShell } from "@/components/PublicPageShell";
 import { SportHeroBanner } from "@/components/SportHeroBanner";
 import { getApiBaseUrl } from "@/lib/api";
 import { PayOSCheckoutDialog } from "@/components/PayOSCheckoutDialog";
+import { MemberNotifyDialog } from "@/components/MemberNotifyDialog";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 import { EloLeaderboardCard } from "@/components/elo/EloLeaderboardCard";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
@@ -30,6 +31,7 @@ import {
   QrCode,
   ArrowRight,
   ExternalLink,
+  Bell,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useEffect, useState, useMemo } from "react";
@@ -547,6 +549,7 @@ const PublicPortal = () => {
     { teamId: string; teamName: string; wins: number }[]
   >([]);
   const [isLoadingScoreboard, setIsLoadingScoreboard] = useState(false);
+  const [notifyDialogOpen, setNotifyDialogOpen] = useState(false);
 
   useEffect(() => {
     const requestNotify = async () => {
@@ -847,6 +850,8 @@ const PublicPortal = () => {
   }
 
   const showElo = hasFeature(groupId, group, "elo");
+  const showParticipation = hasFeature(groupId, group, "participationLeaderboard");
+  const showLeaderboard = showElo || showParticipation;
 
   return (
     <PublicPageShell currentSubPath="public" maxWidth="5xl">
@@ -1021,20 +1026,20 @@ const PublicPortal = () => {
 
         <div
           className={
-            showElo
+            showLeaderboard
               ? "grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
               : ""
           }
         >
           <div
             className={
-              showElo
+              showLeaderboard
                 ? "lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3.5"
                 : "grid grid-cols-1 sm:grid-cols-2 gap-4"
             }
           >
-            {/* Quick Action Link for Elo Leaderboard */}
-            {showElo && (
+            {/* Quick Action Link for Elo / Participation Leaderboard */}
+            {showLeaderboard && (
               <Link to={groupPath("public/elo")} className="block animate-fade-up" style={{ animationDelay: "50ms" }}>
                 <Card className="shadow-card hover:shadow-card-hover active:scale-[0.98] transition-all cursor-pointer border-amber-500/25 hover:border-amber-500/50 bg-card">
                   <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
@@ -1042,9 +1047,11 @@ const PublicPortal = () => {
                       <Trophy className="h-5 w-5" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <CardTitle className="text-base sm:text-lg">{t("portal.eloCardTitle")}</CardTitle>
+                      <CardTitle className="text-base sm:text-lg">
+                        {showParticipation ? t("participation.cardTitle") : t("portal.eloCardTitle")}
+                      </CardTitle>
                       <CardDescription className="text-xs sm:text-sm line-clamp-2">
-                        {t("portal.eloCardDesc")}
+                        {showParticipation ? t("participation.cardDesc") : t("portal.eloCardDesc")}
                       </CardDescription>
                     </div>
                     <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -1105,16 +1112,44 @@ const PublicPortal = () => {
                 </Card>
               </Link>
             )}
+
+            <button
+              type="button"
+              onClick={() => setNotifyDialogOpen(true)}
+              className="block w-full text-left animate-fade-up"
+              style={{ animationDelay: "250ms" }}
+            >
+              <Card className="shadow-card hover:shadow-card-hover active:scale-[0.98] transition-all cursor-pointer border-sky-500/25 hover:border-sky-500/50 bg-card">
+                <CardHeader className="flex flex-row items-center gap-4 p-4 sm:p-5">
+                  <div className="h-11 w-11 shrink-0 rounded-xl bg-sky-500 flex items-center justify-center shadow-sm text-white">
+                    <Bell className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="text-base sm:text-lg">{t("portal.notifyCardTitle")}</CardTitle>
+                    <CardDescription className="text-xs sm:text-sm line-clamp-2">
+                      {t("portal.notifyCardDesc")}
+                    </CardDescription>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                </CardHeader>
+              </Card>
+            </button>
           </div>
 
-          {/* BẢNG XẾP HẠNG ELO (CHO TẤT CẢ THÀNH VIÊN ACTIVE) */}
-          {showElo && (
+          {/* BẢNG XẾP HẠNG (ELO CHO BÓNG ĐÁ / THAM GIA CHO CẦU LÔNG) */}
+          {showLeaderboard && (
             <div className="lg:col-span-7 min-w-0">
               <EloLeaderboardCard maxDisplay={8} />
             </div>
           )}
         </div>
       </div>
+
+      <MemberNotifyDialog
+        open={notifyDialogOpen}
+        onOpenChange={setNotifyDialogOpen}
+        groupId={groupId}
+      />
     </PublicPageShell>
   );
 };

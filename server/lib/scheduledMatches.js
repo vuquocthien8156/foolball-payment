@@ -129,7 +129,7 @@ async function createMatchFromTemplate({ db, FieldValue, groupId, templateId, cr
   return { matchId, date: dateToUse, matchData: newMatch };
 }
 
-async function checkAndRunScheduledMatches({ db, FieldValue, slack = null, targets = null, now = new Date() }) {
+async function checkAndRunScheduledMatches({ db, FieldValue, slack = null, targets = null, memberNotifier = null, now = new Date() }) {
   const vnOffsetMs = 7 * 60 * 60 * 1000;
   const vnDate = new Date(now.getTime() + vnOffsetMs);
   const currentDayOfWeek = vnDate.getUTCDay();
@@ -228,6 +228,19 @@ async function checkAndRunScheduledMatches({ db, FieldValue, slack = null, targe
               }
             } catch (slackErr) {
               console.error(`[scheduledMatches] Slack notification failed for group ${groupId}`, slackErr);
+            }
+          }
+
+          if (memberNotifier) {
+            try {
+              await memberNotifier.sendMatchOpened({
+                groupId,
+                matchId: result.matchId,
+                match: result.matchData,
+                groupData: groupDoc.data() || {},
+              });
+            } catch (notifyErr) {
+              console.error(`[scheduledMatches] memberNotifier failed for group ${groupId}`, notifyErr);
             }
           }
 

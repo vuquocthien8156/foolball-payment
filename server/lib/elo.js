@@ -504,6 +504,166 @@ function formatTeamsLineupSlackBlocks(
   return blocks;
 }
 
+/**
+ * Determine participation tier from attendance rate (0-100).
+ * @param {number} attendanceRate
+ * @returns {'master' | 'diamond' | 'gold' | 'silver'}
+ */
+function getParticipationTier(attendanceRate) {
+  if (attendanceRate >= 80) return "master";
+  if (attendanceRate >= 60) return "diamond";
+  if (attendanceRate >= 35) return "gold";
+  return "silver";
+}
+
+function getMatchTimestampSeconds(dateVal) {
+  if (!dateVal) return 0;
+  if (typeof dateVal._seconds === "number") return dateVal._seconds;
+  if (typeof dateVal.seconds === "number") return dateVal.seconds;
+  if (typeof dateVal.toDate === "function") return Math.floor(dateVal.toDate().getTime() / 1000);
+  const ms = new Date(dateVal).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+}
+
+/**
+ * Compute group participation leaderboard from chronological session history.
+ * Used for non-team sports like badminton where ranking is based on attendance count.
+ * @param {Array} members - List of member objects { id, name, nickname, avatarUrl, inactive, isOpponent }
+ * @param {Array} matches - Chronological list of sessions { id, date, teamsConfig, status, isDeleted, isTest, venueName }
+ * @param {Function} [getShares] - Optional async loader: async (matchId) => [{ memberId }]
+ * @returns {Promise<{ rankings: Array, allStats: Map<string, object>, totalSessions: number }>}
+ */
+async function computeGroupParticipation(members, matches, getShares) {
+  const sortedMatches = [...matches].sort(
+    (a, b) => getMatchTimestampSeconds(a.date) - getMatchTimestampSeconds(b.date)
+  );
+
+  const memberMap = new Map();
+  const playerStats = new Map();
+
+  const ensureStat = (id) => {
+    let stat = playerStats.get(id);
+    if (!stat) {
+      const mem = memberMap.get(id);
+      stat = {
+        memberId: id,
+        name: mem?.name || "Thành viên",
+        nickname: mem?.nickname || "",
+        avatarUrl: mem?.avatarUrl || "",
+        inactive: !!(mem?.inactive || mem?.isOpponent),
+        rank: 0,
+        tier: "silver",
+        sessionsPlayed: 0,
+        totalSessions: 0,
+        attendanceRate: 0,
+        currentStreak: 0,
+        longestStreak: 0,
+        lastAttendedDate: "",
+        recentForm: [],
+        history: [],
+      };
+      playerStats.set(id, stat);
+    }
+    return stat;
+  };
+
+  for (const m of members) {
+    memberMap.set(m.id, m);
+    ensureStat(m.id);
+  }
+
+  let totalSessions = 0;
+
+  for (const m of sortedMatches) {
+    if (m.isDeleted || m.isTest) continue;
+    if (m.status && m.status !== "PUBLISHED") continue;
+
+    const participantIds = new Set();
+    const teams = Array.isArray(m.teamsConfig) ? m.teamsConfig : [];
+    for (const team of teams) {
+      for (const entry of team?.members || []) {
+        const id = typeof entry === "string" ? entry : entry?.id;
+        if (id) participantIds.add(id);
+      }
+    }
+
+    if (participantIds.size === 0 && typeof getShares === "function") {
+      const shares = await getShares(m.id, m);
+      for (const s of shares || []) {
+        if (s?.memberId) participantIds.add(s.memberId);
+      }
+    }
+
+    if (participantIds.size === 0) continue;
+
+    totalSessions += 1;
+    const ts = getMatchTimestampSeconds(m.date);
+    const dateStr = ts > 0 ? new Date(ts * 1000).toISOString().slice(0, 10) : "";
+    const venueName = m.venueName || "";
+
+    // Make sure any participant missing from the members list is still tracked.
+    for (const id of participantIds) {
+      ensureStat(id);
+    }
+
+    for (const [id, stat] of playerStats.entries()) {
+      const attended = participantIds.has(id);
+      if (attended) {
+        stat.sessionsPlayed += 1;
+        stat.currentStreak += 1;
+        if (stat.currentStreak > stat.longestStreak) {
+          stat.longestStreak = stat.currentStreak;
+        }
+        if (dateStr && dateStr > stat.lastAttendedDate) {
+          stat.lastAttendedDate = dateStr;
+        }
+        stat.recentForm.push("P");
+      } else {
+        stat.currentStreak = 0;
+        stat.recentForm.push("A");
+      }
+      if (stat.recentForm.length > 5) stat.recentForm.shift();
+
+      stat.history.push({
+        matchId: m.id,
+        date: dateStr,
+        status: attended ? "PRESENT" : "ABSENT",
+        venueName,
+        participantCount: participantIds.size,
+      });
+    }
+  }
+
+  for (const stat of playerStats.values()) {
+    stat.totalSessions = totalSessions;
+    stat.attendanceRate = totalSessions > 0
+      ? Number(((stat.sessionsPlayed / totalSessions) * 100).toFixed(1))
+      : 0;
+    stat.tier = getParticipationTier(stat.attendanceRate);
+  }
+
+  const activeList = Array.from(playerStats.values())
+    .filter((p) => !p.inactive)
+    .sort((a, b) => {
+      if (b.sessionsPlayed !== a.sessionsPlayed) return b.sessionsPlayed - a.sessionsPlayed;
+      if (b.currentStreak !== a.currentStreak) return b.currentStreak - a.currentStreak;
+      if (b.lastAttendedDate !== a.lastAttendedDate) {
+        return b.lastAttendedDate.localeCompare(a.lastAttendedDate);
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+  activeList.forEach((item, index) => {
+    item.rank = index + 1;
+  });
+
+  return {
+    rankings: activeList,
+    allStats: playerStats,
+    totalSessions,
+  };
+}
+
 module.exports = {
   BASE_ELO,
   K_FACTOR,
@@ -516,7 +676,9 @@ module.exports = {
   calculateInactivityDecay,
   calculateEloDelta,
   getEloTier,
+  getParticipationTier,
   computeGroupElo,
+  computeGroupParticipation,
   resolvePlayerElo,
   loadTeamMemberInfoMap,
   formatTeamsLineupSlack,

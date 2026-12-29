@@ -50,6 +50,181 @@ export interface GroupEloSnapshot {
   rankings: MemberEloStats[];
 }
 
+export interface ParticipationHistoryEntry {
+  matchId: string;
+  date: string;
+  status: "PRESENT" | "ABSENT";
+  venueName?: string;
+  participantCount?: number;
+}
+
+export interface MemberParticipationStats {
+  memberId: string;
+  name: string;
+  nickname?: string;
+  avatarUrl?: string;
+  inactive?: boolean;
+  rank: number;
+  tier: EloTier;
+  sessionsPlayed: number;
+  totalSessions: number;
+  attendanceRate: number;
+  currentStreak: number;
+  longestStreak: number;
+  lastAttendedDate?: string;
+  recentForm: ("P" | "A")[];
+  history: ParticipationHistoryEntry[];
+}
+
+export interface GroupParticipationSnapshot {
+  groupId: string;
+  mode: "participation";
+  updatedAt: any;
+  totalMatchesProcessed: number;
+  rankings: MemberParticipationStats[];
+}
+
+/**
+ * Determine participation tier from attendance rate (0-100).
+ */
+export function getParticipationTier(attendanceRate: number): EloTier {
+  if (attendanceRate >= 80) return "master";
+  if (attendanceRate >= 60) return "diamond";
+  if (attendanceRate >= 35) return "gold";
+  return "silver";
+}
+
+function toEpochSeconds(dateVal: any): number {
+  if (!dateVal) return 0;
+  if (typeof dateVal._seconds === "number") return dateVal._seconds;
+  if (typeof dateVal.seconds === "number") return dateVal.seconds;
+  if (typeof dateVal.toDate === "function") return Math.floor(dateVal.toDate().getTime() / 1000);
+  const ms = new Date(dateVal).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+}
+
+/**
+ * Pure client-side fallback to compute participation rankings from Firestore docs
+ * when groups/{groupId}/stats/participation has not been synced yet.
+ */
+export function computeParticipationSnapshot(
+  groupId: string,
+  members: Array<{ id: string; name?: string; nickname?: string; avatarUrl?: string; inactive?: boolean; isOpponent?: boolean }>,
+  matches: Array<{ id: string; date?: any; status?: string; isDeleted?: boolean; isTest?: boolean; venueName?: string; teamsConfig?: Array<{ members?: Array<string | { id?: string }> }> }>,
+  sharesByMatchId: Record<string, Array<{ memberId?: string }>> = {},
+  fallbackName = "Member"
+): GroupParticipationSnapshot {
+  const sortedMatches = [...matches].sort((a, b) => toEpochSeconds(a.date) - toEpochSeconds(b.date));
+  const statsMap = new Map<string, MemberParticipationStats>();
+  const memberById = new Map(members.map((m) => [m.id, m]));
+
+  const ensureStat = (id: string) => {
+    let stat = statsMap.get(id);
+    if (!stat) {
+      const m = memberById.get(id);
+      stat = {
+        memberId: id,
+        name: m?.name || fallbackName,
+        nickname: m?.nickname || "",
+        avatarUrl: m?.avatarUrl || "",
+        inactive: !!(m?.inactive || m?.isOpponent),
+        rank: 0,
+        tier: "silver",
+        sessionsPlayed: 0,
+        totalSessions: 0,
+        attendanceRate: 0,
+        currentStreak: 0,
+        longestStreak: 0,
+        lastAttendedDate: "",
+        recentForm: [],
+        history: [],
+      };
+      statsMap.set(id, stat);
+    }
+    return stat;
+  };
+
+  for (const m of members) ensureStat(m.id);
+
+  let totalSessions = 0;
+  for (const match of sortedMatches) {
+    if (match.isDeleted || match.isTest) continue;
+    if (match.status && match.status !== "PUBLISHED") continue;
+
+    const participantIds = new Set<string>();
+    for (const team of match.teamsConfig || []) {
+      for (const entry of team?.members || []) {
+        const id = typeof entry === "string" ? entry : entry?.id;
+        if (id) participantIds.add(id);
+      }
+    }
+    if (participantIds.size === 0 && sharesByMatchId[match.id]) {
+      for (const s of sharesByMatchId[match.id]) {
+        if (s?.memberId) participantIds.add(s.memberId);
+      }
+    }
+    if (participantIds.size === 0) continue;
+
+    totalSessions += 1;
+    const ts = toEpochSeconds(match.date);
+    const dateStr = ts > 0 ? new Date(ts * 1000).toISOString().slice(0, 10) : "";
+
+    for (const id of participantIds) ensureStat(id);
+
+    for (const [id, stat] of statsMap.entries()) {
+      const attended = participantIds.has(id);
+      if (attended) {
+        stat.sessionsPlayed += 1;
+        stat.currentStreak += 1;
+        if (stat.currentStreak > stat.longestStreak) stat.longestStreak = stat.currentStreak;
+        if (dateStr && dateStr > (stat.lastAttendedDate || "")) stat.lastAttendedDate = dateStr;
+        stat.recentForm.push("P");
+      } else {
+        stat.currentStreak = 0;
+        stat.recentForm.push("A");
+      }
+      if (stat.recentForm.length > 5) stat.recentForm.shift();
+      stat.history.push({
+        matchId: match.id,
+        date: dateStr,
+        status: attended ? "PRESENT" : "ABSENT",
+        venueName: match.venueName || "",
+        participantCount: participantIds.size,
+      });
+    }
+  }
+
+  for (const stat of statsMap.values()) {
+    stat.totalSessions = totalSessions;
+    stat.attendanceRate = totalSessions > 0 ? Number(((stat.sessionsPlayed / totalSessions) * 100).toFixed(1)) : 0;
+    stat.tier = getParticipationTier(stat.attendanceRate);
+  }
+
+  const rankings = Array.from(statsMap.values())
+    .filter((p) => !p.inactive)
+    .sort((a, b) => {
+      if (b.sessionsPlayed !== a.sessionsPlayed) return b.sessionsPlayed - a.sessionsPlayed;
+      if (b.currentStreak !== a.currentStreak) return b.currentStreak - a.currentStreak;
+      if ((b.lastAttendedDate || "") !== (a.lastAttendedDate || "")) {
+        return (b.lastAttendedDate || "").localeCompare(a.lastAttendedDate || "");
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+  rankings.forEach((item, index) => {
+    item.rank = index + 1;
+    item.history = item.history.slice(-10);
+  });
+
+  return {
+    groupId,
+    mode: "participation",
+    updatedAt: new Date().toISOString(),
+    totalMatchesProcessed: totalSessions,
+    rankings,
+  };
+}
+
 /**
  * Determine Elo Tier from Elo rating.
  */

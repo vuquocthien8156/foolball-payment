@@ -24,7 +24,14 @@ function createTelegramClient({ token = process.env.TELEGRAM_BOT_TOKEN, fetchImp
     const result = await call("sendMessage", { chat_id: chatId, text, ...(topicId ? { message_thread_id: topicId } : {}) });
     return result.ok ? { ok: true, messageId: result.result.message_id } : result;
   }
-  return { call, send, configured: !!token };
+  async function sendDirect({ chatId, text }) {
+    if (typeof chatId !== "string" || !/^[1-9]\d*$/.test(chatId) || typeof text !== "string" || !text || text.length > 4000) {
+      return { ok: false, error: "INVALID_MESSAGE", retryable: false };
+    }
+    const result = await call("sendMessage", { chat_id: chatId, text });
+    return result.ok ? { ok: true, messageId: result.result.message_id } : result;
+  }
+  return { call, send, sendDirect, configured: !!token };
 }
 
 module.exports = { createTelegramClient };

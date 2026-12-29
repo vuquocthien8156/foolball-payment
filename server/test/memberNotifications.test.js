@@ -1,0 +1,502 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+
+const { createTelegramClient } = require("../lib/telegram");
+const { createTelegramConnections } = require("../lib/telegramConnections");
+const { createMemberNotifier } = require("../lib/memberNotifier");
+const { createMemberNotifyRouter } = require("../lib/memberNotifyRoutes");
+const { checkAndRunScheduledMatches } = require("../lib/scheduledMatches");
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+// Minimal in-memory Firestore mock supporting doc/collection/where/runTransaction/batch.
+function createFakeDb(seed = {}) {
+  const store = new Map();
+  for (const [path, data] of Object.entries(seed)) {
+    store.set(path, structuredClone(data));
+  }
+
+  const clone = (val) => (val === undefined ? undefined : structuredClone(val));
+
+  function applyPatch(target, patch, merge = false) {
+    const base = merge ? clone(target || {}) : {};
+    for (const [key, value] of Object.entries(patch || {})) {
+      if (key.includes(".")) {
+        const parts = key.split(".");
+        let cursor = base;
+        for (let i = 0; i < parts.length - 1; i++) {
+          if (!cursor[parts[i]] || typeof cursor[parts[i]] !== "object") {
+            cursor[parts[i]] = {};
+          }
+          cursor = cursor[parts[i]];
+        }
+        cursor[parts[parts.length - 1]] = clone(value);
+      } else {
+        base[key] = clone(value);
+      }
+    }
+    return base;
+  }
+
+  function makeSnap(path) {
+    const exists = store.has(path);
+    const data = exists ? clone(store.get(path)) : undefined;
+    const ref = makeDocRef(path);
+    return {
+      id: path.split("/").pop(),
+      ref,
+      exists,
+      data: () => clone(data),
+    };
+  }
+
+  function makeDocRef(path) {
+    return {
+      id: path.split("/").pop(),
+      path,
+      collection: (sub) => makeCollectionRef(`${path}/${sub}`),
+      get: async () => makeSnap(path),
+      set: async (data, opts = {}) => {
+        store.set(path, applyPatch(store.get(path), data, Boolean(opts.merge)));
+      },
+      update: async (patch) => {
+        if (!store.has(path)) throw new Error(`DOC_NOT_FOUND:${path}`);
+        store.set(path, applyPatch(store.get(path), patch, true));
+      },
+      delete: async () => {
+        store.delete(path);
+      },
+    };
+  }
+
+  function makeCollectionRef(colPath, filters = []) {
+    const matches = (data) => filters.every(([field, op, value]) => op === "==" && data?.[field] === value);
+    return {
+      doc: (id = `auto_${store.size + 1}`) => makeDocRef(`${colPath}/${id}`),
+      where: (field, op, value) => makeCollectionRef(colPath, [...filters, [field, op, value]]),
+      get: async () => {
+        const docs = [];
+        const prefix = `${colPath}/`;
+        for (const [key, value] of store.entries()) {
+          if (!key.startsWith(prefix)) continue;
+          const rest = key.slice(prefix.length);
+          if (rest.includes("/")) continue;
+          if (matches(value)) docs.push(makeSnap(key));
+        }
+        return { docs, empty: docs.length === 0, size: docs.length };
+      },
+    };
+  }
+
+  const FieldValue = {
+    serverTimestamp: () => ({ seconds: 1700000000 }),
+  };
+
+  const db = {
+    _store: store,
+    doc: (path) => makeDocRef(path),
+    collection: (path) => makeCollectionRef(path),
+    batch: () => {
+      const ops = [];
+      return {
+        set: (ref, data, opts) => ops.push(() => ref.set(data, opts)),
+        update: (ref, patch) => ops.push(() => ref.update(patch)),
+        delete: (ref) => ops.push(() => ref.delete()),
+        commit: async () => {
+          for (const op of ops) await op();
+        },
+      };
+    },
+    runTransaction: async (fn) => {
+      const writes = [];
+      const tx = {
+        get: async (ref) => makeSnap(ref.path),
+        getAll: async (...refs) => refs.map((r) => makeSnap(r.path)),
+        set: (ref, data, opts) => writes.push(() => ref.set(data, opts)),
+        update: (ref, patch) => writes.push(() => ref.update(patch)),
+        delete: (ref) => writes.push(() => ref.delete()),
+      };
+      const result = await fn(tx);
+      for (const write of writes) await write();
+      return result;
+    },
+  };
+
+  return { db, FieldValue, store };
+}
+
+function invokeRouter(router, { method, url, body, headers = {} }) {
+  return new Promise((resolve) => {
+    const req = {
+      method: method.toUpperCase(),
+      url,
+      originalUrl: url,
+      body,
+      headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])),
+      get: (name) => req.headers[name.toLowerCase()],
+      params: {},
+      query: {},
+    };
+    const res = {
+      statusCode: 200,
+      payload: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(data) {
+        this.payload = data;
+        resolve({ status: this.statusCode, body: data });
+        return this;
+      },
+    };
+    router.handle(req, res, () => resolve({ status: 404, body: { error: "ROUTE_NOT_FOUND" } }));
+  });
+}
+
+test("telegram.send() rejects positive IDs; sendDirect() accepts positive and rejects negative/zero", async () => {
+  const calls = [];
+  const client = createTelegramClient({
+    token: "12345:test_token",
+    fetchImpl: async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return {
+        ok: true,
+        json: async () => ({ ok: true, result: { message_id: 99 } }),
+      };
+    },
+  });
+
+  // Group send() must reject positive DM IDs.
+  assert.equal((await client.send({ chatId: "123456", text: "hi" })).ok, false);
+  assert.equal((await client.send({ chatId: "-100123456", text: "group ok" })).ok, true);
+
+  // DM sendDirect() must accept positive and reject negative / zero / invalid IDs.
+  assert.equal((await client.sendDirect({ chatId: "-100123456", text: "nope" })).ok, false);
+  assert.equal((await client.sendDirect({ chatId: "0", text: "nope" })).ok, false);
+  assert.equal((await client.sendDirect({ chatId: "abc", text: "nope" })).ok, false);
+  assert.equal((await client.sendDirect({ chatId: "123456789", text: "dm ok" })).ok, true);
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].body.chat_id, "-100123456");
+  assert.equal(calls[1].body.chat_id, "123456789");
+});
+
+test("private /start mem_<token>: happy path, replay, expired, already linked, and /stop", async () => {
+  const nowMs = 1_700_000_000_000;
+  const token1 = "abcdefghijklmnopqrstuvwxyz123456";
+  const token2 = "zyxwvutsrqponmlkjihgfedcba654321";
+  const tokenExpired = "expiredtoken12345678901234567890";
+
+  const { db, FieldValue, store } = createFakeDb({
+    "groups/team-a": { status: "active", kind: "sports", sport: "football", name: "Team A" },
+    "groups/team-b": { status: "active", kind: "sports", sport: "badminton", name: "Team B" },
+    "members/m1": { groupId: "team-a", name: "Nguyen Van A" },
+    "members/m2": { groupId: "team-b", name: "Nguyen Van A" },
+    [`memberNotificationLinks/${hash(token1)}`]: {
+      groupId: "team-a",
+      memberId: "m1",
+      channel: "telegram",
+      state: "waiting",
+      expiresAt: nowMs + 60_000,
+    },
+    [`memberNotificationLinks/${hash(token2)}`]: {
+      groupId: "team-a",
+      memberId: "m1",
+      channel: "telegram",
+      state: "waiting",
+      expiresAt: nowMs + 60_000,
+    },
+    [`memberNotificationLinks/${hash(tokenExpired)}`]: {
+      groupId: "team-a",
+      memberId: "m1",
+      channel: "telegram",
+      state: "waiting",
+      expiresAt: nowMs - 1000,
+    },
+  });
+
+  const sentDms = [];
+  const fakeClient = {
+    configured: true,
+    call: async (method) => {
+      if (method === "getMe") return { ok: true, result: { id: 1, username: "bunpay_bot" } };
+      throw new Error(`unexpected ${method}`);
+    },
+    sendDirect: async ({ chatId, text }) => {
+      sentDms.push({ chatId, text });
+      return { ok: true, messageId: sentDms.length };
+    },
+  };
+
+  const service = createTelegramConnections({ db, FieldValue, client: fakeClient, now: () => new Date(nowMs) });
+
+  // Expired token ignored.
+  const expiredRes = await service.receive({
+    update_id: 1,
+    message: { chat: { id: 111, type: "private" }, from: { id: 111, is_bot: false }, text: `/start mem_${tokenExpired}` },
+  });
+  assert.deepEqual(expiredRes, { ignored: true });
+
+  // Happy path link.
+  const okRes = await service.receive({
+    update_id: 2,
+    message: { chat: { id: 111, type: "private" }, from: { id: 111, is_bot: false }, text: `/start mem_${token1}` },
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, "111");
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.enabled, true);
+  assert.equal(store.get("memberNotificationLinks/" + hash(token1)).state, "linked");
+  assert.deepEqual(store.get("memberNotificationChats/telegram_111").members.team_a_m1, undefined);
+  assert.deepEqual(store.get("memberNotificationChats/telegram_111").members["team-a_m1"], { groupId: "team-a", memberId: "m1" });
+  assert.equal(sentDms.length, 1);
+
+  // Replay of same update_id or used token is ignored.
+  const replayRes = await service.receive({
+    update_id: 2,
+    message: { chat: { id: 222, type: "private" }, from: { id: 222, is_bot: false }, text: `/start mem_${token1}` },
+  });
+  assert.deepEqual(replayRes, { ignored: true });
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, "111");
+
+  // Spoofing attempt with a second valid token for already-linked member is blocked.
+  const spoofRes = await service.receive({
+    update_id: 3,
+    message: { chat: { id: 222, type: "private" }, from: { id: 222, is_bot: false }, text: `/start mem_${token2}` },
+  });
+  assert.equal(spoofRes.ok, false);
+  assert.equal(spoofRes.error, "ALREADY_LINKED");
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, "111");
+
+  // Link same chatId to a second sports group, then verify /stop unlinks both.
+  const tokenGroupB = "groupbtoken123456789012345678901";
+  store.set(`memberNotificationLinks/${hash(tokenGroupB)}`, {
+    groupId: "team-b",
+    memberId: "m2",
+    channel: "telegram",
+    state: "waiting",
+    expiresAt: nowMs + 60_000,
+  });
+  const okGroupB = await service.receive({
+    update_id: 4,
+    message: { chat: { id: 111, type: "private" }, from: { id: 111, is_bot: false }, text: `/start mem_${tokenGroupB}` },
+  });
+  assert.equal(okGroupB.ok, true);
+
+  const stopRes = await service.receive({
+    update_id: 5,
+    message: { chat: { id: 111, type: "private" }, from: { id: 111, is_bot: false }, text: "/stop" },
+  });
+  assert.equal(stopRes.ok, true);
+  assert.equal(stopRes.unlinked, 2);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, null);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.enabled, false);
+  assert.equal(store.get("memberNotificationSubs/team-b_m2").telegram.chatId, null);
+  assert.equal(store.has("memberNotificationChats/telegram_111"), false);
+});
+
+test("memberNotifier: 403 auto-disable, debt isolation, and reminder exclusion", async () => {
+  const { db, FieldValue, store } = createFakeDb({
+    "groups/team-a": { status: "active", kind: "sports", sport: "football", name: "FC Test" },
+    "groups/bills-1": { status: "active", kind: "shared_bills", name: "Netflix" },
+    "memberNotificationSubs/team-a_m1": {
+      groupId: "team-a",
+      memberId: "m1",
+      events: { debt: true, match: true },
+      telegram: { chatId: "101", enabled: true, lastError: null },
+    },
+    "memberNotificationSubs/team-a_m2": {
+      groupId: "team-a",
+      memberId: "m2",
+      events: { debt: true, match: true },
+      telegram: { chatId: "102", enabled: true, lastError: null },
+    },
+    "memberNotificationSubs/team-a_m3": {
+      groupId: "team-a",
+      memberId: "m3",
+      events: { debt: true, match: true },
+      telegram: { chatId: "103", enabled: true, lastError: null },
+    },
+    "memberNotificationSubs/bills-1_b1": {
+      groupId: "bills-1",
+      memberId: "b1",
+      events: { debt: true, match: true },
+      telegram: { chatId: "201", enabled: true, lastError: null },
+    },
+  });
+
+  const sent = [];
+  const fakeTelegram = {
+    configured: true,
+    sendDirect: async ({ chatId, text }) => {
+      if (chatId === "103") return { ok: false, error: "BOT_ACCESS_DENIED", retryable: false };
+      sent.push({ chatId, text });
+      return { ok: true, messageId: sent.length };
+    },
+  };
+
+  const notifier = createMemberNotifier({
+    db,
+    FieldValue,
+    telegramClient: fakeTelegram,
+    webBaseUrl: "https://example.app/public",
+  });
+
+  // Match reminder excludes m1 (already responded), delivers to m2, auto-disables m3 on 403.
+  const remRes = await notifier.sendMatchReminder({
+    groupId: "team-a",
+    match: { date: new Date("2026-12-30T12:00:00Z"), venueName: "Stadium X" },
+    excludedMemberIds: new Set(["m1"]),
+    daysUntil: 1,
+    attendingCount: 5,
+  });
+  assert.equal(remRes.sent, 1);
+  assert.equal(remRes.disabled, 1);
+  assert.deepEqual(sent.map((m) => m.chatId), ["102"]);
+  assert.match(sent[0].text, /https:\/\/example\.app\/g\/team-a\/public\/attendance/);
+  assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.enabled, false);
+  assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.lastError, "BOT_ACCESS_DENIED");
+
+  // Debt reminder sends ONLY m1's own items and never includes m2's items.
+  sent.length = 0;
+  await notifier.sendMemberDebt({
+    groupId: "team-a",
+    memberId: "m1",
+    memberName: "Alice",
+    items: [{ dateLabel: "Match 10/12", amount: 75000 }],
+    total: 75000,
+  });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, "101");
+  assert.match(sent[0].text, /75\.000 VND/);
+  assert.match(sent[0].text, /https:\/\/example\.app\/g\/team-a\/public\/pay/);
+  assert.doesNotMatch(sent[0].text, /Bob|99\.000/);
+
+  // Shared bills groups are skipped.
+  sent.length = 0;
+  const skipRes = await notifier.sendMatchOpened({
+    groupId: "bills-1",
+    match: { date: new Date("2026-12-30T12:00:00Z") },
+  });
+  assert.equal(skipRes.skipped, true);
+  assert.equal(sent.length, 0);
+});
+
+test("memberNotifyRoutes: 409 ALREADY_LINKED, hides chatId, and manager unlink resets reverse index", async () => {
+  const { db, FieldValue, store } = createFakeDb({
+    "groups/team-a": { status: "active", kind: "sports", sport: "football", ownerUid: "owner1" },
+    "platformAccounts/owner1": { role: "owner", status: "active" },
+    "members/m1": { groupId: "team-a", name: "Alice" },
+    "members/m2": { groupId: "team-a", name: "Bob" },
+    "memberNotificationSubs/team-a_m1": {
+      groupId: "team-a",
+      memberId: "m1",
+      events: { debt: true, match: true },
+      telegram: { chatId: "555666", enabled: true, linkedAt: { seconds: 1700000000 }, lastError: null },
+    },
+    "memberNotificationChats/telegram_555666": {
+      channel: "telegram",
+      chatId: "555666",
+      members: { "team-a_m1": { groupId: "team-a", memberId: "m1" } },
+    },
+  });
+
+  const router = createMemberNotifyRouter({
+    db,
+    FieldValue,
+    auth: { verifyIdToken: async (token) => ({ uid: token, email: `${token}@test.local` }) },
+    env: { TELEGRAM_BOT_TOKEN: "123:abc" },
+    clientFactory: () => ({
+      configured: true,
+      call: async () => ({ ok: true, result: { username: "bunpay_bot" } }),
+    }),
+  });
+
+  // Public GET never exposes chatId.
+  const statusRes = await invokeRouter(router, { method: "GET", url: "/public/team-a/notifications/m1" });
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.body.channels.telegram.linked, true);
+  assert.equal(statusRes.body.channels.telegram.enabled, true);
+  assert.equal("chatId" in statusRes.body.channels.telegram, false);
+
+  // Public POST for already-linked member returns 409 ALREADY_LINKED.
+  const blockedRes = await invokeRouter(router, {
+    method: "POST",
+    url: "/public/team-a/notifications/link",
+    body: { memberId: "m1", channel: "telegram" },
+  });
+  assert.equal(blockedRes.status, 409);
+  assert.equal(blockedRes.body.error, "ALREADY_LINKED");
+
+  // Public POST for unlinked member returns deep link with 10 min TTL.
+  const linkRes = await invokeRouter(router, {
+    method: "POST",
+    url: "/public/team-a/notifications/link",
+    body: { memberId: "m2", channel: "telegram" },
+  });
+  assert.equal(linkRes.status, 200);
+  assert.match(linkRes.body.url, /^https:\/\/t\.me\/bunpay_bot\?start=mem_[A-Za-z0-9_-]+$/);
+  assert.equal(typeof linkRes.body.expiresAt, "number");
+
+  // Manager list hides chatId.
+  const listRes = await invokeRouter(router, {
+    method: "GET",
+    url: "/groups/team-a/member-notifications",
+    headers: { Authorization: "Bearer owner1" },
+  });
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.body.items.length, 1);
+  assert.equal("chatId" in listRes.body.items[0].channels.telegram, false);
+
+  // Manager DELETE unlinks and cleans up reverse index.
+  const delRes = await invokeRouter(router, {
+    method: "DELETE",
+    url: "/groups/team-a/members/m1/notifications/telegram",
+    headers: { Authorization: "Bearer owner1" },
+  });
+  assert.equal(delRes.status, 200);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, null);
+  assert.equal(store.has("memberNotificationChats/telegram_555666"), false);
+
+  // After manager unlink, member can generate a new link again.
+  const relinkRes = await invokeRouter(router, {
+    method: "POST",
+    url: "/public/team-a/notifications/link",
+    body: { memberId: "m1", channel: "telegram" },
+  });
+  assert.equal(relinkRes.status, 200);
+  assert.match(relinkRes.body.url, /^https:\/\/t\.me\/bunpay_bot\?start=mem_/);
+});
+
+test("scheduledMatches triggers memberNotifier.sendMatchOpened after auto-creating match", async () => {
+  const vnNow = new Date("2026-12-29T03:00:00Z"); // 10:00 ICT Tuesday (dayOfWeek = 2)
+  const { db, FieldValue } = createFakeDb({
+    "groups/team-a": { status: "active", kind: "sports", sport: "football", name: "FC Auto" },
+    "groups/team-a/settings/schedule": {
+      enabled: true,
+      dayOfWeek: 2,
+      createHour: 9,
+      matchDayOfWeek: 4,
+      matchTime: "19:00",
+    },
+  });
+
+  const opened = [];
+  const results = await checkAndRunScheduledMatches({
+    db,
+    FieldValue,
+    now: vnNow,
+    memberNotifier: {
+      sendMatchOpened: async (payload) => {
+        opened.push(payload);
+      },
+    },
+  });
+
+  assert.equal(results.length, 1);
+  assert.equal(results[0].success, true);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].groupId, "team-a");
+  assert.equal(opened[0].matchId, results[0].matchId);
+});

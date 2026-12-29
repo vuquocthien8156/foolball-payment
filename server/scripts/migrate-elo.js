@@ -1,7 +1,7 @@
 const admin = require("firebase-admin");
 const path = require("path");
 const fs = require("fs");
-const { computeGroupElo } = require("../lib/elo");
+const { computeGroupElo, computeGroupParticipation } = require("../lib/elo");
 
 // Initialize Firebase Admin SDK if not already initialized
 if (admin.apps.length === 0) {
@@ -20,7 +20,12 @@ const db = admin.firestore();
 const { FieldValue } = admin.firestore;
 
 async function runMigration({ groupId = "football-zigvy", apply = false } = {}) {
-  console.log(`\n=== Running Elo Migration for Group: ${groupId} [Apply: ${apply}] ===\n`);
+  console.log(`\n=== Running Leaderboard Sync for Group: ${groupId} [Apply: ${apply}] ===\n`);
+
+  // 0. Check group sport to select calculation mode
+  const groupSnap = await db.doc(`groups/${groupId}`).get();
+  const groupSport = groupSnap.exists ? groupSnap.data()?.sport : null;
+  const isBadminton = groupSport === "badminton";
 
   // 1. Fetch group members
   const membersSnap = await db.collection("members").where("groupId", "==", groupId).get();
@@ -41,6 +46,87 @@ async function runMigration({ groupId = "football-zigvy", apply = false } = {}) 
     sharesCache.set(matchId, list);
     return list;
   };
+
+  if (isBadminton) {
+    const { rankings, allStats, totalSessions } = await computeGroupParticipation(members, matches, getShares);
+    console.log(`Processed ${totalSessions} valid published badminton sessions.`);
+    console.log(`Computed participation rankings for ${rankings.length} active members.\n`);
+
+    console.log("Rank | Name (Nickname) | Sessions | Rate | Streak | Form");
+    console.log("-".repeat(65));
+    rankings.slice(0, 15).forEach(p => {
+      const formStr = p.recentForm.join(" ") || "-";
+      console.log(
+        `#${p.rank.toString().padEnd(3)} | ` +
+        `${p.name}${p.nickname ? ` (${p.nickname})` : ""}`.padEnd(25) + ` | ` +
+        `${p.sessionsPlayed}/${p.totalSessions}`.padEnd(8) + ` | ` +
+        `${p.attendanceRate}%`.padEnd(6) + ` | ` +
+        `${p.currentStreak}`.padEnd(6) + ` | ` +
+        `${formStr}`
+      );
+    });
+
+    if (!apply) {
+      console.log("\n[DRY RUN] Run with --apply to commit participation snapshot to Firestore.");
+      return { mode: "participation", rankings, totalMatches: totalSessions };
+    }
+
+    const snapshotData = {
+      groupId,
+      mode: "participation",
+      updatedAt: FieldValue.serverTimestamp(),
+      totalMatchesProcessed: totalSessions,
+      rankings: rankings.map(r => ({
+        memberId: r.memberId,
+        name: r.name,
+        nickname: r.nickname || "",
+        avatarUrl: r.avatarUrl || "",
+        rank: r.rank,
+        tier: r.tier,
+        sessionsPlayed: r.sessionsPlayed,
+        totalSessions: r.totalSessions,
+        attendanceRate: r.attendanceRate,
+        currentStreak: r.currentStreak,
+        longestStreak: r.longestStreak,
+        lastAttendedDate: r.lastAttendedDate || "",
+        recentForm: r.recentForm,
+        history: r.history.slice(-10)
+      }))
+    };
+
+    await db.doc(`groups/${groupId}/stats/participation`).set(snapshotData, { merge: true });
+    console.log(`Saved snapshot to groups/${groupId}/stats/participation`);
+
+    const batchLimit = 400;
+    let batch = db.batch();
+    let count = 0;
+
+    for (const [memberId, stat] of allStats.entries()) {
+      const memberRef = db.doc(`members/${memberId}`);
+      batch.set(memberRef, {
+        sessionsPlayed: stat.sessionsPlayed,
+        attendanceRate: stat.attendanceRate,
+        participationRank: stat.rank || 0,
+        participationTier: stat.tier || "silver",
+        currentStreak: stat.currentStreak,
+        longestStreak: stat.longestStreak,
+        participationUpdatedAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+
+      count++;
+      if (count % batchLimit === 0) {
+        await batch.commit();
+        batch = db.batch();
+      }
+    }
+
+    if (count % batchLimit !== 0) {
+      await batch.commit();
+    }
+
+    console.log(`Successfully updated ${count} member documents with participation stats!`);
+    return { mode: "participation", rankings, totalMatches: totalSessions };
+  }
 
   // 3. Compute Elo
   const { rankings, allStats, totalMatches } = await computeGroupElo(members, matches, getShares);
