@@ -46,6 +46,69 @@ function parseDeviceDetails(userAgent = "", screen = "", platform = "") {
   return model;
 }
 
+function toIso(value) {
+  if (!value) return null;
+  if (typeof value.toDate === "function") return value.toDate().toISOString();
+  if (typeof value.seconds === "number") return new Date(value.seconds * 1000).toISOString();
+  if (typeof value._seconds === "number") return new Date(value._seconds * 1000).toISOString();
+  if (typeof value === "string") return value;
+  return null;
+}
+
+function maskDigits(value, visibleEnd = 4) {
+  if (value == null) return null;
+  const s = String(value).replace(/\s+/g, "");
+  if (!s) return null;
+  if (s.length <= visibleEnd) return `****${s}`;
+  return `****${s.slice(-visibleEnd)}`;
+}
+
+function maskReference(value) {
+  if (value == null) return null;
+  const s = String(value).trim();
+  if (!s) return null;
+  if (s.length <= 10) return s;
+  return `${s.slice(0, 4)}****${s.slice(-3)}`;
+}
+
+function sanitizeShareWebhook(webhook) {
+  if (!webhook || typeof webhook !== "object") return null;
+  return {
+    orderCode: webhook.orderCode != null ? String(webhook.orderCode) : null,
+    orderAmountVnd: Number(webhook.amount) > 0 ? Math.round(Number(webhook.amount)) : null,
+    reference: maskReference(webhook.reference),
+    transactionDateTime: webhook.transactionDateTime ? String(webhook.transactionDateTime) : null,
+    description: webhook.description ? String(webhook.description).slice(0, 140) : null,
+    bankName: webhook.counterAccountBankName ? String(webhook.counterAccountBankName).slice(0, 80) : null,
+    maskedAccount: maskDigits(webhook.counterAccountNumber || webhook.accountNumber, 4),
+  };
+}
+
+function isOnlineMethodValue(value) {
+  const m = String(value || "").toLowerCase();
+  return m === "online" || m === "payos" || m === "gateway";
+}
+
+function normalizeGatewayActor(actorName) {
+  if (!actorName) return null;
+  const s = String(actorName).trim();
+  if (!s) return null;
+  if (/^payos\s*gateway$/i.test(s)) return "Online Gateway";
+  return s;
+}
+
+function classifyShareMethod(share) {
+  if (share?.paidMethod === "SYSTEM_AUTO") return "SYSTEM_AUTO";
+  if (isOnlineMethodValue(share?.paidMethod) || isOnlineMethodValue(share?.channel)) return "ONLINE";
+  return "MANUAL";
+}
+
+function classifyBillMethod(allocation, latestEvent) {
+  if (allocation?.state === "covered_by_payer") return "SYSTEM_AUTO";
+  if (isOnlineMethodValue(latestEvent?.method)) return "ONLINE";
+  return "MANUAL";
+}
+
 function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
   const router = express.Router();
   const route = (handler) => async (req, res) => {
@@ -222,9 +285,23 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
     const group = await db.collection("groups").doc(gid).get();
     if (!group.exists) reject(404, "GROUP_NOT_FOUND");
     if (group.data().status !== "active") reject(403, "GROUP_INACTIVE");
-    const billsSnap = await db.collection(`groups/${gid}/bills`).where("state", "==", "open").limit(5).get();
-    const payoutSnap = await db.doc(`groups/${gid}/settings/payout`).get();
+    const [billsSnap, payoutSnap, membersSnap] = await Promise.all([
+      db.collection(`groups/${gid}/bills`).where("state", "==", "open").limit(5).get(),
+      db.doc(`groups/${gid}/settings/payout`).get(),
+      db.collection("members").where("groupId", "==", gid).get(),
+    ]);
     const payout = payoutSnap.exists ? payoutSnap.data() : null;
+    const members = [];
+    const inactiveMemberIds = [];
+    for (const mDoc of membersSnap.docs) {
+      const mData = mDoc.data();
+      if (mData.inactive) {
+        inactiveMemberIds.push(mDoc.id);
+      } else if (mData.name) {
+        members.push({ id: mDoc.id, name: String(mData.name) });
+      }
+    }
+    members.sort((a, b) => a.name.localeCompare(b.name));
     const bills = await Promise.all(billsSnap.docs.map(async (bDoc) => {
       const bData = bDoc.data();
       const aSnap = await bDoc.ref.collection("allocations").get();
@@ -241,6 +318,8 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
     return {
       group: { name: group.data().name, kind: group.data().kind },
       bills,
+      members,
+      inactiveMemberIds,
       payout: payout ? {
         bankBin: payout.bankBin,
         bankName: payout.bankName,
@@ -248,6 +327,215 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
         accountHolder: payout.accountHolder,
         qrCodeUrl: payout.qrCodeUrl,
       } : null,
+    };
+  }));
+
+  router.get("/:groupId/member-payment-history", route(async (req) => {
+    const gid = req.params.groupId;
+    const rawIds = [
+      ...(typeof req.query.memberId === "string" ? [req.query.memberId] : []),
+      ...(typeof req.query.memberIds === "string" ? req.query.memberIds.split(",") : []),
+    ]
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const memberIds = [...new Set(rawIds)];
+    if (memberIds.length === 0 || memberIds.length > 20 || memberIds.some((id) => !validId(id))) {
+      reject(400, "INVALID_MEMBER");
+    }
+
+    const groupSnap = await db.collection("groups").doc(gid).get();
+    if (!groupSnap.exists) reject(404, "GROUP_NOT_FOUND");
+    const groupData = groupSnap.data();
+    if (groupData.status !== "active") reject(403, "GROUP_INACTIVE");
+    const kind = groupKindOf(groupData);
+
+    if (kind === "shared_bills") {
+      const memberSet = new Set(memberIds);
+      const billsSnap = await db.collection(`groups/${gid}/bills`).limit(100).get();
+      const items = [];
+
+      await Promise.all(billsSnap.docs.map(async (billDoc) => {
+        const bill = billDoc.data();
+        const [allocSnap, eventsSnap] = await Promise.all([
+          billDoc.ref.collection("allocations").get(),
+          billDoc.ref.collection("events").get(),
+        ]);
+
+        const memberEvents = eventsSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((ev) => memberSet.has(ev.memberId))
+          .sort((a, b) => (toIso(b.createdAt) || "").localeCompare(toIso(a.createdAt) || ""));
+
+        for (const aDoc of allocSnap.docs) {
+          const alloc = aDoc.data();
+          if (!memberSet.has(alloc.memberId)) continue;
+          if (!["paid", "covered_by_payer"].includes(alloc.state)) continue;
+
+          const allocEvents = memberEvents.filter((ev) => ev.memberId === alloc.memberId);
+          const latestPayEvent = allocEvents.find((ev) => ["confirm", "online", "payos", "paid"].includes(String(ev.type || "").toLowerCase())) || allocEvents[0] || null;
+          const method = classifyBillMethod(alloc, latestPayEvent);
+          const paidAt = toIso(alloc.paidAt) || toIso(latestPayEvent?.createdAt) || null;
+          const rawRef = latestPayEvent?.transferReference || null;
+
+          const rawOrderCode = alloc.orderCode ?? alloc.payosOrderCode ?? null;
+          const orderCode = method === "ONLINE"
+            ? (rawRef ? String(rawRef) : (rawOrderCode != null ? String(rawOrderCode) : null))
+            : null;
+          items.push({
+            id: `${billDoc.id}:${aDoc.id}`,
+            source: "bill",
+            title: bill.title || "Khoản thu",
+            subtitle: bill.billingDate || bill.dueDate || null,
+            billId: billDoc.id,
+            dateIso: bill.billingDate || bill.dueDate || paidAt,
+            memberId: alloc.memberId,
+            memberName: alloc.name || "",
+            amountVnd: Math.round(Number(alloc.amountVnd) || 0),
+            status: alloc.state === "covered_by_payer" ? "COVERED" : "PAID",
+            method,
+            paidAt,
+            paidByName: method === "ONLINE" ? "Online Gateway" : method === "SYSTEM_AUTO" ? "Payer Offset" : "Admin",
+            paidReason: latestPayEvent?.note || null,
+            proof: {
+              orderCode,
+              reference: rawRef ? maskReference(rawRef) : null,
+              note: latestPayEvent?.note || null,
+              totalAmountVnd: Math.round(Number(bill.amountVnd) || 0),
+            },
+            history: allocEvents.map((ev) => ({
+              status: String(ev.type || "").toUpperCase(),
+              method: isOnlineMethodValue(ev.method) ? "ONLINE" : (String(ev.method || "").toUpperCase() || method),
+              reason: ev.note || null,
+              actorName: isOnlineMethodValue(ev.method) ? "Online Gateway" : "Admin",
+              timestamp: toIso(ev.createdAt),
+            })),
+          });
+        }
+      }));
+
+      items.sort((a, b) => (b.paidAt || b.dateIso || "").localeCompare(a.paidAt || a.dateIso || ""));
+      const paidTotalVnd = items.reduce((sum, it) => sum + it.amountVnd, 0);
+      return {
+        kind: "shared_bills",
+        summary: { paidCount: items.length, paidTotalVnd },
+        items,
+      };
+    }
+
+    // Sports group: read PAID shares belonging to this group and sanitize proofs.
+    const sharesSnap = await db.collectionGroup("shares")
+      .where("memberId", "in", memberIds)
+      .where("status", "==", "PAID")
+      .get();
+
+    const rawShares = [];
+    const matchIdSet = new Set();
+    for (const sDoc of sharesSnap.docs) {
+      const share = sDoc.data();
+      const parts = sDoc.ref.path.split("/");
+      if (parts[0] !== "matches" || parts.length < 4) continue;
+      const matchId = parts[1];
+      rawShares.push({ id: sDoc.id, matchId, share });
+      matchIdSet.add(matchId);
+    }
+
+    const matchIds = [...matchIdSet];
+    const matchMap = new Map();
+    const payerIds = new Set(memberIds);
+    if (matchIds.length > 0) {
+      const matchSnaps = await db.getAll(...matchIds.map((id) => db.collection("matches").doc(id)));
+      for (const mSnap of matchSnaps) {
+        if (!mSnap.exists) continue;
+        const mData = mSnap.data();
+        if (groupIdOf(mData) !== gid) continue;
+        matchMap.set(mSnap.id, mData);
+        if (mData.paidByMemberId && validId(mData.paidByMemberId)) payerIds.add(mData.paidByMemberId);
+      }
+    }
+
+    const memberNameMap = new Map();
+    const allLookupIds = [...payerIds];
+    if (allLookupIds.length > 0) {
+      // Chunk getAll safely
+      const memberSnaps = await db.getAll(...allLookupIds.map((id) => db.collection("members").doc(id)));
+      for (const memSnap of memberSnaps) {
+        if (memSnap.exists && groupIdOf(memSnap.data()) === gid) {
+          memberNameMap.set(memSnap.id, memSnap.data().name || "");
+        }
+      }
+    }
+
+    const items = [];
+    const orderCounts = new Map();
+    for (const { id: shareId, matchId, share } of rawShares) {
+      const match = matchMap.get(matchId);
+      if (!match) continue;
+      const method = classifyShareMethod(share);
+      const webhookProof = sanitizeShareWebhook(share.meta?.webhook);
+      const rawOrderCode = share.orderCode ?? share.payosOrderCode ?? null;
+      const orderCode = webhookProof?.orderCode || (method === "ONLINE" && rawOrderCode != null ? String(rawOrderCode) : null);
+      if (orderCode) {
+        orderCounts.set(orderCode, (orderCounts.get(orderCode) || 0) + 1);
+      }
+      const matchDateIso = toIso(match.date) || toIso(match.createdAt) || null;
+      const paidAt = toIso(share.paidAt) || null;
+      const grossAmount = Array.isArray(match.expenseItems) && match.expenseItems.length > 0
+        ? match.expenseItems.filter((e) => e.type !== "SUBSIDY").reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
+        : (Number(match.totalAmount) || 0);
+      const rawHistory = Array.isArray(share.paymentHistory) ? share.paymentHistory : [];
+
+      items.push({
+        id: `${matchId}:${shareId}`,
+        source: "match",
+        title: match.title || null,
+        matchId,
+        dateIso: matchDateIso,
+        memberId: share.memberId,
+        memberName: memberNameMap.get(share.memberId) || "",
+        amountVnd: Math.round(Number(share.amount) || 0),
+        status: "PAID",
+        method,
+        paidAt,
+        paidByName: normalizeGatewayActor(share.paidByName) || (method === "ONLINE" ? "Online Gateway" : null),
+        paidReason: share.paidReason || null,
+        proof: {
+          orderCode,
+          orderAmountVnd: webhookProof?.orderAmountVnd || null,
+          reference: webhookProof?.reference || null,
+          transactionDateTime: webhookProof?.transactionDateTime || null,
+          description: webhookProof?.description || null,
+          bankName: webhookProof?.bankName || null,
+          maskedAccount: webhookProof?.maskedAccount || null,
+          frontedByName: match.paidByMemberId ? (memberNameMap.get(match.paidByMemberId) || null) : null,
+          totalAmountVnd: grossAmount > 0 ? Math.round(grossAmount) : null,
+          payoutSettled: match.payoutStatus === "SETTLED",
+          payoutTransferMemo: match.payoutTransferMemo || null,
+        },
+        history: rawHistory
+          .map((h) => ({
+            status: h?.status ? String(h.status) : "PAID",
+            method: isOnlineMethodValue(h?.method) ? "ONLINE" : (h?.method ? String(h.method) : method),
+            reason: h?.reason ? String(h.reason) : null,
+            actorName: normalizeGatewayActor(h?.actorName),
+            timestamp: toIso(h?.timestamp),
+          }))
+          .sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || "")),
+      });
+    }
+
+    // Annotate bundled online order count (when multiple shares were paid in 1 transfer).
+    for (const item of items) {
+      if (item.proof.orderCode) {
+        item.proof.bundledCount = orderCounts.get(item.proof.orderCode) || 1;
+      }
+    }
+
+    items.sort((a, b) => (b.paidAt || b.dateIso || "").localeCompare(a.paidAt || a.dateIso || ""));
+    const paidTotalVnd = items.reduce((sum, it) => sum + it.amountVnd, 0);
+    return {
+      kind: "sports",
+      summary: { paidCount: items.length, paidTotalVnd },
+      items,
     };
   }));
 

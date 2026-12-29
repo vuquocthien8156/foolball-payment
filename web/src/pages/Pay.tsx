@@ -102,6 +102,11 @@ import { cn, MATCH_TZ, formatMatchDateTime } from "@/lib/utils";
 import { Rating } from "@/components/Rating";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  MemberPaymentHistory,
+  MemberPaymentHistorySummary,
+} from "@/components/MemberPaymentHistory";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 interface Member {
@@ -111,6 +116,7 @@ interface Member {
   avatarUrl?: string;
   isExemptFromPayment?: boolean;
   isOpponent?: boolean;
+  inactive?: boolean;
 }
 
 interface TeamShareInfo {
@@ -212,6 +218,31 @@ const Pay = () => {
   const [ratedMatchIds, setRatedMatchIds] = useState<Set<string>>(new Set());
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const triggerRefresh = () => setRefreshTrigger((prev) => prev + 1);
+  const [activePayTab, setActivePayTab] = useState<"unpaid" | "history">("unpaid");
+  const [historySummary, setHistorySummary] = useState<MemberPaymentHistorySummary>({
+    paidCount: 0,
+    paidTotalVnd: 0,
+  });
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const handleHistorySummary = useCallback(
+    (summary: MemberPaymentHistorySummary, loaded: boolean) => {
+      setHistorySummary(summary);
+      setHistoryLoaded(loaded);
+    },
+    []
+  );
+  const activeHistoryMemberIds = useMemo(
+    () => (isGroupPayment ? groupMemberIds : selectedMemberId ? [selectedMemberId] : []),
+    [isGroupPayment, groupMemberIds, selectedMemberId]
+  );
+  const unpaidPayableShares = useMemo(
+    () => unpaidShares.filter((s) => s.status === "PENDING" && !s.isRatingOnly),
+    [unpaidShares]
+  );
+  const unpaidPayableTotal = useMemo(
+    () => unpaidPayableShares.reduce((sum, s) => sum + s.amount, 0),
+    [unpaidPayableShares]
+  );
   const [checkoutModal, setCheckoutModal] = useState<{
     open: boolean;
     checkoutUrl: string;
@@ -340,7 +371,25 @@ const Pay = () => {
   // Match mode: `?opponent=<id>` is the private pay link for one opponent payer.
   const opponentId = new URLSearchParams(window.location?.search || "").get("opponent");
   const linkedOpponent = members.find((member) => member.id === opponentId && member.isOpponent);
-  const selectableMembers = members.filter((member) => !member.isOpponent);
+  const selectableMembers = members.filter(
+    (member) => !member.isOpponent && !member.inactive
+  );
+
+  // Clear stale cached selections pointing to inactive, opponent, or removed members.
+  useEffect(() => {
+    if (isLoadingMembers || members.length === 0) return;
+    const validIds = new Set(selectableMembers.map((m) => m.id));
+    if (!opponentId && selectedMemberId && !validIds.has(selectedMemberId)) {
+      setSelectedMemberId("");
+      try {
+        localStorage.removeItem(scopedKey("lastSelectedMemberId", groupId));
+      } catch {}
+    }
+    setGroupMemberIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [isLoadingMembers, members, opponentId, selectedMemberId, groupId]);
 
   // Effect to load last selected member from localStorage
   useEffect(() => {
@@ -1324,6 +1373,62 @@ const Pay = () => {
                   </>
                 )}
 
+                {activeHistoryMemberIds.length > 0 && (
+                  <div className="space-y-4">
+                    {/* Compact member payment summary */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="rounded-xl border border-border bg-muted/40 p-3">
+                        <p className="text-[11px] font-medium text-muted-foreground">
+                          {t("payHistory.summaryUnpaid")}
+                        </p>
+                        <p className="text-base sm:text-lg font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                          {isLoadingShares ? "—" : `${unpaidPayableTotal.toLocaleString(intlLocale)}đ`}
+                        </p>
+                        {!isLoadingShares && (
+                          <p className="text-[10px] text-muted-foreground">
+                            {t("payHistory.itemsCount", { count: unpaidPayableShares.length })}
+                          </p>
+                        )}
+                      </div>
+                      <div className="rounded-xl border border-border bg-muted/40 p-3">
+                        <p className="text-[11px] font-medium text-muted-foreground">
+                          {t("payHistory.summaryPaid")}
+                        </p>
+                        <p className="text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {historyLoaded ? `${historySummary.paidTotalVnd.toLocaleString(intlLocale)}đ` : "—"}
+                        </p>
+                        {historyLoaded && (
+                          <p className="text-[10px] text-muted-foreground">
+                            {t("payHistory.itemsCount", { count: historySummary.paidCount })}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <Tabs
+                      value={activePayTab}
+                      onValueChange={(v) => setActivePayTab(v === "history" ? "history" : "unpaid")}
+                    >
+                      <TabsList className="grid w-full grid-cols-2">
+                        <TabsTrigger value="unpaid" className="gap-1.5 text-xs sm:text-sm">
+                          <span>{t("payHistory.tabUnpaid")}</span>
+                          {!isLoadingShares && (
+                            <span className="rounded-full bg-background/70 px-1.5 py-0 text-[10px] font-semibold tabular-nums">
+                              {unpaidPayableShares.length}
+                            </span>
+                          )}
+                        </TabsTrigger>
+                        <TabsTrigger value="history" className="gap-1.5 text-xs sm:text-sm">
+                          <span>{t("payHistory.tabHistory")}</span>
+                          {historyLoaded && (
+                            <span className="rounded-full bg-background/70 px-1.5 py-0 text-[10px] font-semibold tabular-nums">
+                              {historySummary.paidCount}
+                            </span>
+                          )}
+                        </TabsTrigger>
+                      </TabsList>
+
+                      <TabsContent value="unpaid" className="mt-4 space-y-4">
                 {isLoadingShares && (
                   <div className="flex justify-center items-center h-40">
                     <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -1333,11 +1438,22 @@ const Pay = () => {
                 {!isLoadingShares &&
                   (isGroupPayment ? groupMemberIds.length > 0 : selectedMemberId) &&
                   unpaidShares.length === 0 && (
-                    <div className="text-center p-8 bg-gradient-card rounded-xl border">
+                    <div className="text-center p-8 bg-gradient-card rounded-xl border space-y-2">
                       <h3 className="text-lg font-semibold">{t("pay.awesomeTitle")}</h3>
                       <p className="text-muted-foreground">
                         {isGroupPayment ? t("pay.groupNoDebtsDesc") : t("pay.singleNoDebtsDesc")}
                       </p>
+                      {historyLoaded && historySummary.paidCount > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2"
+                          onClick={() => setActivePayTab("history")}
+                        >
+                          {t("payHistory.viewHistoryBtn", { count: historySummary.paidCount })}
+                        </Button>
+                      )}
                       {/* [RATING_FLOW_DISABLED] — Rating-only button hidden
                       {hasRatingOnlyShares && (
                         <Button
@@ -1699,6 +1815,24 @@ const Pay = () => {
                         </Button>
                       </div>
                     )}
+                  </div>
+                )}
+                      </TabsContent>
+
+                      <TabsContent
+                        value="history"
+                        forceMount
+                        className="mt-4 data-[state=inactive]:hidden"
+                      >
+                        <MemberPaymentHistory
+                          groupId={groupId}
+                          memberIds={activeHistoryMemberIds}
+                          showMemberName={isGroupPayment}
+                          refreshKey={refreshTrigger}
+                          onSummaryChange={handleHistorySummary}
+                        />
+                      </TabsContent>
+                    </Tabs>
                   </div>
                 )}
               </>

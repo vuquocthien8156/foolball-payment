@@ -11,6 +11,11 @@ import { EloLeaderboardCard } from "@/components/elo/EloLeaderboardCard";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { FireConfetti } from "@/components/FireConfetti";
 import {
+  MemberPaymentHistory,
+  MemberPaymentHistorySummary,
+} from "@/components/MemberPaymentHistory";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
   Card,
   CardContent,
   CardDescription,
@@ -34,7 +39,7 @@ import {
   Bell,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import {
   collection,
   doc,
@@ -71,11 +76,34 @@ const SharedBillsPublicPortal = ({
   group: any;
 }) => {
   const { t, intlLocale } = useLanguage();
-  const [data, setData] = useState<{ bills: any[]; payout: any } | null>(null);
+  const [data, setData] = useState<{
+    bills: any[];
+    payout: any;
+    members?: Array<{ id: string; name: string }>;
+    inactiveMemberIds?: string[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [copiedAcc, setCopiedAcc] = useState(false);
   const [copiedAmount, setCopiedAmount] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string>("");
+  const [activePayTab, setActivePayTab] = useState<"unpaid" | "history">("unpaid");
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [historySummary, setHistorySummary] = useState<MemberPaymentHistorySummary>({
+    paidCount: 0,
+    paidTotalVnd: 0,
+  });
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const handleHistorySummary = useCallback(
+    (summary: MemberPaymentHistorySummary, loaded: boolean) => {
+      setHistorySummary(summary);
+      setHistoryLoaded(loaded);
+    },
+    []
+  );
+  const selectedMemberIds = useMemo(
+    () => (selectedMemberId ? [selectedMemberId] : []),
+    [selectedMemberId]
+  );
   const [selectedAllocationKeys, setSelectedAllocationKeys] = useState<Set<string>>(new Set());
   const [isPayingPayOS, setIsPayingPayOS] = useState(false);
   const [checkoutModal, setCheckoutModal] = useState<{
@@ -115,18 +143,32 @@ const SharedBillsPublicPortal = ({
   const bills = data?.bills || [];
   const payout = data?.payout;
 
-  // Extract all unique members from bills allocations
+  // Extract active selectable members, excluding any marked inactive.
   const allMembers = useMemo(() => {
+    const inactiveSet = new Set(data?.inactiveMemberIds || []);
     const map = new Map<string, string>();
+    for (const m of data?.members || []) {
+      if (m.id && m.name && !inactiveSet.has(m.id)) map.set(m.id, m.name);
+    }
     for (const b of bills) {
       for (const a of b.allocations || []) {
-        if (a.memberId && a.name) map.set(a.memberId, a.name);
+        if (a.memberId && a.name && !inactiveSet.has(a.memberId)) {
+          map.set(a.memberId, a.name);
+        }
       }
     }
     return Array.from(map.entries())
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [bills]);
+  }, [bills, data?.members, data?.inactiveMemberIds]);
+
+  useEffect(() => {
+    if (!selectedMemberId || !data) return;
+    if (!allMembers.some((m) => m.id === selectedMemberId)) {
+      setSelectedMemberId("");
+      setSelectedAllocationKeys(new Set());
+    }
+  }, [allMembers, data, selectedMemberId]);
 
   // Find all unpaid allocations across all open bills for the selected member
   const memberUnpaidAllocations = useMemo(() => {
@@ -288,14 +330,76 @@ const SharedBillsPublicPortal = ({
             </div>
 
             {selectedMemberId ? (
-              memberUnpaidAllocations.length === 0 ? (
-                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300 text-sm flex items-center gap-3 animate-pop-in">
-                  <FireConfetti key={selectedMemberId} />
-                  <Check className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <div>
-                    <p className="font-semibold">{t("portal.noDebtsTitle", { name: selectedMemberName })}</p>
-                    <p className="text-xs text-emerald-700 dark:text-emerald-300/90 mt-0.5">{t("portal.noDebtsDesc")}</p>
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl border border-border bg-muted/40 p-3">
+                    <p className="text-[11px] font-medium text-muted-foreground">
+                      {t("payHistory.summaryUnpaid")}
+                    </p>
+                    <p className="text-base sm:text-lg font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                      {memberUnpaidAllocations.reduce((sum, a) => sum + a.amountVnd, 0).toLocaleString(intlLocale)}đ
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {t("payHistory.itemsCount", { count: memberUnpaidAllocations.length })}
+                    </p>
                   </div>
+                  <div className="rounded-xl border border-border bg-muted/40 p-3">
+                    <p className="text-[11px] font-medium text-muted-foreground">
+                      {t("payHistory.summaryPaid")}
+                    </p>
+                    <p className="text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {historyLoaded ? `${historySummary.paidTotalVnd.toLocaleString(intlLocale)}đ` : "—"}
+                    </p>
+                    {historyLoaded && (
+                      <p className="text-[10px] text-muted-foreground">
+                        {t("payHistory.itemsCount", { count: historySummary.paidCount })}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <Tabs
+                  value={activePayTab}
+                  onValueChange={(v) => setActivePayTab(v === "history" ? "history" : "unpaid")}
+                >
+                  <TabsList className="grid w-full grid-cols-2">
+                    <TabsTrigger value="unpaid" className="gap-1.5 text-xs sm:text-sm">
+                      <span>{t("payHistory.tabUnpaid")}</span>
+                      <span className="rounded-full bg-background/70 px-1.5 py-0 text-[10px] font-semibold tabular-nums">
+                        {memberUnpaidAllocations.length}
+                      </span>
+                    </TabsTrigger>
+                    <TabsTrigger value="history" className="gap-1.5 text-xs sm:text-sm">
+                      <span>{t("payHistory.tabHistory")}</span>
+                      {historyLoaded && (
+                        <span className="rounded-full bg-background/70 px-1.5 py-0 text-[10px] font-semibold tabular-nums">
+                          {historySummary.paidCount}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                  </TabsList>
+
+                  <TabsContent value="unpaid" className="mt-4">
+              {memberUnpaidAllocations.length === 0 ? (
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300 text-sm flex flex-wrap items-center justify-between gap-3 animate-pop-in">
+                  <div className="flex items-center gap-3">
+                    <FireConfetti key={selectedMemberId} />
+                    <Check className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <p className="font-semibold">{t("portal.noDebtsTitle", { name: selectedMemberName })}</p>
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300/90 mt-0.5">{t("portal.noDebtsDesc")}</p>
+                    </div>
+                  </div>
+                  {historyLoaded && historySummary.paidCount > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setActivePayTab("history")}
+                    >
+                      {t("payHistory.viewHistoryBtn", { count: historySummary.paidCount })}
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4 pt-2">
@@ -435,7 +539,23 @@ const SharedBillsPublicPortal = ({
                     </div>
                   ) : null}
                 </div>
-              )
+              )}
+                  </TabsContent>
+
+                  <TabsContent
+                    value="history"
+                    forceMount
+                    className="mt-4 data-[state=inactive]:hidden"
+                  >
+                    <MemberPaymentHistory
+                      groupId={groupId}
+                      memberIds={selectedMemberIds}
+                      refreshKey={historyRefreshKey}
+                      onSummaryChange={handleHistorySummary}
+                    />
+                  </TabsContent>
+                </Tabs>
+              </div>
             ) : (
               <p className="text-xs text-muted-foreground italic text-center py-2">
                 {t("portal.selectNameHint")}
@@ -526,6 +646,7 @@ const SharedBillsPublicPortal = ({
         returnUrl={checkoutModal.returnUrl}
         onSuccess={() => {
           setSelectedAllocationKeys(new Set());
+          setHistoryRefreshKey((k) => k + 1);
           loadData();
         }}
       />
