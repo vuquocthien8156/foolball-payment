@@ -162,3 +162,345 @@ All colors MUST be HSL.
     opacity: 0;
   }
 }
+
+/* Attendance interactive heart & mood effects */
+@keyframes att-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes att-heartbeat {
+  0%, 100% {
+    transform: scale(1);
+  }
+  14% {
+    transform: scale(1.18);
+  }
+  28% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.14);
+  }
+  65% {
+    transform: scale(1);
+  }
+}
+
+@keyframes att-bounce-joy {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) translateY(24px);
+  }
+  38% {
+    opacity: 1;
+    transform: scale(1.07) translateY(-10px);
+  }
+  58% {
+    transform: scale(0.96) translateY(3px);
+  }
+  74% {
+    transform: scale(1.04) translateY(-6px);
+  }
+  88% {
+    transform: scale(0.99) translateY(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes att-card-glow-pop {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(236, 72, 153, 0);
+  }
+  25% {
+    transform: scale(1.05) translateY(-6px);
+    box-shadow: 0 0 0 10px rgba(236, 72, 153, 0.25), 0 0 28px rgba(16, 185, 129, 0.45);
+  }
+  50% {
+    transform: scale(0.98) translateY(1px);
+  }
+  72% {
+    transform: scale(1.03) translateY(-3px);
+    box-shadow: 0 0 0 16px rgba(16, 185, 129, 0);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes att-heart-left-join {
+  0% {
+    transform: translateX(-22px) rotate(-18deg) scale(0.9);
+    opacity: 0.9;
+  }
+  42% {
+    transform: translateX(0) rotate(0deg) scale(1.05);
+    opacity: 1;
+  }
+  60%, 100% {
+    transform: translateX(0) rotate(0deg) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes att-heart-right-join {
+  0% {
+    transform: translateX(22px) rotate(18deg) scale(0.9);
+    opacity: 0.9;
+  }
+  42% {
+    transform: translateX(0) rotate(0deg) scale(1.05);
+    opacity: 1;
+  }
+  60%, 100% {
+    transform: translateX(0) rotate(0deg) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes att-heart-flash {
+  0%, 36% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  52% {
+    opacity: 1;
+    transform: scale(1.38);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes att-ring-pulse {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.6);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@keyframes att-stamp-in {
+  0%, 28% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.6) rotate(-8deg);
+  }
+  55% {
+    opacity: 1;
+    transform: translateX(-50%) scale(0.95) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes att-crack-flash {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scaleY(0.1);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(-50%) scaleY(1);
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scaleY(1.05);
+  }
+}
+
+@keyframes att-split-left {
+  0%, 16% {
+    transform: translate(0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-52px, 68px) rotate(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes att-split-right {
+  0%, 16% {
+    transform: translate(0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(52px, 74px) rotate(19deg);
+    opacity: 0;
+  }
+}
+
+@keyframes att-sink-sad {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  30% {
+    transform: translateY(6px) scale(0.96) rotate(-2deg);
+  }
+  65% {
+    transform: translateY(2px) scale(0.98) rotate(1.2deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes att-stat-bump {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.32);
+  }
+  65% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes att-animal-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) translateY(18px) rotate(-15deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.2) translateY(-10px) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95) translateY(-34px) rotate(-6deg);
+  }
+}
+
+@keyframes att-hero-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes att-pop-in {
+  0%, 24% {
+    opacity: 0;
+    transform: scale(1.45) rotate(-6deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(0.95) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.att-pop-in {
+  animation: att-pop-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.att-fade-in {
+  animation: att-fade-in 0.2s ease-out forwards;
+}
+.att-heartbeat {
+  animation: att-heartbeat 2s ease-in-out infinite;
+}
+.att-bounce-joy {
+  animation: att-bounce-joy 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.att-card-glow-pop {
+  animation: att-card-glow-pop 0.85s ease-out;
+}
+.att-heart-left-join {
+  animation: att-heart-left-join 0.78s ease-out forwards;
+}
+.att-heart-right-join {
+  animation: att-heart-right-join 0.78s ease-out forwards;
+}
+.att-heart-flash {
+  animation: att-heart-flash 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.att-ring-pulse {
+  animation: att-ring-pulse 1.1s ease-out forwards;
+}
+.att-stamp-in {
+  animation: att-stamp-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.att-crack-flash {
+  animation: att-crack-flash 0.55s ease-out forwards;
+}
+.att-split-left {
+  animation: att-split-left 1.05s cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards;
+}
+.att-split-right {
+  animation: att-split-right 1.05s cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards;
+}
+.att-sink-sad {
+  animation: att-sink-sad 0.55s ease-out;
+}
+.att-stat-bump {
+  animation: att-stat-bump 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.att-animal-pop {
+  animation: att-animal-pop 1.15s ease-out forwards;
+}
+.att-hero-enter {
+  animation: att-hero-enter 0.35s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .att-pop-in,
+  .att-heartbeat,
+  .att-bounce-joy,
+  .att-card-glow-pop,
+  .att-heart-left-join,
+  .att-heart-right-join,
+  .att-heart-flash,
+  .att-ring-pulse,
+  .att-stamp-in,
+  .att-crack-flash,
+  .att-split-left,
+  .att-split-right,
+  .att-sink-sad,
+  .att-stat-bump,
+  .att-animal-pop,
+  .att-hero-enter {
+    animation: none !important;
+  }
+}

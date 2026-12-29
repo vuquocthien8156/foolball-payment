@@ -41,8 +41,6 @@ import {
   Users,
   Calendar as CalendarIcon,
   ArrowLeft,
-  Pin,
-  PinOff,
   History,
   RotateCcw,
   Repeat,
@@ -68,8 +66,19 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { db } from "@/lib/firebase";
 import { Badge } from "@/components/ui/badge";
-import useLocalStorage from "@/hooks/useLocalStorage";
 import { ensureNotificationToken } from "@/lib/notifications";
+import {
+  AttendanceBurst,
+  AttendanceOverlay,
+  BrokenHeartIcon,
+  CrackedHeartIcon,
+  GlowingHeartIcon,
+  HeartWatermark,
+  getMemberAnimal,
+  prefersReducedMotion,
+  type AttendanceEffectEvent,
+  type AttendanceTransition,
+} from "@/components/AttendanceEffects";
 import { postApiJson } from "@/lib/api";
 import { MATCH_TZ, getMatchTimeParts, formatMatchDateTime, cn } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -190,6 +199,58 @@ function maskIp(ip?: string): string {
   return "***";
 }
 
+interface LastAttendanceRecord {
+  memberId: string;
+  memberName: string;
+  lastAction: "attending" | "not_attending";
+  lastTimestamp: number;
+  lastMatchId: string;
+}
+
+function getLastAttendanceKey(groupId: string): string {
+  return `fb_last_attendance_${groupId}`;
+}
+
+function getLastAttendance(groupId: string): LastAttendanceRecord | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(getLastAttendanceKey(groupId));
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LastAttendanceRecord>;
+      if (parsed && typeof parsed.memberId === "string" && parsed.memberId) {
+        return {
+          memberId: parsed.memberId,
+          memberName: parsed.memberName || "",
+          lastAction: parsed.lastAction === "not_attending" ? "not_attending" : "attending",
+          lastTimestamp: typeof parsed.lastTimestamp === "number" ? parsed.lastTimestamp : 0,
+          lastMatchId: parsed.lastMatchId || "",
+        };
+      }
+    }
+    // Fallback to existing actor key so returning users get their card right away.
+    const actorId = localStorage.getItem(`fb_actor_${groupId}`);
+    if (actorId) {
+      return {
+        memberId: actorId,
+        memberName: "",
+        lastAction: "attending",
+        lastTimestamp: 0,
+        lastMatchId: "",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastAttendance(groupId: string, record: LastAttendanceRecord) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(getLastAttendanceKey(groupId), JSON.stringify(record));
+  } catch {}
+}
+
 function setAssociatedMemberId(groupId: string, memberId: string) {
   try {
     if (typeof localStorage === "undefined") return;
@@ -225,11 +286,35 @@ const Attendance = () => {
   const [attendanceHistory, setAttendanceHistory] = useState<
     AttendanceLogEntry[]
   >([]);
-  const [pinnedMembers, setPinnedMembers] = useLocalStorage<string[]>(
-    "pinnedMembers",
-    []
+  const [lastAttendance, setLastAttendance] =
+    useState<LastAttendanceRecord | null>(() => getLastAttendance(groupId));
+  const [effectEvent, setEffectEvent] = useState<AttendanceEffectEvent | null>(
+    null
   );
+  const [pulsingCard, setPulsingCard] = useState<{
+    id: string;
+    kind: "happy" | "sad";
+  } | null>(null);
+  const [attendingBump, setAttendingBump] = useState(0);
+  const [absentBump, setAbsentBump] = useState(0);
+  const effectSeqRef = useRef(0);
+  const pulseTimerRef = useRef<number | null>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [mapExpanded, setMapExpanded] = useState(false);
+
+  useEffect(() => {
+    setLastAttendance(getLastAttendance(groupId));
+    setEffectEvent(null);
+    setPulsingCard(null);
+  }, [groupId]);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+    };
+  }, []);
   const [notifPermission, setNotifPermission] = useState<NotificationPermission>(
     typeof Notification !== "undefined" ? Notification.permission : "denied"
   );
@@ -430,13 +515,8 @@ const Attendance = () => {
           removeDiacritics(m.nickname.toLowerCase()).includes(lowerCaseSearch))
     );
 
-    // Sort: pinned first, then priority, then the rest. Match the ordering on Members page.
+    // Sort: priority first, then keep alphabetical ordering.
     return filtered.sort((a, b) => {
-      const isAPinned = pinnedMembers.includes(a.id);
-      const isBPinned = pinnedMembers.includes(b.id);
-      if (isAPinned && !isBPinned) return -1;
-      if (!isAPinned && isBPinned) return 1;
-
       const isAPriority = !!a.isPriority;
       const isBPriority = !!b.isPriority;
       if (isAPriority && !isBPriority) return -1;
@@ -444,14 +524,31 @@ const Attendance = () => {
 
       return 0;
     });
-  }, [members, search, pinnedMembers]);
+  }, [members, search]);
 
-  const handlePinToggle = (memberId: string) => {
-    setPinnedMembers((prev) =>
-      prev.includes(memberId)
-        ? prev.filter((id) => id !== memberId)
-        : [...prev, memberId]
-    );
+  const heroMember = useMemo(() => {
+    if (!lastAttendance?.memberId) return null;
+    return membersMap.get(lastAttendance.memberId) || null;
+  }, [lastAttendance, membersMap]);
+
+  const showHeroSlot = Boolean(heroMember && !search.trim());
+
+  const gridMembers = useMemo(() => {
+    if (!showHeroSlot || !heroMember) return filteredMembers;
+    return filteredMembers.filter((m) => m.id !== heroMember.id);
+  }, [filteredMembers, showHeroSlot, heroMember]);
+
+  const pickRandom = (items: string[]) =>
+    items[Math.floor(Math.random() * items.length)];
+
+  const triggerCardPulse = (id: string, kind: "happy" | "sad") => {
+    if (pulseTimerRef.current !== null) {
+      window.clearTimeout(pulseTimerRef.current);
+    }
+    setPulsingCard({ id, kind });
+    pulseTimerRef.current = window.setTimeout(() => {
+      setPulsingCard((prev) => (prev?.id === id ? null : prev));
+    }, 900);
   };
 
   const handleRegisterNotification = async () => {
@@ -493,8 +590,25 @@ const Attendance = () => {
     if (!matchId || isLoading) return;
 
     // Idempotent guard: if already in the requested state, skip.
-    if (status === "attending" && attendance.has(memberId)) return;
-    if (status === "not_attending" && notAttendance.has(memberId)) return;
+    const wasAttending = attendance.has(memberId);
+    const wasNotAttending = notAttendance.has(memberId);
+    if (status === "attending" && wasAttending) return;
+    if (status === "not_attending" && wasNotAttending) return;
+
+    const isHeroNow = showHeroSlot && heroMember?.id === memberId;
+    const cardEl = cardRefs.current.get(memberId);
+    const rect = cardEl?.getBoundingClientRect();
+    const originX = rect
+      ? rect.left + rect.width / 2
+      : typeof window !== "undefined"
+      ? window.innerWidth / 2
+      : 0;
+    const originY = rect
+      ? rect.top + rect.height / 2
+      : typeof window !== "undefined"
+      ? window.innerHeight / 2
+      : 0;
+    const avatarUrl = membersMap.get(memberId)?.avatarUrl;
 
     setIsSubmitting((prev) => new Set(prev).add(memberId));
     try {
@@ -514,7 +628,20 @@ const Attendance = () => {
         actorMemberId,
       });
 
-      // Optimistic UI update
+      const lastRecord: LastAttendanceRecord = {
+        memberId,
+        memberName,
+        lastAction: status,
+        lastTimestamp: Date.now(),
+        lastMatchId: matchId,
+      };
+      saveLastAttendance(groupId, lastRecord);
+      setLastAttendance(lastRecord);
+
+      let transition: AttendanceTransition;
+      let stampLabel = "";
+
+      // Optimistic UI update + playful feedback
       if (status === "attending") {
         setAttendance((prev) => {
           const newMap = new Map(prev);
@@ -530,9 +657,41 @@ const Attendance = () => {
           newMap.delete(memberId);
           return newMap;
         });
+        setAttendingBump((v) => v + 1);
+        if (wasNotAttending) setAbsentBump((v) => v + 1);
+
+        if (wasNotAttending) {
+          transition = "comeback";
+          stampLabel = t("attendance.stampComeback");
+        } else if (isHeroNow) {
+          transition = "attend_hero";
+          stampLabel = t("attendance.stampRecorded");
+        } else {
+          transition = "attend_new";
+          stampLabel = t("attendance.stampRecorded");
+        }
+
+        if (!prefersReducedMotion() && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(transition === "comeback" ? [25, 40, 35] : [25]);
+        }
+
+        triggerCardPulse(memberId, "happy");
+        const toastMsg =
+          transition === "comeback"
+            ? pickRandom([
+                t("attendance.toastComeback1", { name: memberName }),
+                t("attendance.toastComeback2", { name: memberName }),
+              ])
+            : transition === "attend_hero"
+            ? t("attendance.toastHeroAttend", { name: memberName })
+            : pickRandom([
+                t("attendance.toastAttend1", { name: memberName }),
+                t("attendance.toastAttend2", { name: memberName }),
+                t("attendance.toastAttend3", { name: memberName }),
+              ]);
         toast({
           title: t("attendance.attendSuccessTitle"),
-          description: t("attendance.attendSuccessDesc", { name: memberName }),
+          description: toastMsg,
         });
       } else {
         setNotAttendance((prev) => {
@@ -549,11 +708,48 @@ const Attendance = () => {
           newMap.delete(memberId);
           return newMap;
         });
+        setAbsentBump((v) => v + 1);
+        if (wasAttending) setAttendingBump((v) => v + 1);
+
+        if (wasAttending) {
+          transition = "cancel_attend";
+          stampLabel = t("attendance.stampBroken");
+        } else {
+          transition = "mark_absent";
+          stampLabel = "";
+        }
+
+        if (!prefersReducedMotion() && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(wasAttending ? [45, 30, 20] : [18]);
+        }
+
+        triggerCardPulse(memberId, "sad");
+        const toastMsg = wasAttending
+          ? pickRandom([
+              t("attendance.toastCancel1", { name: memberName }),
+              t("attendance.toastCancel2", { name: memberName }),
+            ])
+          : pickRandom([
+              t("attendance.toastAbsent1", { name: memberName }),
+              t("attendance.toastAbsent2", { name: memberName }),
+            ]);
         toast({
           title: t("attendance.absentSuccessTitle"),
-          description: t("attendance.absentSuccessDesc", { name: memberName }),
+          description: toastMsg,
         });
       }
+
+      effectSeqRef.current += 1;
+      setEffectEvent({
+        id: effectSeqRef.current,
+        transition,
+        memberId,
+        memberName,
+        avatarUrl,
+        originX,
+        originY,
+        stampLabel,
+      });
     } catch (error) {
       console.error("Error updating status:", error);
       toast({
@@ -1011,7 +1207,13 @@ const Attendance = () => {
                   {/* Vùng 3: Stats grid */}
                   <div className="grid grid-cols-3 divide-x border-t border-border/60">
                     <div className="flex flex-col items-center justify-center px-3 py-4">
-                      <span className="text-3xl font-black tabular-nums text-emerald-600">
+                      <span
+                        key={`att-${attendingBump}`}
+                        className={cn(
+                          "text-3xl font-black tabular-nums text-emerald-600 inline-block",
+                          attendingBump > 0 && "att-stat-bump"
+                        )}
+                      >
                         {attendance.size}
                       </span>
                       <span className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -1020,11 +1222,14 @@ const Attendance = () => {
                     </div>
                     <div className="flex flex-col items-center justify-center px-3 py-4">
                       <span
-                        className={`text-3xl font-black tabular-nums ${
+                        key={`abs-${absentBump}`}
+                        className={cn(
+                          "text-3xl font-black tabular-nums inline-block",
                           notAttendance.size > 0
                             ? "text-red-500"
-                            : "text-muted-foreground/40"
-                        }`}
+                            : "text-muted-foreground/40",
+                          absentBump > 0 && "att-stat-bump"
+                        )}
                       >
                         {notAttendance.size}
                       </span>
@@ -1296,33 +1501,76 @@ const Attendance = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filteredMembers.map((member) => {
+        {(() => {
+          const renderMemberCard = (member: Member, isHero = false) => {
             const isAttending = attendance.has(member.id);
             const isNotAttending = notAttendance.has(member.id);
             const isProcessing = isSubmitting.has(member.id);
-            const isPinned = pinnedMembers.includes(member.id);
+            const statusKey: "attending" | "not_attending" | "neutral" =
+              isAttending
+                ? "attending"
+                : isNotAttending
+                ? "not_attending"
+                : "neutral";
+            const animalBadge =
+              statusKey === "attending"
+                ? getMemberAnimal(member.id, "happy")
+                : statusKey === "not_attending"
+                ? getMemberAnimal(member.id, "sleepy")
+                : null;
+            const pulseState =
+              pulsingCard?.id === member.id ? pulsingCard.kind : null;
+            const lastTimeLabel =
+              isHero && lastAttendance?.lastTimestamp
+                ? new Date(lastAttendance.lastTimestamp).toLocaleString(
+                    intlLocale,
+                    {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      day: "2-digit",
+                      month: "2-digit",
+                      timeZone: MATCH_TZ,
+                    }
+                  )
+                : null;
+
             return (
               <Card
                 key={member.id}
-                className={`shadow-card transition-all relative overflow-hidden ${
-                  isAttending
-                    ? "bg-green-100/20 border-green-500"
-                    : isNotAttending
-                    ? "bg-red-100/20 border-red-500"
-                    : isPinned
-                    ? "bg-blue-100/20 border-blue-500"
-                    : "bg-card"
-                }`}
+                ref={(el) => {
+                  if (el) {
+                    cardRefs.current.set(member.id, el);
+                  } else {
+                    cardRefs.current.delete(member.id);
+                  }
+                }}
+                className={cn(
+                  "shadow-card transition-all duration-300 relative overflow-hidden",
+                  isHero &&
+                    "border-2 ring-2 ring-primary/25 shadow-lg att-hero-enter",
+                  statusKey === "attending" &&
+                    "bg-gradient-to-br from-emerald-50/90 via-background to-pink-50/70 dark:from-emerald-950/35 dark:via-background dark:to-pink-950/25 border-emerald-400/80 shadow-[0_6px_24px_-6px_rgba(16,185,129,0.28)]",
+                  statusKey === "not_attending" &&
+                    "bg-gradient-to-br from-slate-200/75 via-slate-100/70 to-slate-200/60 dark:from-slate-900/80 dark:via-slate-900/60 dark:to-slate-800/70 border-slate-300 dark:border-slate-700",
+                  statusKey === "neutral" &&
+                    "bg-card border-dashed border-rose-300/75 dark:border-rose-400/35",
+                  pulseState === "happy" && "att-card-glow-pop",
+                  pulseState === "sad" && "att-sink-sad"
+                )}
               >
-                <div className="absolute top-1 right-1 flex gap-1">
-                  {/* Auto Attendance Toggle */}
+                {/* Heart watermark reflecting current state */}
+                <div className="pointer-events-none absolute -bottom-4 -right-3 z-0">
+                  <HeartWatermark status={statusKey} />
+                </div>
+
+                {/* Top-right controls: auto-attendance + heart state indicator */}
+                <div className="absolute top-2 right-2 z-10 flex items-center gap-1">
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-7 w-7 bg-background/60 backdrop-blur-[2px] hover:bg-background/90"
                         onClick={async (e) => {
                           e.stopPropagation();
                           await postApiJson(`/public/${groupId}/auto-attendance`, {
@@ -1342,46 +1590,139 @@ const Attendance = () => {
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="top">
-                      <p>{member.autoAttendance ? t("attendance.disableAutoAttend") : t("attendance.enableAutoAttend")}</p>
+                      <p>
+                        {member.autoAttendance
+                          ? t("attendance.disableAutoAttend")
+                          : t("attendance.enableAutoAttend")}
+                      </p>
                     </TooltipContent>
                   </Tooltip>
 
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => handlePinToggle(member.id)}
-                      >
-                        {isPinned ? (
-                          <PinOff className="h-4 w-4 text-blue-500" />
-                        ) : (
-                          <Pin className="h-4 w-4 text-muted-foreground" />
-                        )}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      <p>{isPinned ? t("attendance.unpinMember") : t("attendance.pinMember")}</p>
-                    </TooltipContent>
-                  </Tooltip>
+                  <span
+                    className={cn(
+                      "inline-flex items-center justify-center h-7 w-7 rounded-full",
+                      statusKey === "attending" &&
+                        "bg-rose-500/12 text-rose-500 drop-shadow-[0_0_8px_rgba(244,63,94,0.45)]",
+                      statusKey === "not_attending" &&
+                        "bg-slate-400/20 text-slate-500 dark:text-slate-400",
+                      statusKey === "neutral" &&
+                        "bg-rose-500/5 text-rose-400/75"
+                    )}
+                    aria-hidden="true"
+                  >
+                    {statusKey === "attending" ? (
+                      <GlowingHeartIcon className="w-4 h-4 att-heartbeat" />
+                    ) : statusKey === "not_attending" ? (
+                      <BrokenHeartIcon className="w-4 h-4" />
+                    ) : (
+                      <CrackedHeartIcon className="w-4 h-4" />
+                    )}
+                  </span>
                 </div>
-                <CardContent className="p-4 flex flex-col items-center text-center h-full w-full min-w-0">
-                  <div className="flex-grow pt-4 w-full min-w-0 flex flex-col items-center">
+
+                <CardContent
+                  className={cn(
+                    "relative z-10 p-4 flex flex-col items-center text-center h-full w-full min-w-0",
+                    isHero && "sm:flex-row sm:items-center sm:text-left sm:gap-5 sm:p-5"
+                  )}
+                >
+                  {/* Hero top label */}
+                  {isHero && (
+                    <div className="w-full sm:hidden mb-2 flex items-center justify-center gap-1.5 pr-12">
+                      <Badge className="bg-primary/15 text-primary border border-primary/30 hover:bg-primary/15 text-[11px] font-semibold">
+                        {t("attendance.lastAttendanceBadge")}
+                        {lastTimeLabel ? ` · ${lastTimeLabel}` : ""}
+                      </Badge>
+                    </div>
+                  )}
+
+                  {/* Avatar with state ring & animal badge */}
+                  <div
+                    className={cn(
+                      "relative shrink-0",
+                      isHero ? "pt-1 sm:pt-0 mb-2 sm:mb-0" : "pt-4 mb-2.5"
+                    )}
+                  >
                     <MemberAvatar
                       name={member.name}
                       avatarUrl={member.avatarUrl}
                       size="xl"
-                      className="h-16 w-16 sm:h-20 sm:w-20 mb-2.5 ring-2 ring-background shadow-sm"
+                      className={cn(
+                        "transition-all duration-300 shadow-sm",
+                        isHero ? "h-20 w-20 sm:h-24 sm:w-24" : "h-16 w-16 sm:h-20 sm:w-20",
+                        statusKey === "attending" &&
+                          "ring-[3px] ring-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.35)]",
+                        statusKey === "not_attending" &&
+                          "ring-2 ring-slate-400/70 grayscale-[80%] opacity-75",
+                        statusKey === "neutral" &&
+                          "ring-2 ring-background opacity-95"
+                      )}
                     />
-                    <p className="font-bold text-foreground text-lg leading-tight truncate w-full px-1" title={member.name}>
+                    {statusKey === "attending" && (
+                      <span
+                        className="absolute -bottom-0.5 -left-1 inline-flex items-center justify-center h-6 w-6 rounded-full bg-emerald-500 text-white shadow ring-2 ring-background"
+                        aria-hidden="true"
+                      >
+                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      </span>
+                    )}
+                    {animalBadge && (
+                      <span
+                        className={cn(
+                          "absolute -bottom-1 -right-1 text-lg leading-none drop-shadow-sm select-none",
+                          statusKey === "not_attending" && "grayscale-[30%]"
+                        )}
+                        aria-hidden="true"
+                      >
+                        {animalBadge}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Member identity & ELO */}
+                  <div
+                    className={cn(
+                      "flex-grow w-full min-w-0 flex flex-col",
+                      isHero ? "items-center sm:items-start" : "items-center"
+                    )}
+                  >
+                    {isHero && (
+                      <div className="hidden sm:flex items-center gap-2 mb-1.5 pr-16">
+                        <Badge className="bg-primary/15 text-primary border border-primary/30 hover:bg-primary/15 text-[11px] font-semibold">
+                          {t("attendance.lastAttendanceBadge")}
+                          {lastTimeLabel ? ` · ${lastTimeLabel}` : ""}
+                        </Badge>
+                      </div>
+                    )}
+
+                    <p
+                      className={cn(
+                        "font-bold leading-tight truncate w-full px-1",
+                        isHero ? "text-xl sm:text-2xl sm:px-0" : "text-lg px-1",
+                        statusKey === "not_attending"
+                          ? "text-slate-600 dark:text-slate-300"
+                          : "text-foreground"
+                      )}
+                      title={member.name}
+                    >
                       {member.name}
                     </p>
-                    <div className="min-h-[1.75rem] w-full min-w-0 flex items-center justify-center px-1">
+
+                    <div
+                      className={cn(
+                        "mt-1 min-h-[1.6rem] w-full min-w-0 flex flex-wrap items-center gap-1.5",
+                        isHero
+                          ? "justify-center sm:justify-start"
+                          : "justify-center px-1"
+                      )}
+                    >
                       {member.nickname && (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <span tabIndex={0} className="inline-flex max-w-full cursor-help">
+                            <span
+                              tabIndex={0}
+                              className="inline-flex max-w-full cursor-help"
+                            >
                               <Badge
                                 variant="secondary"
                                 className="max-w-full text-xs px-2.5 py-0.5 inline-flex items-center overflow-hidden"
@@ -1398,65 +1739,114 @@ const Attendance = () => {
                           </TooltipContent>
                         </Tooltip>
                       )}
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border",
+                          statusKey === "attending" &&
+                            "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+                          statusKey === "not_attending" &&
+                            "bg-slate-400/15 text-slate-600 dark:text-slate-300 border-slate-400/30",
+                          statusKey === "neutral" &&
+                            "bg-rose-500/8 text-rose-500/90 dark:text-rose-300 border-rose-300/50 dark:border-rose-400/25"
+                        )}
+                      >
+                        {statusKey === "attending"
+                          ? t("attendance.statusAttendingBadge")
+                          : statusKey === "not_attending"
+                          ? t("attendance.statusAbsentBadge")
+                          : t("attendance.waitingHeart")}
+                      </span>
                     </div>
 
                     {/* ELO Rating & Tier Badge (football ELO groups only) */}
                     {hasFeature(groupId, group, "elo") && (
-                    <div className="mt-1.5 mb-2 flex flex-col items-center gap-1.5">
-                      <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-black bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 tabular-nums">
-                          {member.eloRank ? `#${member.eloRank} · ` : ""}⚡ {member.elo ?? 1000}
-                        </span>
-                        {(() => {
-                          const tierKey = member.eloTier || getEloTier(member.elo ?? 1000);
-                          const tier = TIER_CONFIG[tierKey] || TIER_CONFIG.silver;
-                          return (
-                            <Badge
-                              variant="outline"
+                      <div
+                        className={cn(
+                          "mt-1.5 mb-2 flex flex-col gap-1.5",
+                          isHero ? "items-center sm:items-start" : "items-center"
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            "flex items-center gap-1.5 flex-wrap",
+                            isHero ? "justify-center sm:justify-start" : "justify-center"
+                          )}
+                        >
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-black bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 tabular-nums">
+                            {member.eloRank ? `#${member.eloRank} · ` : ""}⚡{" "}
+                            {member.elo ?? 1000}
+                          </span>
+                          {(() => {
+                            const tierKey =
+                              member.eloTier || getEloTier(member.elo ?? 1000);
+                            const tier = TIER_CONFIG[tierKey] || TIER_CONFIG.silver;
+                            return (
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  "text-[10px] px-1.5 py-0 h-4 font-normal",
+                                  tier.bgBadge
+                                )}
+                              >
+                                {tier.icon} {t(`elo.tiers.${tierKey}` as any)}
+                              </Badge>
+                            );
+                          })()}
+                        </div>
+
+                        {typeof member.matchesPlayed === "number" &&
+                          member.matchesPlayed > 0 && (
+                            <div
                               className={cn(
-                                "text-[10px] px-1.5 py-0 h-4 font-normal",
-                                tier.bgBadge
+                                "flex flex-col gap-1 text-[11px] text-muted-foreground tabular-nums",
+                                isHero ? "items-center sm:items-start" : "items-center"
                               )}
                             >
-                              {tier.icon} {t(`elo.tiers.${tierKey}` as any)}
-                            </Badge>
-                          );
-                        })()}
-                      </div>
-
-                      {typeof member.matchesPlayed === "number" && member.matchesPlayed > 0 && (
-                        <div className="flex flex-col items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-                          <span>
-                            {t("attendance.matchesCount", { count: member.matchesPlayed })} · {member.wins ?? 0}W-{member.draws ?? 0}D-{member.losses ?? 0}L ·{" "}
-                            <strong className="text-foreground font-semibold">
-                              {t("attendance.winRatePct", { rate: Math.round(member.winRate ?? 0) })}
-                            </strong>
-                          </span>
-                          {Array.isArray(member.recentForm) && member.recentForm.length > 0 && (
-                            <div className="flex items-center gap-1">
-                              {member.recentForm.slice(0, 5).map((r, i) => (
-                                <span
-                                  key={i}
-                                  className={cn(
-                                    "inline-flex items-center justify-center w-4 h-4 rounded text-[9px] font-bold leading-none",
-                                    r === "W"
-                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
-                                      : r === "D"
-                                      ? "bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-400/30"
-                                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30"
-                                  )}
-                                >
-                                  {r}
-                                </span>
-                              ))}
+                              <span>
+                                {t("attendance.matchesCount", {
+                                  count: member.matchesPlayed,
+                                })}{" "}
+                                · {member.wins ?? 0}W-{member.draws ?? 0}D-
+                                {member.losses ?? 0}L ·{" "}
+                                <strong className="text-foreground font-semibold">
+                                  {t("attendance.winRatePct", {
+                                    rate: Math.round(member.winRate ?? 0),
+                                  })}
+                                </strong>
+                              </span>
+                              {Array.isArray(member.recentForm) &&
+                                member.recentForm.length > 0 && (
+                                  <div className="flex items-center gap-1">
+                                    {member.recentForm.slice(0, 5).map((r, i) => (
+                                      <span
+                                        key={i}
+                                        className={cn(
+                                          "inline-flex items-center justify-center w-4 h-4 rounded text-[9px] font-bold leading-none",
+                                          r === "W"
+                                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                                            : r === "D"
+                                            ? "bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-400/30"
+                                            : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30"
+                                        )}
+                                      >
+                                        {r}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                             </div>
                           )}
-                        </div>
-                      )}
-                    </div>
+                      </div>
                     )}
                   </div>
-                  <div className="flex gap-2 w-full mt-auto">
+
+                  {/* Action buttons */}
+                  <div
+                    className={cn(
+                      "flex gap-2 mt-auto shrink-0",
+                      isHero ? "w-full sm:w-52 sm:mt-0" : "w-full mt-2"
+                    )}
+                  >
                     <Button
                       variant={isAttending ? "secondary" : "default"}
                       onClick={() =>
@@ -1467,7 +1857,11 @@ const Attendance = () => {
                         (isAttending && !isAttendanceClosed) ||
                         isAttendanceClosed
                       }
-                      className="flex-1"
+                      className={cn(
+                        "flex-1",
+                        isAttending &&
+                          "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-400/40"
+                      )}
                     >
                       {isProcessing && !isNotAttending ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -1511,8 +1905,32 @@ const Attendance = () => {
                 </CardContent>
               </Card>
             );
-          })}
-        </div>
+          };
+
+          return (
+            <>
+              {showHeroSlot && heroMember ? (
+                <div className="mb-6">
+                  {renderMemberCard(heroMember, true)}
+                  <p className="mt-2 text-center text-xs text-muted-foreground">
+                    {t("attendance.notYouHint")}
+                  </p>
+                </div>
+              ) : (
+                !search.trim() &&
+                filteredMembers.length > 0 && (
+                  <p className="mb-3 text-center text-xs text-muted-foreground">
+                    {t("attendance.firstTimeHint")}
+                  </p>
+                )
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                {gridMembers.map((member) => renderMemberCard(member, false))}
+              </div>
+            </>
+          );
+        })()}
         {filteredMembers.length === 0 && !isLoading && (
           <div className="text-center py-12 text-muted-foreground col-span-full">
             <Users className="h-12 w-12 mx-auto mb-3 opacity-50" />
@@ -1808,6 +2226,11 @@ const Attendance = () => {
           </CardContent>
         </Card>)}
       </div>
+      <AttendanceBurst event={effectEvent} />
+      <AttendanceOverlay
+        event={effectEvent}
+        onDismiss={() => setEffectEvent(null)}
+      />
     </PublicPageShell>
   );
 };
