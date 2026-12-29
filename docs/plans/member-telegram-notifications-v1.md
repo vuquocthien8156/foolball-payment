@@ -2,10 +2,13 @@
 
 ## Goal
 Let members of **sports groups** self-register via a one-time Telegram deep link (`https://t.me/<bot>?start=mem_<token>`) to receive:
-- Match opened (`attendance-created` and auto-scheduled matches)
-- Daily match reminders (only subscribed members who have not marked `attendance` or `not_attending`)
-- Match cancelled (`attendance-deleted`)
-- Personal debt reminders (`debtReminder` cron — only that member's own unpaid matches + `/g/:groupId/public/pay` link)
+- **Shared (group-wide):**
+  - Match opened (`attendance-created` and auto-scheduled matches)
+  - Match cancelled (`attendance-deleted`)
+- **Targeted / Personal (anti-spam, only relevant members & own data):**
+  - Daily match reminders (only subscribed members who have not marked `attendance` or `not_attending`)
+  - Match bill published (`/notify/match-published` — only participating members with `PENDING` share > 0 + `/g/:groupId/public/pay` link; skips non-participants, `PAID`, and `0 VND` exempt)
+  - Personal debt reminders (`debtReminder` cron — only members with `PENDING` total > 0, only their own unpaid matches + `/g/:groupId/public/pay` link)
 
 Existing PayOS payment logic, settlement ledger, Slack flows, and Telegram **group** notification flows are unchanged.
 

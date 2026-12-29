@@ -1441,6 +1441,57 @@ apiRoutes.post("/notify/match-published", triggerAuth.requireUser, requireTrigge
       }
     }
 
+    // Telegram 1-on-1 personal bill notice (anti-spam):
+    // ONLY participating members in THIS match who still have PENDING shares > 0.
+    // Non-participants, PAID shares, and 0 VND / exempt shares are skipped.
+    const pendingByMember = new Map();
+    sharesSnap.docs.forEach((d) => {
+      const share = d.data() || {};
+      if (groupIdOf(share) !== groupId) return;
+      if (share.status !== "PENDING") return;
+      const amount = Number(share.amount) || 0;
+      if (amount <= 0 || !share.memberId) return;
+      pendingByMember.set(
+        share.memberId,
+        (pendingByMember.get(share.memberId) || 0) + amount
+      );
+    });
+
+    if (pendingByMember.size > 0) {
+      const pendingMemberIds = Array.from(pendingByMember.keys());
+      const memberNameMap = new Map();
+      for (const chunk of chunkArray(pendingMemberIds, 30)) {
+        const mSnap = await db
+          .collection("members")
+          .where(FieldPath.documentId(), "in", chunk)
+          .get();
+        mSnap.forEach((m) => {
+          if (groupIdOf(m.data()) === groupId && m.data()?.name) {
+            memberNameMap.set(m.id, m.data().name);
+          }
+        });
+      }
+      const memberNotifier = getMemberNotifier(db);
+      for (const [memberId, memberAmount] of pendingByMember.entries()) {
+        await memberNotifier
+          .sendMemberMatchBill({
+            groupId,
+            memberId,
+            memberName: memberNameMap.get(memberId) || "",
+            match,
+            amount: memberAmount,
+            paidByName,
+            groupData,
+          })
+          .catch((e) =>
+            console.error(
+              `[memberNotifier] match-published bill DM failed for ${memberId}`,
+              e
+            )
+          );
+      }
+    }
+
     // Slack: A6 — publish bill
     {
       const target = await targets.getSlackTarget(groupId);

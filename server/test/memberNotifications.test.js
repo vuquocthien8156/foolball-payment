@@ -381,6 +381,63 @@ test("memberNotifier: 403 auto-disable, debt isolation, and reminder exclusion",
   });
   assert.equal(skipRes.skipped, true);
   assert.equal(sent.length, 0);
+
+  // Zero-debt anti-spam: sendMemberDebt and sendMemberMatchBill skip when amount/total <= 0.
+  const zeroDebtRes = await notifier.sendMemberDebt({
+    groupId: "team-a",
+    memberId: "m1",
+    memberName: "Alice",
+    items: [{ dateLabel: "Match 10/12", amount: 0 }],
+    total: 0,
+  });
+  assert.equal(zeroDebtRes.skipped, true);
+  assert.equal(sent.length, 0);
+
+  const zeroBillRes = await notifier.sendMemberMatchBill({
+    groupId: "team-a",
+    memberId: "m1",
+    memberName: "Alice",
+    match: { date: new Date("2026-12-30T12:00:00Z") },
+    amount: 0,
+  });
+  assert.equal(zeroBillRes.skipped, true);
+  assert.equal(sent.length, 0);
+
+  // Personal match-published bill sends ONLY that member's own amount + pay link.
+  const billRes = await notifier.sendMemberMatchBill({
+    groupId: "team-a",
+    memberId: "m1",
+    memberName: "Alice",
+    match: { date: new Date("2026-12-30T12:00:00Z"), venueName: "Stadium X" },
+    amount: 90000,
+    paidByName: "Coach",
+  });
+  assert.equal(billRes.sent, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, "101");
+  assert.match(sent[0].text, /90\.000 VND/);
+  assert.match(sent[0].text, /Stadium X/);
+  assert.match(sent[0].text, /Coach/);
+  assert.match(sent[0].text, /https:\/\/example\.app\/g\/team-a\/public\/pay/);
+  assert.doesNotMatch(sent[0].text, /Bob|75\.000/);
+
+  // Personal match-published bill auto-disables on 403 without throwing.
+  store.set("memberNotificationSubs/team-a_m3", {
+    groupId: "team-a",
+    memberId: "m3",
+    events: { debt: true, match: true },
+    telegram: { chatId: "103", enabled: true, lastError: null },
+  });
+  const billDeniedRes = await notifier.sendMemberMatchBill({
+    groupId: "team-a",
+    memberId: "m3",
+    memberName: "Charlie",
+    match: { date: new Date("2026-12-30T12:00:00Z") },
+    amount: 80000,
+  });
+  assert.equal(billDeniedRes.disabled, 1);
+  assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.enabled, false);
+  assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.lastError, "BOT_ACCESS_DENIED");
 });
 
 test("memberNotifyRoutes: 409 ALREADY_LINKED, hides chatId, and manager unlink resets reverse index", async () => {

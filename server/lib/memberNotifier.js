@@ -220,7 +220,7 @@ function createMemberNotifier({
 
   async function sendMemberDebt({ groupId, memberId, memberName = "", items = [], total = 0, groupData = null }) {
     if (!isAnyChannelConfigured()) return { sent: 0, disabled: 0, failed: 0, skipped: true };
-    if (!memberId || !Array.isArray(items) || items.length === 0) {
+    if (!memberId || !Array.isArray(items) || items.length === 0 || Number(total) <= 0) {
       return { sent: 0, disabled: 0, failed: 0, skipped: true };
     }
     const resolvedGroup = await resolveGroup(groupId, groupData);
@@ -250,11 +250,58 @@ function createMemberNotifier({
     return { ...res, skipped: res.skipped > 0 };
   }
 
+  async function sendMemberMatchBill({
+    groupId,
+    memberId,
+    memberName = "",
+    match,
+    amount = 0,
+    paidByName = null,
+    groupData = null,
+  }) {
+    if (!isAnyChannelConfigured()) return { sent: 0, disabled: 0, failed: 0, skipped: true };
+    const amountVnd = Number(amount) || 0;
+    // Anti-spam: never notify a member who owes nothing (already PAID or exempt 0 VND).
+    if (!memberId || amountVnd <= 0) {
+      return { sent: 0, disabled: 0, failed: 0, skipped: true };
+    }
+    const resolvedGroup = await resolveGroup(groupId, groupData);
+    if (groupKindOf(resolvedGroup) !== "sports") return { sent: 0, disabled: 0, failed: 0, skipped: true };
+
+    const subRef = db.collection(MEMBER_SUBS_COLLECTION).doc(subDocId(groupId, memberId));
+    const subDoc = await subRef.get();
+    if (!subDoc.exists) return { sent: 0, disabled: 0, failed: 0, skipped: true };
+
+    const emoji = getGroupEmoji(resolvedGroup);
+    const noun = getMatchNoun(resolvedGroup?.sport);
+    const groupName = resolvedGroup?.name ? `[${resolvedGroup.name}] ` : "";
+    const dateText = formatMatchDate(match?.date);
+    const venueLine = match?.venueName ? `\n📍 ${match.venueName}` : "";
+    const payerLine = paidByName ? `\n👤 Người ứng tiền: ${paidByName}` : "";
+    const greeting = memberName ? `Chào ${memberName},` : "Chào bạn,";
+    const payUrl = `${groupBaseUrl(groupId)}/pay`;
+
+    const text = [
+      `${emoji} ${groupName}Đã công khai bill ${noun.single}`,
+      greeting,
+      `📅 ${dateText}${venueLine}${payerLine}`,
+      `💰 Phần của bạn: ${formatVnd(amountVnd)} VND`,
+      "",
+      `Thanh toán tại: ${payUrl}`,
+      "",
+      "Gửi /stop để ngừng nhận thông báo.",
+    ].join("\n");
+
+    const res = await deliverToSub(subDoc, "debt", text);
+    return { ...res, skipped: res.skipped > 0 };
+  }
+
   return {
     sendMatchOpened,
     sendMatchReminder,
     sendMatchCancelled,
     sendMemberDebt,
+    sendMemberMatchBill,
   };
 }
 
