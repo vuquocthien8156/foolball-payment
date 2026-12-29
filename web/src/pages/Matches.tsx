@@ -977,11 +977,7 @@ const Matches = () => {
         : false;
 
       // Only send notification if user opted in AND match date has not passed
-      if (
-        sendNotificationOnDelete &&
-        !isPastMatch &&
-        deletingMatch?.status === "PENDING"
-      ) {
+      if (sendNotificationOnDelete && !isPastMatch) {
         const trimmedReason = deleteReason.trim();
         try {
           // Wait for notify so the server can read match details before hard-delete
@@ -3252,7 +3248,7 @@ const Matches = () => {
                     <p className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
                       💡 Trận đấu trong quá khứ — hệ thống sẽ không gửi thông báo hủy.
                     </p>
-                  ) : targetMatch.status === "PENDING" ? (
+                  ) : (
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center space-x-2">
                         <Checkbox
@@ -3268,7 +3264,7 @@ const Matches = () => {
                           htmlFor="notify-delete"
                           className="text-xs text-foreground font-normal cursor-pointer"
                         >
-                          Gửi thông báo hủy trận lên Slack và Push (Mặc định: Tắt)
+                          Gửi thông báo hủy trận (Slack, Telegram & Push) — Mặc định: Tắt
                         </Label>
                       </div>
                       {sendNotificationOnDelete && (
@@ -3277,7 +3273,7 @@ const Matches = () => {
                             htmlFor="delete-match-reason"
                             className="text-xs text-foreground font-normal"
                           >
-                            Lý do hủy trận (tùy chọn)
+                            Lý do hủy trận (tùy chọn — gửi kèm tới Slack, Telegram & Push)
                           </Label>
                           <Textarea
                             id="delete-match-reason"
@@ -3291,7 +3287,7 @@ const Matches = () => {
                         </div>
                       )}
                     </div>
-                  ) : null}
+                  )}
                 </div>
               );
             })()}
