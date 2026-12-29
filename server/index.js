@@ -1179,6 +1179,10 @@ apiRoutes.post("/notify/attendance-deleted", triggerAuth.requireUser, requireTri
   if (!matchId) {
     return res.status(400).json({ error: "matchId is required" });
   }
+  const rawReason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  const reason = rawReason.slice(0, 500);
+  const escapeSlackMrkdwn = (text) =>
+    text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   try {
     const db = admin.firestore();
     const targets = createGroupTargets({ db, env: process.env });
@@ -1203,32 +1207,40 @@ apiRoutes.post("/notify/attendance-deleted", triggerAuth.requireUser, requireTri
       ? slack.formatMatchDateOnly(match.date)
       : `${matchNoun.single} điểm danh`;
 
-    const tokens = await collectGroupTokens(groupId);
-    if (tokens.length === 0) {
-      return res.status(200).json({ message: "No subscribers" });
-    }
-    const result = await sendPushToTokens(tokens, {
-      notification: {
-        title: `${matchNoun.capitalized} điểm danh đã hủy`,
-        body: `Điểm danh ${matchNoun.single} ${dateLabel} đã bị hủy. Vui lòng chờ thông báo mới.`,
-      },
-      data: {
-        matchId,
-        type: "attendance_deleted",
-      },
-    });
+    const pushBody = reason
+      ? `Điểm danh ${matchNoun.single} ${dateLabel} đã bị hủy.\nLý do: ${reason}`
+      : `Điểm danh ${matchNoun.single} ${dateLabel} đã bị hủy. Vui lòng chờ thông báo mới.`;
 
-    // Slack: A2 — attendance deleted
+    const tokens = await collectGroupTokens(groupId);
+    const result =
+      tokens.length > 0
+        ? await sendPushToTokens(tokens, {
+            notification: {
+              title: `${matchNoun.capitalized} điểm danh đã hủy`,
+              body: pushBody,
+            },
+            data: {
+              matchId,
+              type: "attendance_deleted",
+              ...(reason ? { reason } : {}),
+            },
+          })
+        : { successCount: 0, failureCount: 0, invalidTokens: 0 };
+
+    // Slack: A2 — attendance deleted (send even when there are no push tokens)
     {
       const target = await targets.getSlackTarget(groupId);
       if (target) {
+        const safeReason = reason ? escapeSlackMrkdwn(reason) : "";
+        const reasonSection = safeReason ? `\n📝 *Lý do:* ${safeReason}` : "";
+        const fallbackReason = safeReason ? ` — Lý do: ${safeReason}` : "";
         slack
           .sendBlock({
             headerText: `❌ Đã hủy ${matchNoun.single} điểm danh`,
             bodyMarkdown: `📅 ${matchNoun.capitalized} *${slack.formatMatchDate(match?.date)}* đã bị hủy.${
               match?.venueName ? `\n📍 ${match.venueName}` : ""
-            }\n\n😢 Hẹn anh em ${matchNoun.single} sau nhé!`,
-            fallbackText: `${matchNoun.capitalized} ${dateLabel} đã hủy điểm danh`,
+            }${reasonSection}\n\n😢 Hẹn anh em ${matchNoun.single} sau nhé!`,
+            fallbackText: `${matchNoun.capitalized} ${dateLabel} đã hủy điểm danh${fallbackReason}`,
           }, target)
           .catch((e) => console.error("[slack] A2 failed", e));
       }

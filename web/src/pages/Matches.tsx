@@ -435,6 +435,7 @@ const Matches = () => {
   const [payosCheckShare, setPayosCheckShare] = useState<Share | null>(null);
   const [sendNotificationOnDelete, setSendNotificationOnDelete] =
     useState(false);
+  const [deleteReason, setDeleteReason] = useState("");
   const [highlightedShareId, setHighlightedShareId] = useState<string | null>(
     null,
   );
@@ -975,18 +976,23 @@ const Matches = () => {
         ? matchDateObj.getTime() < Date.now()
         : false;
 
-      // Chỉ gửi thông báo nếu người dùng chủ động tích chọn VÀ trận chưa qua ngày
+      // Only send notification if user opted in AND match date has not passed
       if (
         sendNotificationOnDelete &&
         !isPastMatch &&
         deletingMatch?.status === "PENDING"
       ) {
-        postApiJson("/notify/attendance-deleted", {
-          matchId: matchIdToDelete,
-          groupId,
-        }).catch((err) =>
-          console.error("Failed to send delete attendance notification", err),
-        );
+        const trimmedReason = deleteReason.trim();
+        try {
+          // Wait for notify so the server can read match details before hard-delete
+          await postApiJson("/notify/attendance-deleted", {
+            matchId: matchIdToDelete,
+            groupId,
+            ...(trimmedReason ? { reason: trimmedReason } : {}),
+          });
+        } catch (err) {
+          console.error("Failed to send delete attendance notification", err);
+        }
       }
       const batch = writeBatch(db);
       const sharesSnapshot = await getDocs(
@@ -1017,6 +1023,8 @@ const Matches = () => {
     } finally {
       setIsDeleting(false);
       setMatchIdToDelete(null);
+      setSendNotificationOnDelete(false);
+      setDeleteReason("");
     }
   };
 
@@ -1975,6 +1983,7 @@ const Matches = () => {
                               className="text-destructive focus:text-destructive"
                               onSelect={() => {
                                 setSendNotificationOnDelete(false);
+                                setDeleteReason("");
                                 setMatchIdToDelete(selectedMatch.id);
                               }}
                             >
@@ -3198,6 +3207,7 @@ const Matches = () => {
             if (!isOpen) {
               setMatchIdToDelete(null);
               setSendNotificationOnDelete(false);
+              setDeleteReason("");
             }
           }}
         >
@@ -3243,22 +3253,43 @@ const Matches = () => {
                       💡 Trận đấu trong quá khứ — hệ thống sẽ không gửi thông báo hủy.
                     </p>
                   ) : targetMatch.status === "PENDING" ? (
-                    <div className="flex items-center space-x-2 pt-1">
-                      <Checkbox
-                        id="notify-delete"
-                        checked={sendNotificationOnDelete}
-                        onCheckedChange={(checked) =>
-                          setSendNotificationOnDelete(
-                            Boolean(checked),
-                          )
-                        }
-                      />
-                      <Label
-                        htmlFor="notify-delete"
-                        className="text-xs text-foreground font-normal cursor-pointer"
-                      >
-                        Gửi thông báo hủy trận lên Slack và Push (Mặc định: Tắt)
-                      </Label>
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="notify-delete"
+                          checked={sendNotificationOnDelete}
+                          onCheckedChange={(checked) =>
+                            setSendNotificationOnDelete(
+                              Boolean(checked),
+                            )
+                          }
+                        />
+                        <Label
+                          htmlFor="notify-delete"
+                          className="text-xs text-foreground font-normal cursor-pointer"
+                        >
+                          Gửi thông báo hủy trận lên Slack và Push (Mặc định: Tắt)
+                        </Label>
+                      </div>
+                      {sendNotificationOnDelete && (
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor="delete-match-reason"
+                            className="text-xs text-foreground font-normal"
+                          >
+                            Lý do hủy trận (tùy chọn)
+                          </Label>
+                          <Textarea
+                            id="delete-match-reason"
+                            placeholder="Ví dụ: Trời mưa lớn, sân bảo trì, thiếu người..."
+                            value={deleteReason}
+                            onChange={(e) => setDeleteReason(e.target.value)}
+                            maxLength={500}
+                            rows={2}
+                            className="text-xs resize-none"
+                          />
+                        </div>
+                      )}
                     </div>
                   ) : null}
                 </div>
