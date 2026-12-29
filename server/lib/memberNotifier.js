@@ -1,7 +1,13 @@
-const { groupKindOf, publicUrlFor, getGroupEmoji, getMatchNoun } = require("./groups");
+const { groupKindOf, publicUrlFor, getMatchNoun } = require("./groups");
 
 const MEMBER_SUBS_COLLECTION = "memberNotificationSubs";
 const DEFAULT_WEB_URL = "https://thienbun-payment.web.app/public";
+const DIVIDER = "──────────────────";
+
+function formatHeader(emoji, tag, resolvedGroup) {
+  const groupName = resolvedGroup?.name ? ` • ${resolvedGroup.name}` : "";
+  return `${emoji} [${tag}]${groupName}`;
+}
 
 const subDocId = (groupId, memberId) => `${groupId}_${memberId}`;
 
@@ -135,18 +141,18 @@ function createMemberNotifier({
   async function sendMatchOpened({ groupId, match, groupData = null }) {
     const resolvedGroup = await resolveGroup(groupId, groupData);
     if (groupKindOf(resolvedGroup) !== "sports") return { sent: 0, disabled: 0, failed: 0, skipped: true };
-    const emoji = getGroupEmoji(resolvedGroup);
     const noun = getMatchNoun(resolvedGroup?.sport);
-    const groupName = resolvedGroup?.name ? `[${resolvedGroup.name}] ` : "";
     const dateText = formatMatchDate(match?.date);
     const venueLine = match?.venueName ? `\n📍 ${match.venueName}` : "";
     const attendanceUrl = `${groupBaseUrl(groupId)}/attendance`;
 
     const text = [
-      `${emoji} ${groupName}Đã mở điểm danh ${noun.single} mới!`,
-      `📅 ${dateText}${venueLine}`,
+      formatHeader("🟢", "MỞ ĐIỂM DANH", resolvedGroup),
+      DIVIDER,
+      `📅 ${noun.capitalized}: ${dateText}${venueLine}`,
       "",
-      `Điểm danh tại: ${attendanceUrl}`,
+      "👉 Điểm danh tại:",
+      attendanceUrl,
       "",
       "Gửi /stop để ngừng nhận thông báo.",
     ].join("\n");
@@ -164,9 +170,7 @@ function createMemberNotifier({
   }) {
     const resolvedGroup = await resolveGroup(groupId, groupData);
     if (groupKindOf(resolvedGroup) !== "sports") return { sent: 0, disabled: 0, failed: 0, skipped: true };
-    const emoji = getGroupEmoji(resolvedGroup);
     const noun = getMatchNoun(resolvedGroup?.sport);
-    const groupName = resolvedGroup?.name ? `[${resolvedGroup.name}] ` : "";
     const dateText = formatMatchDate(match?.date);
     const venueLine = match?.venueName ? `\n📍 ${match.venueName}` : "";
     const whenText =
@@ -177,14 +181,17 @@ function createMemberNotifier({
           : typeof daysUntil === "number"
             ? `Còn ${daysUntil} ngày`
             : "";
-    const countLine = attendingCount > 0 ? `\n✅ Hiện đã có ${attendingCount} người điểm danh.` : "";
+    const whenLine = whenText ? `⏳ ${whenText}\n` : "";
+    const countLine = attendingCount > 0 ? `\n✅ Đã điểm danh: ${attendingCount} người` : "";
     const attendanceUrl = `${groupBaseUrl(groupId)}/attendance`;
 
     const text = [
-      `${emoji} ${groupName}Nhắc điểm danh ${noun.single}${whenText ? ` (${whenText})` : ""}`,
-      `📅 ${dateText}${venueLine}${countLine}`,
+      formatHeader("⏰", "NHẮC ĐIỂM DANH", resolvedGroup),
+      DIVIDER,
+      `${whenLine}📅 ${noun.capitalized}: ${dateText}${venueLine}${countLine}`,
       "",
-      `Bạn chưa điểm danh. Xác nhận tại: ${attendanceUrl}`,
+      "⚠️ Bạn chưa điểm danh — xác nhận tại:",
+      attendanceUrl,
       "",
       "Gửi /stop để ngừng nhận thông báo.",
     ].join("\n");
@@ -202,14 +209,15 @@ function createMemberNotifier({
     const resolvedGroup = await resolveGroup(groupId, groupData);
     if (groupKindOf(resolvedGroup) !== "sports") return { sent: 0, disabled: 0, failed: 0, skipped: true };
     const noun = getMatchNoun(resolvedGroup?.sport);
-    const groupName = resolvedGroup?.name ? `[${resolvedGroup.name}] ` : "";
+    const tag = `HỦY ${noun.single.toUpperCase()}`;
     const dateText = formatMatchDate(match?.date);
     const venueLine = match?.venueName ? `\n📍 ${match.venueName}` : "";
     const cleanReason = typeof reason === "string" ? reason.trim() : "";
     const reasonLine = cleanReason ? `\n📝 Lý do: ${cleanReason}` : "";
 
     const text = [
-      `❌ ${groupName}Đã hủy ${noun.single}`,
+      formatHeader("🔴", tag, resolvedGroup),
+      DIVIDER,
       `📅 ${dateText}${venueLine}${reasonLine}`,
       "",
       `Hẹn anh em ${noun.single} sau nhé!`,
@@ -230,18 +238,20 @@ function createMemberNotifier({
     const subDoc = await subRef.get();
     if (!subDoc.exists) return { sent: 0, disabled: 0, failed: 0, skipped: true };
 
-    const groupName = resolvedGroup?.name ? `[${resolvedGroup.name}] ` : "";
     const greeting = memberName ? `Chào ${memberName},` : "Chào bạn,";
     const lines = items.map((it) => `• ${it.dateLabel || "Trận đấu"}: ${formatVnd(Number(it.amount) || 0)} VND`);
     const payUrl = `${groupBaseUrl(groupId)}/pay`;
 
     const text = [
-      `💸 ${groupName}Nhắc thanh toán`,
+      formatHeader("💸", "NHẮC NỢ", resolvedGroup),
+      DIVIDER,
       greeting,
-      `Bạn hiện còn ${items.length} trận chưa thanh toán (tổng ${formatVnd(Number(total) || 0)} VND):`,
+      `Còn ${items.length} trận chưa thanh toán:`,
       ...lines,
+      `💵 Tổng cần trả: ${formatVnd(Number(total) || 0)} VND`,
       "",
-      `Thanh toán tại: ${payUrl}`,
+      "👉 Thanh toán tại:",
+      payUrl,
       "",
       "Gửi /stop để ngừng nhận thông báo.",
     ].join("\n");
@@ -272,22 +282,23 @@ function createMemberNotifier({
     const subDoc = await subRef.get();
     if (!subDoc.exists) return { sent: 0, disabled: 0, failed: 0, skipped: true };
 
-    const emoji = getGroupEmoji(resolvedGroup);
     const noun = getMatchNoun(resolvedGroup?.sport);
-    const groupName = resolvedGroup?.name ? `[${resolvedGroup.name}] ` : "";
+    const tag = `BILL ${noun.single.toUpperCase()} MỚI`;
     const dateText = formatMatchDate(match?.date);
     const venueLine = match?.venueName ? `\n📍 ${match.venueName}` : "";
-    const payerLine = paidByName ? `\n👤 Người ứng tiền: ${paidByName}` : "";
+    const payerLine = paidByName ? `\n👤 Người ứng: ${paidByName}` : "";
     const greeting = memberName ? `Chào ${memberName},` : "Chào bạn,";
     const payUrl = `${groupBaseUrl(groupId)}/pay`;
 
     const text = [
-      `${emoji} ${groupName}Đã công khai bill ${noun.single}`,
+      formatHeader("🧾", tag, resolvedGroup),
+      DIVIDER,
       greeting,
       `📅 ${dateText}${venueLine}${payerLine}`,
       `💰 Phần của bạn: ${formatVnd(amountVnd)} VND`,
       "",
-      `Thanh toán tại: ${payUrl}`,
+      "👉 Thanh toán tại:",
+      payUrl,
       "",
       "Gửi /stop để ngừng nhận thông báo.",
     ].join("\n");

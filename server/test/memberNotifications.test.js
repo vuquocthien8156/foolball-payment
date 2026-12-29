@@ -354,6 +354,7 @@ test("memberNotifier: 403 auto-disable, debt isolation, and reminder exclusion",
   assert.equal(remRes.sent, 1);
   assert.equal(remRes.disabled, 1);
   assert.deepEqual(sent.map((m) => m.chatId), ["102"]);
+  assert.match(sent[0].text, /^⏰ \[NHẮC ĐIỂM DANH\] • FC Test/m);
   assert.match(sent[0].text, /https:\/\/example\.app\/g\/team-a\/public\/attendance/);
   assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.enabled, false);
   assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.lastError, "BOT_ACCESS_DENIED");
@@ -369,6 +370,7 @@ test("memberNotifier: 403 auto-disable, debt isolation, and reminder exclusion",
   });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, "101");
+  assert.match(sent[0].text, /^💸 \[NHẮC NỢ\] • FC Test/m);
   assert.match(sent[0].text, /75\.000 VND/);
   assert.match(sent[0].text, /https:\/\/example\.app\/g\/team-a\/public\/pay/);
   assert.doesNotMatch(sent[0].text, /Bob|99\.000/);
@@ -415,11 +417,22 @@ test("memberNotifier: 403 auto-disable, debt isolation, and reminder exclusion",
   assert.equal(billRes.sent, 1);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, "101");
+  assert.match(sent[0].text, /^🧾 \[BILL TRẬN MỚI\] • FC Test/m);
   assert.match(sent[0].text, /90\.000 VND/);
   assert.match(sent[0].text, /Stadium X/);
   assert.match(sent[0].text, /Coach/);
   assert.match(sent[0].text, /https:\/\/example\.app\/g\/team-a\/public\/pay/);
   assert.doesNotMatch(sent[0].text, /Bob|75\.000/);
+
+  // Match opened & cancelled have distinct clear headers.
+  sent.length = 0;
+  await notifier.sendMatchOpened({ groupId: "team-a", match: { date: new Date("2026-12-30T12:00:00Z") } });
+  assert.match(sent[0].text, /^🟢 \[MỞ ĐIỂM DANH\] • FC Test/m);
+
+  sent.length = 0;
+  await notifier.sendMatchCancelled({ groupId: "team-a", match: { date: new Date("2026-12-30T12:00:00Z") }, reason: "Rain" });
+  assert.match(sent[0].text, /^🔴 \[HỦY TRẬN\] • FC Test/m);
+  assert.match(sent[0].text, /Rain/);
 
   // Personal match-published bill auto-disables on 403 without throwing.
   store.set("memberNotificationSubs/team-a_m3", {
