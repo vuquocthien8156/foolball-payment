@@ -282,7 +282,7 @@ export function AttendanceBurst({
           vy: Math.sin(angle) * speed - (3.5 + Math.random() * 4.2),
           gravity: 0.16,
           alpha: 1,
-          decay: 0.011 + Math.random() * 0.009,
+          decay: 0.006 + Math.random() * 0.005,
           size: kind === "heart" ? 7 + Math.random() * 6 : 5 + Math.random() * 5,
           rotation: Math.random() * Math.PI * 2,
           rotationSpeed: (Math.random() - 0.5) * 0.16,
@@ -306,7 +306,7 @@ export function AttendanceBurst({
           vy: -Math.abs(Math.cos(spread)) * speed - 2.5,
           gravity: 0.11,
           alpha: 1,
-          decay: 0.009 + Math.random() * 0.004,
+          decay: 0.005 + Math.random() * 0.0025,
           size: 24 + Math.random() * 10,
           rotation: (Math.random() - 0.5) * 0.35,
           rotationSpeed: (Math.random() - 0.5) * 0.04,
@@ -328,7 +328,7 @@ export function AttendanceBurst({
           vy: Math.sin(angle) * speed - (isCancel ? 2.5 : 0.8),
           gravity: isCancel ? 0.24 : 0.14,
           alpha: 0.95,
-          decay: isCancel ? 0.014 + Math.random() * 0.007 : 0.016 + Math.random() * 0.008,
+          decay: isCancel ? 0.0075 + Math.random() * 0.004 : 0.012 + Math.random() * 0.006,
           size: 6 + Math.random() * 6,
           rotation: Math.random() * Math.PI * 2,
           rotationSpeed: (Math.random() - 0.5) * 0.2,
@@ -350,7 +350,7 @@ export function AttendanceBurst({
           vy: -2.5 - Math.random() * (isCancel ? 3.5 : 1.5),
           gravity: isCancel ? 0.18 : 0.09,
           alpha: 1,
-          decay: 0.011 + Math.random() * 0.004,
+          decay: isCancel ? 0.006 + Math.random() * 0.0025 : 0.009 + Math.random() * 0.003,
           size: isCancel ? 24 + Math.random() * 8 : 22 + Math.random() * 6,
           rotation: (Math.random() - 0.5) * 0.4,
           rotationSpeed: (Math.random() - 0.5) * (isCancel ? 0.08 : 0.03),
@@ -513,7 +513,7 @@ export function AttendanceOverlay({
 
   useEffect(() => {
     if (!showOverlay || !event) return;
-    const duration = event.transition === "cancel_attend" ? 1300 : 1450;
+    const duration = event.transition === "cancel_attend" ? 2800 : 3000;
     const timer = window.setTimeout(onDismiss, duration);
     return () => window.clearTimeout(timer);
   }, [showOverlay, event, onDismiss]);
