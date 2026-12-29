@@ -62,6 +62,7 @@ import {
   orderBy,
   where,
   onSnapshot,
+  limit,
 } from "firebase/firestore";
 import { useToast } from "@/components/ui/use-toast";
 import { db } from "@/lib/firebase";
@@ -400,7 +401,8 @@ const Attendance = () => {
 
     const logQuery = query(
       collection(db, "matches", matchId, "attendanceLog"),
-      orderBy("timestamp", "desc")
+      orderBy("timestamp", "desc"),
+      limit(50)
     );
 
     const version = fetchVersion.current;
@@ -419,11 +421,55 @@ const Attendance = () => {
   const fetchMatchAndMembers = useCallback(async (requestedMatchId?: string) => {
     const version = ++fetchVersion.current;
     if (requestedMatchId) selectedMatchRef.current = requestedMatchId;
-    setIsLoading(true);
-    setMatchId(null);
-    setAttendance(new Map());
-    setNotAttendance(new Map());
-    setAttendanceHistory([]);
+
+    const membersCacheKey = `bun_pay_members_cache_v1:${groupId}`;
+    const attendanceCacheKey = `bun_pay_attendance_cache_v1:${groupId}`;
+
+    let cachedMatchId: string | null = requestedMatchId || selectedMatchRef.current || null;
+    let hydratedFromCache = false;
+
+    if (!requestedMatchId) {
+      try {
+        const cachedMembersRaw = localStorage.getItem(membersCacheKey);
+        if (cachedMembersRaw) {
+          const cachedMembers = JSON.parse(cachedMembersRaw) as Member[];
+          if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
+            setMembers(cachedMembers.filter((member) => !member.inactive && !member.isOpponent));
+          }
+        }
+        const cachedRaw = localStorage.getItem(attendanceCacheKey);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw) as {
+            pendingMatches?: Match[];
+            selectedMatchId?: string | null;
+            attendance?: [string, AttendanceRecord][];
+            notAttendance?: [string, AttendanceRecord][];
+          };
+          if (Array.isArray(parsed.pendingMatches) && parsed.selectedMatchId) {
+            const cachedMatch = parsed.pendingMatches.find((item) => item.id === parsed.selectedMatchId);
+            if (cachedMatch) {
+              setPendingMatches(parsed.pendingMatches);
+              setMatch(cachedMatch);
+              setMatchId(cachedMatch.id);
+              selectedMatchRef.current = cachedMatch.id;
+              cachedMatchId = cachedMatch.id;
+              if (Array.isArray(parsed.attendance)) setAttendance(new Map(parsed.attendance));
+              if (Array.isArray(parsed.notAttendance)) setNotAttendance(new Map(parsed.notAttendance));
+              setIsLoading(false);
+              hydratedFromCache = true;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    if (!hydratedFromCache) {
+      setIsLoading(true);
+      setMatchId(null);
+      setAttendance(new Map());
+      setNotAttendance(new Map());
+      setAttendanceHistory([]);
+    }
     setTeams([]);
     setTeamPool([]);
     setTeamBuilderInitialized(false);
@@ -436,8 +482,30 @@ const Attendance = () => {
         where("status", "==", "PENDING"),
         orderBy("createdAt", "desc")
       );
-      const matchSnapshot = await getDocs(matchesQuery);
+      const membersQuery = query(
+        collection(db, "members"),
+        where("groupId", "==", groupId),
+        orderBy("name", "asc")
+      );
+
+      // Fire matches + members AND speculative attendance fetch in ONE parallel round-trip
+      // when a matchId is already known (cached or explicitly requested).
+      const [matchSnapshot, membersSnapshot, prefetchedAtt, prefetchedNotAtt] = await Promise.all([
+        getDocs(matchesQuery),
+        getDocs(membersQuery),
+        cachedMatchId ? getDocs(collection(db, "matches", cachedMatchId, "attendance")) : Promise.resolve(null),
+        cachedMatchId ? getDocs(collection(db, "matches", cachedMatchId, "not_attending")) : Promise.resolve(null),
+      ]);
       if (version !== fetchVersion.current) return;
+
+      const allMembersList = membersSnapshot.docs.map(
+        (snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Member)
+      );
+      try {
+        localStorage.setItem(membersCacheKey, JSON.stringify(allMembersList));
+      } catch {}
+      setMembers(allMembersList.filter((member) => !member.inactive && !member.isOpponent));
+
       const availableMatches = matchSnapshot.docs
         .filter((snapshot) => !snapshot.data().isDeleted)
         .map((snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Match));
@@ -446,35 +514,56 @@ const Attendance = () => {
         || availableMatches[0];
       if (!selectedMatch) {
         setMatch(null);
+        setMatchId(null);
         selectedMatchRef.current = null;
+        try { localStorage.removeItem(attendanceCacheKey); } catch {}
         return;
       }
 
-      const [membersSnapshot, attendanceSnapshot, notAttendanceSnapshot] = await Promise.all([
-        getDocs(query(collection(db, "members"), where("groupId", "==", groupId), orderBy("name", "asc"))),
-        getDocs(collection(db, "matches", selectedMatch.id, "attendance")),
-        getDocs(collection(db, "matches", selectedMatch.id, "not_attending")),
-      ]);
+      const [attendanceSnapshot, notAttendanceSnapshot] =
+        cachedMatchId === selectedMatch.id && prefetchedAtt && prefetchedNotAtt
+          ? [prefetchedAtt, prefetchedNotAtt]
+          : await Promise.all([
+              getDocs(collection(db, "matches", selectedMatch.id, "attendance")),
+              getDocs(collection(db, "matches", selectedMatch.id, "not_attending")),
+            ]);
       if (version !== fetchVersion.current) return;
-      setMembers(membersSnapshot.docs
-        .map((snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Member))
-        .filter((member) => !member.inactive && !member.isOpponent));
-      setAttendance(new Map(attendanceSnapshot.docs.map((snapshot) =>
-        [snapshot.id, snapshot.data() as AttendanceRecord])));
-      setNotAttendance(new Map(notAttendanceSnapshot.docs.map((snapshot) =>
-        [snapshot.id, snapshot.data() as AttendanceRecord])));
+
+      const attendanceEntries: [string, AttendanceRecord][] = attendanceSnapshot.docs.map(
+        (snapshot) => [snapshot.id, snapshot.data() as AttendanceRecord]
+      );
+      const notAttendanceEntries: [string, AttendanceRecord][] = notAttendanceSnapshot.docs.map(
+        (snapshot) => [snapshot.id, snapshot.data() as AttendanceRecord]
+      );
+
+      setAttendance(new Map(attendanceEntries));
+      setNotAttendance(new Map(notAttendanceEntries));
       selectedMatchRef.current = selectedMatch.id;
       setMatch(selectedMatch);
       setMatchId(selectedMatch.id);
+
+      try {
+        localStorage.setItem(
+          attendanceCacheKey,
+          JSON.stringify({
+            pendingMatches: availableMatches,
+            selectedMatchId: selectedMatch.id,
+            attendance: attendanceEntries,
+            notAttendance: notAttendanceEntries,
+          })
+        );
+      } catch {}
     } catch (error) {
       if (version !== fetchVersion.current) return;
-      setMatch(null);
+      if (!hydratedFromCache) {
+        setMatch(null);
+        toast({
+          variant: "destructive",
+          title: t("common.error"),
+          description: t("attendance.loadError"),
+        });
+      }
       console.error("Error fetching data: ", error);
-      toast({
-        variant: "destructive",
-        title: t("common.error"),
-        description: t("attendance.loadError"),
-      });
     } finally {
       if (version === fetchVersion.current) setIsLoading(false);
     }
@@ -1109,9 +1198,9 @@ const Attendance = () => {
 
             const countdownTone = timeUntilClose?.tone ?? "safe";
             const countdownToneClass = {
-              safe: "bg-emerald-50 border-emerald-200 text-emerald-700",
-              warning: "bg-amber-50 border-amber-200 text-amber-700",
-              danger: "bg-red-50 border-red-200 text-red-700",
+              safe: "bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300",
+              warning: "bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300",
+              danger: "bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300",
             }[countdownTone];
 
             return (
@@ -1272,6 +1361,27 @@ const Attendance = () => {
                     </div>
                   </div>
 
+                  {/* Shimmering squad turnout bar */}
+                  {(attendance.size > 0 || notAttendance.size > 0) && (
+                    <div className="border-t border-border/60 px-5 py-2.5 bg-muted/20">
+                      <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className="shimmer-bar h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 transition-all duration-700 ease-out"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (attendance.size /
+                                  Math.max(1, attendance.size + notAttendance.size)) *
+                                  100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {/* Closing time hint / closed warning */}
                   {isAttendanceClosed ? (
                     <div className={`border-t px-5 py-3 text-center text-sm ${countdownToneClass}`}>
@@ -1376,27 +1486,27 @@ const Attendance = () => {
                             ATTEND: {
                               label: t("attendance.actAttend"),
                               className:
-                                "bg-emerald-100 text-emerald-700 hover:bg-emerald-100",
+                                "bg-emerald-100 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20",
                             },
                             NOT_ATTEND: {
                               label: t("attendance.actNotAttend"),
                               className:
-                                "bg-red-100 text-red-700 hover:bg-red-100",
+                                "bg-red-100 text-red-700 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/20",
                             },
                             CANCEL_ATTEND: {
                               label: t("attendance.actCancelAttend"),
                               className:
-                                "bg-amber-100 text-amber-800 hover:bg-amber-100",
+                                "bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/20",
                             },
                             CANCEL_NOT_ATTEND: {
                               label: t("attendance.actCancelNotAttend"),
                               className:
-                                "bg-slate-100 text-slate-700 hover:bg-slate-100",
+                                "bg-slate-100 text-slate-700 hover:bg-slate-100 dark:bg-slate-500/20 dark:text-slate-300 dark:hover:bg-slate-500/25",
                             },
                           };
                           const meta = actionMeta[entry.type] || {
                             label: entry.type,
-                            className: "bg-slate-100 text-slate-700",
+                            className: "bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300",
                           };
 
                           const sameDeviceCount = entry.deviceId

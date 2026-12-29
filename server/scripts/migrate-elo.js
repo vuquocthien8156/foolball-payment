@@ -87,6 +87,9 @@ async function runMigration({ groupId = "football-zigvy", apply = false } = {}) 
       winRate: r.winRate,
       recentForm: r.recentForm,
       lastDelta: r.lastDelta || 0,
+      missedStreak: r.missedStreak || 0,
+      decayTotal: r.decayTotal || 0,
+      confidence: r.confidence ?? 0,
       history: r.history.slice(-10) // store last 10 matches for fast preview
     }))
   };
@@ -114,6 +117,9 @@ async function runMigration({ groupId = "football-zigvy", apply = false } = {}) 
       winRate: stat.winRate,
       recentForm: stat.recentForm,
       lastDelta: stat.lastDelta || 0,
+      missedStreak: stat.missedStreak || 0,
+      decayTotal: stat.decayTotal || 0,
+      confidence: stat.confidence ?? 0,
       eloUpdatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
 

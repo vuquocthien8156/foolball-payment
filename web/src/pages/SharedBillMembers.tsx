@@ -337,7 +337,7 @@ const SharedBillMembers = () => {
                         )}
 
                         {member.inactive && (
-                          <Badge variant="outline" className="border-slate-400 text-slate-500 text-[11px]">
+                          <Badge variant="outline" className="border-slate-400 text-slate-500 dark:border-slate-600 dark:text-slate-400 text-[11px]">
                             <UserX className="h-3 w-3 mr-0.5" />
                             Đã ngừng tham gia
                           </Badge>
@@ -374,7 +374,7 @@ const SharedBillMembers = () => {
                       variant="outline"
                       size="sm"
                       disabled={busy}
-                      className={`text-xs h-8 gap-1 ${member.inactive ? "text-emerald-600 hover:bg-emerald-50" : "text-muted-foreground"}`}
+                      className={`text-xs h-8 gap-1 ${member.inactive ? "text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10" : "text-muted-foreground"}`}
                       onClick={() => void handleToggleInactive(member)}
                     >
                       {member.inactive ? (

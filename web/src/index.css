@@ -8,6 +8,8 @@ All colors MUST be HSL.
 
 @layer base {
   :root {
+    color-scheme: light;
+
     --background: 0 0% 100%;
     --foreground: 340 60% 10%;
 
@@ -41,6 +43,9 @@ All colors MUST be HSL.
     --pending: 38 92% 50%;
     --pending-foreground: 0 0% 100%;
 
+    --info: 217 91% 50%;
+    --info-foreground: 0 0% 100%;
+
     --border: 340 30% 90%;
     --input: 340 30% 90%;
     --ring: 335 96% 64%;
@@ -58,60 +63,78 @@ All colors MUST be HSL.
       hsl(0 0% 100%) 0%,
       hsl(340 60% 98%) 100%
     );
+    --gradient-surface: linear-gradient(
+      180deg,
+      hsl(340 100% 99%) 0%,
+      hsl(0 0% 100%) 50%,
+      hsl(340 100% 98%) 100%
+    );
     --shadow-card: 0 4px 20px -2px hsl(335 96% 64% / 0.12);
     --shadow-hover: 0 8px 30px -4px hsl(335 96% 64% / 0.2);
   }
 
   .dark {
-    --background: 340 50% 5%;
-    --foreground: 340 40% 95%;
+    color-scheme: dark;
 
-    --card: 340 40% 8%;
-    --card-foreground: 340 40% 95%;
+    --background: 240 10% 4%;
+    --foreground: 0 0% 96%;
 
-    --popover: 340 40% 8%;
-    --popover-foreground: 340 40% 95%;
+    --card: 240 6% 8%;
+    --card-foreground: 0 0% 96%;
 
-    --primary: 335 96% 70%;
-    --primary-foreground: 340 50% 5%;
+    --popover: 240 6% 10%;
+    --popover-foreground: 0 0% 96%;
 
-    --secondary: 340 30% 15%;
-    --secondary-foreground: 340 40% 95%;
+    --primary: 335 90% 67%;
+    --primary-foreground: 240 10% 4%;
 
-    --muted: 340 30% 15%;
-    --muted-foreground: 340 20% 60%;
+    --secondary: 240 5% 15%;
+    --secondary-foreground: 0 0% 96%;
 
-    --accent: 340 25% 15%;
-    --accent-foreground: 340 40% 95%;
+    --muted: 240 5% 15%;
+    --muted-foreground: 240 5% 65%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 340 40% 95%;
+    --accent: 336 35% 16%;
+    --accent-foreground: 0 0% 96%;
 
-    --success: 142 76% 45%;
-    --success-foreground: 340 50% 5%;
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 98%;
 
-    --warning: 38 92% 50%;
-    --warning-foreground: 340 50% 5%;
+    --success: 142 65% 48%;
+    --success-foreground: 145 80% 7%;
 
-    --pending: 38 92% 50%;
-    --pending-foreground: 340 50% 5%;
+    --warning: 38 92% 56%;
+    --warning-foreground: 30 80% 7%;
 
-    --border: 340 30% 20%;
-    --input: 340 30% 20%;
-    --ring: 335 96% 70%;
+    --pending: 38 92% 56%;
+    --pending-foreground: 30 80% 7%;
+
+    --info: 217 91% 65%;
+    --info-foreground: 222 60% 8%;
+
+    --border: 240 5% 19%;
+    --input: 240 5% 22%;
+    --ring: 335 90% 67%;
 
     --gradient-pitch: linear-gradient(
       135deg,
-      hsl(340 60% 25%) 0%,
-      hsl(340 50% 20%) 100%
+      hsl(336 62% 28%) 0%,
+      hsl(340 48% 18%) 60%,
+      hsl(240 10% 12%) 100%
     );
     --gradient-card: linear-gradient(
       180deg,
-      hsl(340 40% 8%) 0%,
-      hsl(340 30% 10%) 100%
+      hsl(240 6% 8%) 0%,
+      hsl(240 6% 10%) 100%
     );
-    --shadow-card: 0 4px 20px -2px hsl(0 0% 0% / 0.3);
-    --shadow-hover: 0 8px 30px -4px hsl(0 0% 0% / 0.4);
+    --gradient-surface: linear-gradient(
+      180deg,
+      hsl(240 10% 5%) 0%,
+      hsl(240 10% 4%) 50%,
+      hsl(336 22% 7%) 100%
+    );
+    --shadow-card: 0 4px 20px -2px hsl(0 0% 0% / 0.45);
+    --shadow-hover: 0 8px 30px -4px hsl(0 0% 0% / 0.6);
   }
 }
 
@@ -149,6 +172,18 @@ All colors MUST be HSL.
   animation: gradient-animation 15s ease infinite;
 }
 
+.dark .animated-gradient {
+  background: linear-gradient(
+    -45deg,
+    hsl(240, 10%, 4%),
+    hsl(336, 30%, 10%),
+    hsl(240, 8%, 6%),
+    hsl(340, 26%, 9%)
+  );
+  background-size: 400% 400%;
+  animation: gradient-animation 15s ease infinite;
+}
+
 @keyframes floatUp {
   0% {
     transform: translateY(0) scale(1);
@@ -161,6 +196,237 @@ All colors MUST be HSL.
     transform: translateY(-400px) scale(0.8);
     opacity: 0;
   }
+}
+
+/* Public page micro-animations */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes shimmer-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes qr-ring-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 6px hsl(var(--primary) / 0.08);
+  }
+}
+
+@keyframes reaction-float {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-72px) scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-130px) scale(0.95);
+  }
+}
+
+@keyframes hero-arc-flight {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+    transform: scale(0.75) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+    transform: scale(1.05) rotate(360deg);
+  }
+}
+
+@keyframes spotlight-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(120px, 24px, 0);
+  }
+}
+
+@keyframes hero-sweep {
+  0% {
+    transform: translateX(-10%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(460%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.hero-arc-runner {
+  pointer-events: none;
+}
+
+.hero-arc-icon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  offset-path: path("M 10 82 Q 110 -12 208 58");
+  offset-rotate: 0deg;
+  animation: hero-arc-flight 3.4s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+}
+
+.hero-light-sweep {
+  animation: hero-sweep 6.5s ease-in-out infinite;
+}
+
+.spotlight-drift {
+  animation: spotlight-drift 16s ease-in-out infinite;
+}
+
+@keyframes gentle-float {
+  0%, 100% {
+    transform: translateY(0) rotate(-6deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(-3deg);
+  }
+}
+
+.animate-gentle-float {
+  animation: gentle-float 10s ease-in-out infinite;
+}
+
+.animate-fade-up {
+  animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-check-draw {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 64;
+  animation: check-draw 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+}
+
+.animate-pop-in {
+  animation: pop-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.qr-frame-glow {
+  animation: qr-ring-pulse 2.8s ease-in-out infinite;
+}
+
+.foil-card {
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.foil-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    hsl(0 0% 100% / 0.32) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: shimmer-sweep 4.2s ease-in-out infinite;
+}
+
+.dark .foil-card::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    hsl(0 0% 100% / 0.16) 50%,
+    transparent 100%
+  );
+}
+
+.shimmer-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    hsl(0 0% 100% / 0.35) 50%,
+    transparent 100%
+  );
+  animation: shimmer-sweep 2.6s ease-in-out infinite;
+}
+
+/* Circular spotlight transition for ThemeToggle (View Transitions API) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
 }
 
 /* Attendance interactive heart & mood effects */
@@ -485,6 +751,16 @@ All colors MUST be HSL.
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-gentle-float,
+  .hero-arc-icon,
+  .hero-light-sweep,
+  .spotlight-drift,
+  .animate-check-draw,
+  .animate-pop-in,
+  .qr-frame-glow,
+  .foil-card::after,
+  .shimmer-bar::after,
   .att-pop-in,
   .att-heartbeat,
   .att-bounce-joy,
@@ -501,6 +777,13 @@ All colors MUST be HSL.
   .att-stat-bump,
   .att-animal-pop,
   .att-hero-enter {
+    animation: none !important;
+  }
+  .animate-check-draw {
+    stroke-dashoffset: 0;
+  }
+  .animated-gradient,
+  .dark .animated-gradient {
     animation: none !important;
   }
 }

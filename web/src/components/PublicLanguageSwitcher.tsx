@@ -20,7 +20,7 @@ export const PublicLanguageSwitcher: React.FC<PublicLanguageSwitcherProps> = ({
       role="group"
       aria-label={t("common.language")}
       className={cn(
-        "inline-flex items-center gap-0.5 p-0.5 rounded-full text-[11px] font-semibold transition-all",
+        "inline-flex items-center gap-0.5 p-0.5 rounded-full text-[11px] font-semibold transition-all shrink-0 h-8",
         variant === "on-primary"
           ? "bg-white/15 border border-white/20 backdrop-blur-sm text-white"
           : "bg-background/90 border border-border/80 text-foreground shadow-xs",
@@ -29,7 +29,7 @@ export const PublicLanguageSwitcher: React.FC<PublicLanguageSwitcherProps> = ({
     >
       <Globe
         className={cn(
-          "h-3.5 w-3.5 ml-1.5 mr-0.5 shrink-0 opacity-80",
+          "hidden sm:block h-3.5 w-3.5 ml-1.5 mr-0.5 shrink-0 opacity-80",
           variant === "on-primary" ? "text-white" : "text-muted-foreground"
         )}
       />
@@ -43,7 +43,7 @@ export const PublicLanguageSwitcher: React.FC<PublicLanguageSwitcherProps> = ({
             title={LANGUAGE_LABELS[code].native}
             aria-pressed={active}
             className={cn(
-              "px-2 py-1 rounded-full transition-all leading-none cursor-pointer",
+              "px-1.5 sm:px-2 py-1 rounded-full transition-all leading-none cursor-pointer",
               active
                 ? variant === "on-primary"
                   ? "bg-white text-primary shadow-xs"

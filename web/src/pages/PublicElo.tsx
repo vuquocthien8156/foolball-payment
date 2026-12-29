@@ -69,15 +69,32 @@ const PublicElo: React.FC = () => {
 
   useEffect(() => {
     if (!groupId) return;
-    setLoading(true);
+    const cacheKey = `bun_pay_elo_cache_v1:${groupId}`;
+    let hasCached = false;
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as GroupEloSnapshot;
+        if (parsed && Array.isArray(parsed.rankings)) {
+          setSnapshot(parsed);
+          setLoading(false);
+          hasCached = true;
+        }
+      }
+    } catch {}
+    if (!hasCached) setLoading(true);
 
     const statsRef = doc(db, "groups", groupId, "stats", "elo");
     const unsubscribe = onSnapshot(
       statsRef,
       (docSnap) => {
         if (docSnap.exists()) {
-          setSnapshot(docSnap.data() as GroupEloSnapshot);
+          const next = docSnap.data() as GroupEloSnapshot;
+          setSnapshot(next);
           setLoading(false);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(next));
+          } catch {}
         } else {
           loadFromMembersCollection();
         }
@@ -251,7 +268,8 @@ const PublicElo: React.FC = () => {
             {topPlayer && (
               <Card
                 onClick={() => handleOpenMember(topPlayer)}
-                className="cursor-pointer bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/30 hover:border-amber-500/60 transition-all shadow-sm"
+                style={{ animationDelay: "40ms" }}
+                className="foil-card animate-fade-up cursor-pointer bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/30 hover:border-amber-500/60 active:scale-[0.98] transition-all shadow-sm"
               >
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300">
@@ -276,7 +294,8 @@ const PublicElo: React.FC = () => {
             {bestWinratePlayer && (
               <Card
                 onClick={() => handleOpenMember(bestWinratePlayer)}
-                className="cursor-pointer bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent border-emerald-500/30 hover:border-emerald-500/60 transition-all shadow-sm"
+                style={{ animationDelay: "100ms" }}
+                className="foil-card animate-fade-up cursor-pointer bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent border-emerald-500/30 hover:border-emerald-500/60 active:scale-[0.98] transition-all shadow-sm"
               >
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-300">
@@ -302,7 +321,8 @@ const PublicElo: React.FC = () => {
             {hotStreakPlayer && (
               <Card
                 onClick={() => handleOpenMember(hotStreakPlayer)}
-                className="cursor-pointer bg-gradient-to-br from-rose-500/10 via-rose-500/5 to-transparent border-rose-500/30 hover:border-rose-500/60 transition-all shadow-sm"
+                style={{ animationDelay: "160ms" }}
+                className="foil-card animate-fade-up cursor-pointer bg-gradient-to-br from-rose-500/10 via-rose-500/5 to-transparent border-rose-500/30 hover:border-rose-500/60 active:scale-[0.98] transition-all shadow-sm"
               >
                 <CardContent className="p-4 flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-rose-500/20 text-rose-600 dark:text-rose-300">
@@ -454,7 +474,7 @@ const PublicElo: React.FC = () => {
                         className={cn(
                           "w-7 shrink-0 text-center font-extrabold text-sm sm:text-base",
                           member.rank === 1 && "text-amber-500 font-black",
-                          member.rank === 2 && "text-slate-500 font-black",
+                          member.rank === 2 && "text-slate-500 dark:text-slate-300 font-black",
                           member.rank === 3 && "text-amber-700 font-black",
                           member.rank > 3 && "text-muted-foreground font-bold"
                         )}
@@ -660,6 +680,7 @@ const PublicElo: React.FC = () => {
                     {[...selectedMember.history].reverse().map((h, idx) => {
                       const isWin = h.result === "WIN";
                       const isDraw = h.result === "DRAW";
+                      const isDecay = h.result === "DECAY";
                       return (
                         <div
                           key={idx}
@@ -671,7 +692,7 @@ const PublicElo: React.FC = () => {
                                 variant={
                                   isWin
                                     ? "default"
-                                    : isDraw
+                                    : isDraw || isDecay
                                       ? "secondary"
                                       : "destructive"
                                 }
@@ -681,22 +702,25 @@ const PublicElo: React.FC = () => {
                                     "bg-emerald-600 hover:bg-emerald-600 text-white",
                                   isDraw &&
                                     "bg-amber-500 hover:bg-amber-500 text-white",
+                                  isDecay &&
+                                    "bg-slate-500 hover:bg-slate-500 text-white",
                                   !isWin &&
                                     !isDraw &&
+                                    !isDecay &&
                                     "bg-rose-600 hover:bg-rose-600 text-white",
                                 )}
                               >
-                                {isWin ? t("elo.winUpper") : isDraw ? t("elo.drawUpper") : t("elo.lossUpper")}
+                                {isWin ? t("elo.winUpper") : isDraw ? t("elo.drawUpper") : isDecay ? "DECAY" : t("elo.lossUpper")}
                               </Badge>
                               <span className="font-medium text-foreground truncate">
-                                {h.teamName} vs {h.opponentName}
+                                {isDecay ? h.teamName : `${h.teamName} vs ${h.opponentName}`}
                               </span>
                             </div>
                             <p className="text-[11px] text-muted-foreground mt-0.5">
                               {h.date
                                 ? new Date(h.date).toLocaleDateString(intlLocale)
                                 : t("common.match")}
-                              {h.scoreLabel && ` • ${t("elo.scoreRatio", { label: h.scoreLabel })}`}
+                              {h.scoreLabel && (isDecay ? ` • ${h.scoreLabel}` : ` • ${t("elo.scoreRatio", { label: h.scoreLabel })}`)}
                             </p>
                           </div>
 

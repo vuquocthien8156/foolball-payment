@@ -1,6 +1,7 @@
 import { groupIdOf, scopedKey } from "@/lib/groups";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
 import { PublicPageShell } from "@/components/PublicPageShell";
+import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -289,8 +290,22 @@ const Pay = () => {
   // }, []);
 
   useEffect(() => {
+    const membersCacheKey = `bun_pay_members_cache_v1:${groupId}`;
+    let hasCached = false;
+    try {
+      const cachedRaw = localStorage.getItem(membersCacheKey);
+      if (cachedRaw) {
+        const cachedList = JSON.parse(cachedRaw) as Member[];
+        if (Array.isArray(cachedList) && cachedList.length > 0) {
+          setMembers(cachedList);
+          setIsLoadingMembers(false);
+          hasCached = true;
+        }
+      }
+    } catch {}
+
     const fetchMembers = async () => {
-      setIsLoadingMembers(true);
+      if (!hasCached) setIsLoadingMembers(true);
       try {
         const membersCollectionRef = collection(db, "members");
         const membersSnapshot = await getDocs(query(membersCollectionRef, where("groupId", "==", groupId)));
@@ -302,13 +317,18 @@ const Pay = () => {
             } as Member)
         );
         setMembers(membersList);
+        try {
+          localStorage.setItem(membersCacheKey, JSON.stringify(membersList));
+        } catch {}
       } catch (error) {
         console.error("Error fetching members:", error);
-        toast({
-          variant: "destructive",
-          title: t("common.error"),
-          description: t("pay.loadMembersError"),
-        });
+        if (!hasCached) {
+          toast({
+            variant: "destructive",
+            title: t("common.error"),
+            description: t("pay.loadMembersError"),
+          });
+        }
       } finally {
         setIsLoadingMembers(false);
       }
@@ -428,12 +448,41 @@ const Pay = () => {
       setIsLoadingShares(true);
       setUnpaidShares([]); // Clear previous results
       try {
-        // Fetch matches đã đánh giá bởi member này
+        const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
+        const selectedMember = members.find((m) => m.id === selectedMemberId);
+
+        // Run independent queries in parallel (ratings + pending shares + manual paid shares + optional exempt recent matches)
         const ratingsQuery = query(
           collectionGroup(db, "ratings"),
           where("ratedByMemberId", "==", selectedMemberId)
         );
-        const ratingsSnapshot = await getDocs(ratingsQuery);
+        const sharesQuery = query(
+          collectionGroup(db, "shares"), where("groupId", "==", groupId),
+          where("memberId", "==", selectedMemberId),
+          where("status", "==", "PENDING")
+        );
+        const manualPaidQuery = query(
+          collectionGroup(db, "shares"), where("groupId", "==", groupId),
+          where("memberId", "==", selectedMemberId),
+          where("status", "==", "PAID"),
+          where("channel", "==", "MANUAL")
+        );
+        const recentMatchesQuery = selectedMember?.isExemptFromPayment
+          ? query(
+              collection(db, "matches"),
+              where("groupId", "==", groupId),
+              where("status", "==", "PUBLISHED"),
+              where("date", ">=", Timestamp.fromMillis(threeDaysAgo))
+            )
+          : null;
+
+        const [ratingsSnapshot, sharesSnapshot, manualPaidSnapshot, recentMatchesSnapshot] = await Promise.all([
+          getDocs(ratingsQuery),
+          getDocs(sharesQuery),
+          getDocs(manualPaidQuery),
+          recentMatchesQuery ? getDocs(recentMatchesQuery) : Promise.resolve(null),
+        ]);
+
         const ratedMatchSet = new Set<string>();
         ratingsSnapshot.forEach((docSnap) => {
           const matchId = docSnap.ref.parent.parent?.id;
@@ -442,50 +491,46 @@ const Pay = () => {
         if (cancelled) return;
         setRatedMatchIds(ratedMatchSet);
 
-        // 1. Get all PENDING shares for the selected member
-        const sharesQuery = query(
-          collectionGroup(db, "shares"), where("groupId", "==", groupId),
-          where("memberId", "==", selectedMemberId),
-          where("status", "==", "PENDING")
-        );
-        const sharesSnapshot = await getDocs(sharesQuery);
-
-        // 2. Extract unique matchIds from PENDING shares
-        const matchIds = new Set<string>();
+        // Extract unique matchIds across BOTH pending and manual-paid shares in one pass
+        const allMatchIds = new Set<string>();
         sharesSnapshot.docs.forEach((shareDoc) => {
           const shareData = shareDoc.data();
           const matchId = shareData.matchId || shareDoc.ref.parent.parent?.id;
-          if (matchId && !ratedMatchSet.has(matchId)) {
-            matchIds.add(matchId);
-          }
+          if (matchId && !ratedMatchSet.has(matchId)) allMatchIds.add(matchId);
+        });
+        manualPaidSnapshot.docs.forEach((shareDoc) => {
+          const shareData = shareDoc.data();
+          const matchId = shareData.matchId || shareDoc.ref.parent.parent?.id;
+          if (matchId && !ratedMatchSet.has(matchId)) allMatchIds.add(matchId);
         });
 
-        // 3. Helper: Chunk array for Firestore 'in' query limit (max 30)
+        // Helper: Chunk array for Firestore 'in' query limit (max 30)
         const chunkArray = <T,>(arr: T[], size: number): T[][] =>
           Array.from({ length: Math.ceil(arr.length / size) }, (_, i) =>
             arr.slice(i * size, i * size + size)
           );
 
-        // 4. Batch fetch matches (PENDING)
-        const matchIdsArray = Array.from(matchIds);
+        // Batch fetch all needed match docs in parallel
         const matchesMap = new Map<string, any>();
-
-        for (const chunk of chunkArray(matchIdsArray, 30)) {
-          const matchesQuery = query(
-            collection(db, "matches"),
-            where(documentId(), "in", chunk)
+        const matchChunks = chunkArray(Array.from(allMatchIds), 30);
+        if (matchChunks.length > 0) {
+          const chunkSnapshots = await Promise.all(
+            matchChunks.map((chunk) =>
+              getDocs(query(collection(db, "matches"), where(documentId(), "in", chunk)))
+            )
           );
-          const matchesSnapshot = await getDocs(matchesQuery);
-          matchesSnapshot.docs.forEach((doc) => {
-            const data = doc.data();
-            // Only include PUBLISHED and not deleted
-            if (groupIdOf(data) === groupId && data.status === "PUBLISHED" && !data.isDeleted) {
-              matchesMap.set(doc.id, data);
-            }
-          });
+          if (cancelled) return;
+          for (const snap of chunkSnapshots) {
+            snap.docs.forEach((docSnap) => {
+              const data = docSnap.data();
+              if (groupIdOf(data) === groupId && data.status === "PUBLISHED" && !data.isDeleted) {
+                matchesMap.set(docSnap.id, data);
+              }
+            });
+          }
         }
 
-        // 5. Map PENDING shares to match data
+        // Map PENDING shares to match data
         const pendingShares: Share[] = [];
         sharesSnapshot.docs.forEach((shareDoc) => {
           const shareData = shareDoc.data();
@@ -494,7 +539,7 @@ const Pay = () => {
           if (!matchId || ratedMatchSet.has(matchId)) return;
 
           const matchData = matchesMap.get(matchId);
-          if (!matchData) return; // Match not found or not published
+          if (!matchData) return;
 
           const teamConfig = matchData.teamsConfig?.find(
             (t: { id: string }) => t.id === shareData.teamId
@@ -522,44 +567,8 @@ const Pay = () => {
           });
         });
 
-        // 6. Fetch MANUAL paid shares (within last 3 days)
-        const manualPaidQuery = query(
-          collectionGroup(db, "shares"), where("groupId", "==", groupId),
-          where("memberId", "==", selectedMemberId),
-          where("status", "==", "PAID"),
-          where("channel", "==", "MANUAL")
-        );
-        const manualPaidSnapshot = await getDocs(manualPaidQuery);
-
-        // Extract unique matchIds from MANUAL shares
-        const manualMatchIds = new Set<string>();
-        manualPaidSnapshot.docs.forEach((shareDoc) => {
-          const shareData = shareDoc.data();
-          const matchId = shareData.matchId || shareDoc.ref.parent.parent?.id;
-          if (matchId && !ratedMatchSet.has(matchId)) {
-            manualMatchIds.add(matchId);
-          }
-        });
-
-        // Batch fetch matches for MANUAL shares (reuse matchesMap)
-        const manualMatchIdsArray = Array.from(manualMatchIds);
-        for (const chunk of chunkArray(manualMatchIdsArray, 30)) {
-          const matchesQuery = query(
-            collection(db, "matches"),
-            where(documentId(), "in", chunk)
-          );
-          const matchesSnapshot = await getDocs(matchesQuery);
-          matchesSnapshot.docs.forEach((doc) => {
-            const data = doc.data();
-            if (groupIdOf(data) === groupId && data.status === "PUBLISHED" && !data.isDeleted) {
-              matchesMap.set(doc.id, data);
-            }
-          });
-        }
-
         // Map MANUAL shares
         const manualPaidShares: Share[] = [];
-        const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000;
 
         manualPaidSnapshot.docs.forEach((shareDoc) => {
           const shareData = shareDoc.data();
@@ -602,27 +611,15 @@ const Pay = () => {
           });
         });
 
-        // 7. Add rating-only entries for exempt members (optimize query)
+        // 7. Add rating-only entries for exempt members (reuses parallel recentMatchesSnapshot)
         const ratingOnlyShares: Share[] = [];
-        const selectedMember = members.find((m) => m.id === selectedMemberId);
 
-        if (selectedMember?.isExemptFromPayment) {
+        if (selectedMember?.isExemptFromPayment && recentMatchesSnapshot) {
           const existingMatchIds = new Set(
             [...pendingShares, ...manualPaidShares].map((s) => s.matchId)
           );
 
-          const threeDaysAgoTimestamp = Timestamp.fromMillis(threeDaysAgo);
-
-          // Query only PUBLISHED matches from last 3 days
-          const recentMatchesQuery = query(
-            collection(db, "matches"),
-            where("groupId", "==", groupId),
-            where("status", "==", "PUBLISHED"),
-            where("date", ">=", threeDaysAgoTimestamp)
-          );
-          const matchesSnapshot = await getDocs(recentMatchesQuery);
-
-          matchesSnapshot.docs.forEach((matchDoc) => {
+          recentMatchesSnapshot.docs.forEach((matchDoc) => {
             const matchData = matchDoc.data();
 
             if (
@@ -1127,12 +1124,12 @@ const Pay = () => {
       <div className="max-w-2xl mx-auto space-y-4">
         <PWAInstallPrompt
           variant="banner"
-          className="bg-white text-slate-900 border shadow-sm"
+          className="bg-card text-card-foreground border shadow-sm"
         />
-        <Card className="shadow-card">
+        <Card className="shadow-card animate-fade-up">
           <CardHeader className="text-center px-4 pt-6 sm:px-6 sm:pt-8">
-            <div className="mx-auto mb-4 h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-primary flex items-center justify-center shadow-card">
-              <Users className="h-7 w-7 sm:h-8 sm:w-8 text-white" />
+            <div className="mx-auto mb-4 h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-primary flex items-center justify-center shadow-card animate-pop-in">
+              <Users className="h-7 w-7 sm:h-8 sm:w-8 text-primary-foreground" />
             </div>
             <CardTitle className="text-2xl sm:text-3xl">
               {t("pay.pageTitle")}
@@ -1427,7 +1424,7 @@ const Pay = () => {
                                           share.channel === "MANUAL" && (
                                             <Badge
                                               variant="outline"
-                                              className="border-amber-200 bg-amber-50 text-amber-700"
+                                              className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
                                             >
                                               {usesTeams ? t("pay.manualPaidRatingOnly") : t("pay.manualPaid")}
                                             </Badge>
@@ -1435,7 +1432,7 @@ const Pay = () => {
                                         {share.isRatingOnly && (
                                           <Badge
                                             variant="secondary"
-                                            className="bg-emerald-100 text-emerald-700"
+                                            className="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                                           >
                                             {usesTeams ? t("pay.exemptRatingOnly") : t("pay.exemptOnly")}
                                           </Badge>
@@ -1669,7 +1666,10 @@ const Pay = () => {
                             <div className="flex items-baseline gap-1 sm:gap-2 tabular-nums">
                               <DollarSign className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
                               <span className="text-2xl sm:text-3xl font-bold text-primary">
-                                {totalAmount.toLocaleString(intlLocale)}
+                                <AnimatedNumber
+                                  value={totalAmount}
+                                  format={(n) => Math.round(n).toLocaleString(intlLocale)}
+                                />
                               </span>
                               <span className="text-sm sm:text-base text-muted-foreground">
                                 VND
@@ -1679,7 +1679,7 @@ const Pay = () => {
                         </div>
                         <Button
                           size="lg"
-                          className="w-full h-12 text-base sm:h-14 sm:text-lg"
+                          className="w-full h-12 text-base sm:h-14 sm:text-lg active:scale-[0.98] transition-transform"
                           onClick={handlePayment}
                           disabled={!canProceedToRating || isCreatingPayment || isLoadingShares}
                         >

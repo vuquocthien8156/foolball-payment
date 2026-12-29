@@ -280,7 +280,7 @@ const MemberDetails = ({ memberId }: MemberDetailsProps) => {
                 {item.share.amount.toLocaleString()} VNĐ
               </TableCell>
               <TableCell>
-                <Badge className="bg-green-100 text-green-800 hover:bg-green-200">
+                <Badge className="bg-green-100 text-green-800 hover:bg-green-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20">
                   Đã trả
                 </Badge>
               </TableCell>
@@ -1235,7 +1235,7 @@ const Members = () => {
                                     </Badge>
                                   )}
                                   {member.inactive && (
-                                    <Badge variant="outline" className="border-slate-400 text-slate-500 text-[11px]">
+                                    <Badge variant="outline" className="border-slate-400 text-slate-500 dark:border-slate-600 dark:text-slate-400 text-[11px]">
                                       <UserX className="h-3 w-3 mr-0.5" />
                                       Inactive
                                     </Badge>
@@ -1315,7 +1315,7 @@ const Members = () => {
                                 )
                               }
                             >
-                              <UserX className="h-4 w-4 mr-2 text-slate-500" />
+                              <UserX className="h-4 w-4 mr-2 text-muted-foreground" />
                               {member.inactive ? "Kích hoạt lại (Active)" : "Đánh dấu Inactive"}
                             </DropdownMenuItem>
 

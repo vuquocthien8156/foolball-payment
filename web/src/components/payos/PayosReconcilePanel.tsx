@@ -439,7 +439,7 @@ function ReconcileCard({ row, recording, onRecord, onRetry }: { row: ReconcileRo
 
       {row.issue !== "OK" && <p className="mt-2 text-xs text-muted-foreground">{meta.hint}</p>}
       {row.issue === "PAYOS_ERROR" && row.payosError && (
-        <p className="mt-1 break-words text-xs text-slate-500">Chi tiết: {row.payosError}</p>
+        <p className="mt-1 break-words text-xs text-muted-foreground">Chi tiết: {row.payosError}</p>
       )}
 
       {row.transactions.length > 0 && (

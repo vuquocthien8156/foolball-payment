@@ -59,10 +59,15 @@ export default {
           DEFAULT: "hsl(var(--pending))",
           foreground: "hsl(var(--pending-foreground))",
         },
+        info: {
+          DEFAULT: "hsl(var(--info))",
+          foreground: "hsl(var(--info-foreground))",
+        },
       },
       backgroundImage: {
         'gradient-pitch': 'var(--gradient-pitch)',
         'gradient-card': 'var(--gradient-card)',
+        'gradient-surface': 'var(--gradient-surface)',
       },
       boxShadow: {
         'card': 'var(--shadow-card)',

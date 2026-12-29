@@ -48,6 +48,7 @@ import { hasFeature } from "@/lib/features";
 import { groupKindOf } from "@/lib/groups";
 import { useGroupRole } from "@/hooks/useGroupRole";
 import { usePlatformAccount } from "@/hooks/usePlatformAccount";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface PlatformGroup {
   id: string;
@@ -661,10 +662,13 @@ const AdminLayout = () => {
               )}
             </div>
 
-            <div className="ml-2 hidden truncate text-sm text-muted-foreground sm:block">
-              {rolesLoading
-                ? "Đang tải vai trò..."
-                : `Vai trò: ${role === "owner" ? "Chủ nhóm" : isSuperAdmin ? "Quản lý" : "Quản trị viên"}`}
+            <div className="flex items-center gap-2 shrink-0 ml-2">
+              <div className="hidden truncate text-sm text-muted-foreground sm:block">
+                {rolesLoading
+                  ? "Đang tải vai trò..."
+                  : `Vai trò: ${role === "owner" ? "Chủ nhóm" : isSuperAdmin ? "Quản lý" : "Quản trị viên"}`}
+              </div>
+              <ThemeToggle />
             </div>
           </div>
         </header>

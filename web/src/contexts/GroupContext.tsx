@@ -9,26 +9,60 @@ export type Group = { name: string; kind?: string; sport?: string; status?: stri
 type GroupState = { groupId: string; group: Group | null; loading: boolean; notFound: boolean };
 const GroupContext = createContext<GroupState | null>(null);
 
+const groupCacheKey = (groupId: string) => `bun_pay_group_cache_v1:${groupId}`;
+
+function readCachedGroup(groupId: string): Group | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(groupCacheKey(groupId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Group;
+    return parsed && typeof parsed.name === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export const GroupProvider = ({ children }: { children: ReactNode }) => {
   const { groupId = "" } = useParams();
   const valid = isValidGroupId(groupId);
-  const [state, setState] = useState<GroupState>({ groupId: "", group: null, loading: true, notFound: false });
+  const [state, setState] = useState<GroupState>(() => {
+    const cached = valid ? readCachedGroup(groupId) : null;
+    if (cached && cached.status !== "archived") {
+      return { groupId, group: cached, loading: false, notFound: false };
+    }
+    return { groupId: "", group: null, loading: true, notFound: false };
+  });
   useEffect(() => {
     if (!valid) return;
     let cancelled = false;
+    const cached = readCachedGroup(groupId);
+    if (cached && cached.status !== "archived") {
+      setState({ groupId, group: cached, loading: false, notFound: false });
+    }
     getDoc(doc(db, "groups", groupId)).then((snapshot) => {
       if (cancelled) return;
       const group = snapshot.exists() ? snapshot.data() as Group : groupId === DEFAULT_GROUP_ID
         ? { name: DEFAULT_GROUP_NAME, sport: "football" } : null;
       const isNotFound = !group || group.status === "archived";
-      if (!isNotFound && typeof localStorage !== "undefined") {
-        try { localStorage.setItem("lastActiveGroupId", groupId); } catch {}
+      if (typeof localStorage !== "undefined") {
+        try {
+          if (!isNotFound && group) {
+            localStorage.setItem("lastActiveGroupId", groupId);
+            localStorage.setItem(groupCacheKey(groupId), JSON.stringify(group));
+          } else {
+            localStorage.removeItem(groupCacheKey(groupId));
+          }
+        } catch {}
       }
       setState({ groupId, group, loading: false, notFound: isNotFound });
     }).catch((error) => {
       if (cancelled) return;
       console.error("Unable to load group", error);
-      setState({ groupId, group: null, loading: false, notFound: true });
+      // Keep cached group visible if offline/transient error
+      if (!cached) {
+        setState({ groupId, group: null, loading: false, notFound: true });
+      }
     });
     return () => { cancelled = true; };
   }, [groupId, valid]);

@@ -2,13 +2,18 @@
 
 export const BASE_ELO = 1000;
 export const K_FACTOR = 32;
+export const DECAY_GRACE_MATCHES = 1;
+export const DECAY_PER_MISSED_MATCH = 5;
+export const DECAY_FLOOR = 900;
+export const RECENCY_RECENT_WINDOW = 5;
+export const MIN_GAMES_FOR_FULL_CONFIDENCE = 5;
 
 export type EloTier = "master" | "diamond" | "gold" | "silver";
 
 export interface EloHistoryEntry {
   matchId: string;
   date: string;
-  result: "WIN" | "LOSS" | "DRAW";
+  result: "WIN" | "LOSS" | "DRAW" | "DECAY";
   delta: number;
   newElo: number;
   teamName: string;
@@ -32,6 +37,9 @@ export interface MemberEloStats {
   recentForm: ("W" | "D" | "L")[];
   tier: EloTier;
   lastDelta?: number;
+  missedStreak?: number;
+  decayTotal?: number;
+  confidence?: number;
   history: EloHistoryEntry[];
 }
 

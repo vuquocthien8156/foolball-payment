@@ -4,6 +4,9 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PublicGroupSwitcher } from "@/components/PublicGroupSwitcher";
 import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { SportBackdrop } from "@/components/SportBackdrop";
+import { useGroup } from "@/contexts/GroupContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { cn } from "@/lib/utils";
 
@@ -51,48 +54,50 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
   contentClassName,
 }) => {
   const { t } = useLanguage();
+  const { group } = useGroup();
   const isDark = variant === "dark";
 
   return (
     <div
       className={cn(
-        "min-h-screen flex flex-col",
+        "relative min-h-screen flex flex-col overflow-x-clip",
         isDark
           ? "bg-slate-950 text-slate-100"
-          : "bg-gradient-to-b from-[#FFF8FA] via-background to-[#FFF4F7] text-foreground",
+          : "bg-gradient-surface text-foreground",
         className
       )}
     >
+      <SportBackdrop group={group} isDarkShell={isDark} />
       <header
         className={cn(
           "sticky top-0 z-30 border-b backdrop-blur-md",
           isDark
             ? "bg-slate-950/80 border-slate-800/80"
-            : "bg-white/80 border-rose-100/80"
+            : "bg-background/80 border-border/80"
         )}
       >
         <div
           className={cn(
-            "mx-auto w-full px-3 sm:px-6 h-14 flex items-center justify-between gap-2",
+            "mx-auto w-full px-3 sm:px-6 h-14 flex items-center justify-between gap-2 min-w-0",
             MAX_WIDTH_CLASS[maxWidth]
           )}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
             {backTo && (
               <Button
                 asChild
                 variant="ghost"
                 size="sm"
                 className={cn(
-                  "-ml-2 gap-1.5 px-2.5 shrink-0",
+                  "-ml-2 gap-1 px-2 sm:px-2.5 shrink-0",
                   isDark
                     ? "text-slate-300 hover:text-white hover:bg-slate-800/70"
-                    : "text-muted-foreground hover:text-foreground hover:bg-rose-50"
+                    : "text-muted-foreground hover:text-foreground hover:bg-accent"
                 )}
               >
                 <Link to={backTo}>
                   <ArrowLeft className="h-4 w-4 shrink-0" />
-                  <span className="truncate max-w-[140px] sm:max-w-none">
+                  <span className="hidden min-[420px]:inline truncate max-w-[100px] sm:max-w-none">
                     {backLabel || t("publicElo.backToHome")}
                   </span>
                 </Link>
@@ -100,7 +105,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 justify-end">
             {topBarExtra}
             {showGroupSwitcher && (
               <PublicGroupSwitcher
@@ -109,13 +114,14 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
               />
             )}
             <PublicLanguageSwitcher variant={isDark ? "on-primary" : "default"} />
+            <ThemeToggle variant={isDark ? "on-primary" : "default"} />
           </div>
         </div>
       </header>
 
       <main
         className={cn(
-          "flex-1 w-full mx-auto px-3 sm:px-6 py-5 sm:py-8",
+          "relative z-10 flex-1 w-full mx-auto px-3 sm:px-6 py-5 sm:py-8",
           MAX_WIDTH_CLASS[maxWidth],
           centered && "flex flex-col items-center justify-center",
           contentClassName

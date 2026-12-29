@@ -481,7 +481,7 @@ const LiveNotes = () => {
             {stats.goal > 0 && (
               <Badge
                 variant="secondary"
-                className="h-5 px-1.5 text-xs bg-emerald-100 text-emerald-700"
+                className="h-5 px-1.5 text-xs bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
               >
                 ⚽ {stats.goal}
               </Badge>
@@ -489,7 +489,7 @@ const LiveNotes = () => {
             {stats.assist > 0 && (
               <Badge
                 variant="secondary"
-                className="h-5 px-1.5 text-xs bg-blue-100 text-blue-700"
+                className="h-5 px-1.5 text-xs bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
               >
                 🅰️ {stats.assist}
               </Badge>
@@ -497,7 +497,7 @@ const LiveNotes = () => {
             {stats.yellow > 0 && (
               <Badge
                 variant="secondary"
-                className="h-5 px-1.5 text-xs bg-amber-100 text-amber-800"
+                className="h-5 px-1.5 text-xs bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
               >
                 🟨 {stats.yellow}
               </Badge>
@@ -505,7 +505,7 @@ const LiveNotes = () => {
             {stats.red > 0 && (
               <Badge
                 variant="secondary"
-                className="h-5 px-1.5 text-xs bg-red-100 text-red-700"
+                className="h-5 px-1.5 text-xs bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"
               >
                 🟥 {stats.red}
               </Badge>
@@ -779,11 +779,11 @@ const LiveNotes = () => {
                       : null;
                   const medalClass =
                     medal === "gold"
-                      ? "border-emerald-400 bg-emerald-50"
+                      ? "border-emerald-400 bg-emerald-50 dark:border-emerald-500/50 dark:bg-emerald-500/10"
                       : medal === "silver"
-                      ? "border-blue-400 bg-blue-50"
+                      ? "border-blue-400 bg-blue-50 dark:border-blue-500/50 dark:bg-blue-500/10"
                       : medal === "bronze"
-                      ? "border-amber-400 bg-amber-50"
+                      ? "border-amber-400 bg-amber-50 dark:border-amber-500/50 dark:bg-amber-500/10"
                       : "";
                   return (
                     <div
@@ -799,42 +799,42 @@ const LiveNotes = () => {
                       </div>
                       <div className="flex flex-wrap gap-1 justify-start">
                         {stats.goal > 0 && (
-                          <Badge className="bg-emerald-100 text-emerald-700 cursor-default">
+                          <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 cursor-default">
                             {labelFor("goal")} {stats.goal}
                           </Badge>
                         )}
                         {stats.assist > 0 && (
-                          <Badge className="bg-blue-100 text-blue-700 cursor-default">
+                          <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 cursor-default">
                             {labelFor("assist")} {stats.assist}
                           </Badge>
                         )}
                         {stats.save_gk > 0 && (
-                          <Badge className="bg-cyan-100 text-cyan-700 cursor-default">
+                          <Badge className="bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300 cursor-default">
                             {labelFor("save_gk")} {stats.save_gk}
                           </Badge>
                         )}
                         {stats.tackle > 0 && (
-                          <Badge className="bg-indigo-100 text-indigo-700 cursor-default">
+                          <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 cursor-default">
                             {labelFor("tackle")} {stats.tackle}
                           </Badge>
                         )}
                         {stats.dribble > 0 && (
-                          <Badge className="bg-purple-100 text-purple-700 cursor-default">
+                          <Badge className="bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300 cursor-default">
                             {labelFor("dribble")} {stats.dribble}
                           </Badge>
                         )}
                         {stats.yellow > 0 && (
-                          <Badge className="bg-amber-100 text-amber-800 cursor-default">
+                          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 cursor-default">
                             {labelFor("yellow")} {stats.yellow}
                           </Badge>
                         )}
                         {stats.red > 0 && (
-                          <Badge className="bg-red-100 text-red-700 cursor-default">
+                          <Badge className="bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300 cursor-default">
                             {labelFor("red")} {stats.red}
                           </Badge>
                         )}
                         {stats.foul > 0 && (
-                          <Badge className="bg-slate-100 text-slate-700 cursor-default">
+                          <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300 cursor-default">
                             {labelFor("foul")} {stats.foul}
                           </Badge>
                         )}
@@ -904,7 +904,7 @@ const LiveNotes = () => {
                           size="sm"
                           className={cn(
                             "h-8 px-3 text-xs",
-                            action.color || "bg-emerald-100 text-emerald-700"
+                            action.color || "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                           )}
                           variant="secondary"
                           onClick={() =>
@@ -945,7 +945,7 @@ const LiveNotes = () => {
                                 ? "border-red-500 text-red-700"
                                 : action.key === "yellow"
                                 ? "border-amber-500 text-amber-800"
-                                : "border-slate-400 text-slate-700")
+                                : "border-slate-400 text-slate-700 dark:border-slate-600 dark:text-slate-300")
                           )}
                           onClick={() =>
                             handleAddLiveEvent(
