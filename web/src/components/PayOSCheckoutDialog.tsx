@@ -229,7 +229,7 @@ export const PayOSCheckoutDialog: React.FC<PayOSCheckoutDialogProps> = ({
         </DialogHeader>
 
         {/* Embedded Iframe Body */}
-        <div className="relative flex-1 w-full h-full bg-slate-50 dark:bg-slate-950 overflow-hidden">
+        <div className="relative flex-1 w-full h-full bg-slate-50 dark:bg-background overflow-hidden">
           {/* Loading Placeholder */}
           {isLoading && !isPaid && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-background/90 backdrop-blur-xs z-10 space-y-3 px-6 text-center animate-in fade-in-50 duration-200">

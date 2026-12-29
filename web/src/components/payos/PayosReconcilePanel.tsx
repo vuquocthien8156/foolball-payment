@@ -89,12 +89,12 @@ const ISSUE_META: Record<Issue, { label: string; hint: string; className: string
   PAYOS_ERROR: {
     label: "Lỗi tra cứu PayOS",
     hint: "Không đọc được trạng thái từ PayOS. Thử tải lại.",
-    className: "border-slate-300 bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-300",
+    className: "border-slate-300 bg-slate-50 text-slate-700 dark:border-border dark:bg-muted dark:text-foreground",
   },
   NO_LINK: {
     label: "Không có link PayOS",
     hint: "Link thanh toán chưa từng được tạo trên PayOS (tạo link bị lỗi), nên thành viên không thể trả qua đơn này. Nếu thành viên nói đã chuyển khoản, kiểm tra sao kê ngân hàng và ghi nhận thủ công.",
-    className: "border-slate-300 bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-400",
+    className: "border-slate-300 bg-slate-50 text-slate-600 dark:border-border dark:bg-muted dark:text-muted-foreground",
   },
   OK: {
     label: "Khớp",
