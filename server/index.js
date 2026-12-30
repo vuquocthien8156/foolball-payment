@@ -24,7 +24,7 @@ const { createTelegramRouter } = require("./lib/telegramRoutes");
 const { createTelegramClient } = require("./lib/telegram");
 const { createMemberNotifier } = require("./lib/memberNotifier");
 const { createMemberNotifyRouter } = require("./lib/memberNotifyRoutes");
-const { deliverBillNotifications } = require("./lib/billNotifications");
+const { deliverBillNotifications, notifySharedBillEvent, billPaidOnlineText } = require("./lib/billNotifications");
 const { createAuthMiddleware, resolveGroupRole } = require("./lib/auth");
 const { createGroupTargets } = require("./lib/groupTargets");
 const {
@@ -112,6 +112,18 @@ const chunkArray = (arr, size) =>
     if (idx % size === 0) acc.push(arr.slice(idx, idx + size));
     return acc;
   }, []);
+
+const escapeSlackMrkdwn = (text) =>
+  String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const toMatchDate = (dateLike) => {
+  if (!dateLike) return null;
+  if (typeof dateLike.toDate === "function") return dateLike.toDate();
+  if (typeof dateLike.seconds === "number") return new Date(dateLike.seconds * 1000);
+  if (typeof dateLike._seconds === "number") return new Date(dateLike._seconds * 1000);
+  const d = new Date(dateLike);
+  return isNaN(d.getTime()) ? null : d;
+};
 
 const getMemberNotifier = (db) =>
   createMemberNotifier({
@@ -506,12 +518,14 @@ const payosWebhookHandler = async (req, res) => {
       const orderCode = webhookData.orderCode;
       const db = admin.firestore();
 
-      // Capture payment context for post-transaction Slack notifications.
+      // Capture payment context for post-transaction notifications.
       let paidContext = null; // { memberName, totalPaid, affectedMatchIds: Set<string> }
+      let sharedBillPaidNotices = []; // [{ groupId, bill, items, closed }]
 
       // Start a transaction to ensure atomicity
       await db.runTransaction(async (transaction) => {
         paidContext = null;
+        sharedBillPaidNotices = [];
         // 1. Get the payment request to access ratings and shareIds
         const paymentRequestRef = db
           .collection("paymentRequests")
@@ -544,11 +558,13 @@ const payosWebhookHandler = async (req, res) => {
         if (paymentRequestData.kind === "shared_bills" || Array.isArray(paymentRequestData.billAllocations)) {
           const allocItems = paymentRequestData.billAllocations || [];
           const timestamp = FieldValue.serverTimestamp();
+          const noticeByBill = new Map();
           for (const item of allocItems) {
             const allocRef = db.doc(`groups/${paymentRequestData.groupId}/bills/${item.billId}/allocations/${item.allocationId}`);
             const allocSnap = await transaction.get(allocRef);
             if (allocSnap.exists && allocSnap.data().state !== "paid") {
-              const allocMemberId = allocSnap.data().memberId || paymentRequestData.memberId;
+              const allocData = allocSnap.data();
+              const allocMemberId = allocData.memberId || paymentRequestData.memberId;
               transaction.update(allocRef, {
                 state: "paid",
                 paidAt: timestamp,
@@ -559,7 +575,10 @@ const payosWebhookHandler = async (req, res) => {
                 ...(paymentRequestData.paidByName ? { paidByName: paymentRequestData.paidByName } : {}),
               });
               const billRef = db.doc(`groups/${paymentRequestData.groupId}/bills/${item.billId}`);
-              const allAllocSnap = await transaction.get(billRef.collection("allocations"));
+              const [billSnap, allAllocSnap] = await Promise.all([
+                transaction.get(billRef),
+                transaction.get(billRef.collection("allocations")),
+              ]);
               const stillUnpaid = allAllocSnap.docs.some((d) => d.id === item.allocationId ? false : d.data().state === "unpaid");
               transaction.update(billRef, { state: stillUnpaid ? "open" : "closed", updatedAt: timestamp });
               const eventRef = billRef.collection("paymentEvents").doc(`${orderCode}_${item.allocationId}`);
@@ -570,13 +589,25 @@ const payosWebhookHandler = async (req, res) => {
                 ...(paymentRequestData.paidByAccountUid ? { paidByAccountUid: paymentRequestData.paidByAccountUid } : {}),
                 ...(paymentRequestData.paidByMemberId ? { paidByMemberId: paymentRequestData.paidByMemberId } : {}),
                 ...(paymentRequestData.paidByName ? { paidByName: paymentRequestData.paidByName } : {}),
-                amountVnd: allocSnap.data().amountVnd,
+                amountVnd: allocData.amountVnd,
                 method: "payos",
                 transferReference: String(orderCode),
                 createdAt: timestamp,
               });
+              if (!noticeByBill.has(item.billId)) {
+                noticeByBill.set(item.billId, {
+                  groupId: paymentRequestData.groupId,
+                  bill: billSnap.exists ? billSnap.data() : { title: "Khoản thu" },
+                  items: [],
+                  closed: !stillUnpaid,
+                });
+              }
+              const entry = noticeByBill.get(item.billId);
+              entry.items.push({ name: allocData.name || allocMemberId, amountVnd: allocData.amountVnd });
+              entry.closed = !stillUnpaid;
             }
           }
+          sharedBillPaidNotices = Array.from(noticeByBill.values());
           applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: bankInEntry });
           transaction.update(paymentRequestRef, {
             status: "PAID",
@@ -720,7 +751,19 @@ const payosWebhookHandler = async (req, res) => {
         `Successfully processed payment and ratings for orderCode: ${orderCode}`
       );
 
-      // Post-transaction: enqueue Slack notifications.
+      // Post-transaction: notify shared bills or enqueue Slack notifications.
+      for (const notice of sharedBillPaidNotices) {
+        if (notice.items.length > 0) {
+          await notifySharedBillEvent({
+            db,
+            groupId: notice.groupId,
+            telegram: createTelegramClient({ token: process.env.TELEGRAM_BOT_TOKEN }),
+            slack,
+            muted: isMuted(),
+            text: billPaidOnlineText(notice.bill, notice.items, notice.closed),
+          }).catch((e) => console.error("[billNotifications] webhook notify failed", e));
+        }
+      }
       if (paidContext && paidContext.totalPaid > 0) {
         await db
           .collection("paymentQueue")
@@ -776,8 +819,10 @@ const verifyPaymentHandler = async (req, res) => {
     const paymentInfo = await payos.paymentRequests.get(orderCode);
     if (paymentInfo && paymentInfo.status === "PAID") {
       let paidContext = null;
+      let sharedBillPaidNotices = [];
       await db.runTransaction(async (transaction) => {
         paidContext = null;
+        sharedBillPaidNotices = [];
         const currentReqSnap = await transaction.get(paymentRequestRef);
         if (!currentReqSnap.exists) return;
         const currentReqData = currentReqSnap.data();
@@ -798,11 +843,13 @@ const verifyPaymentHandler = async (req, res) => {
         if (currentReqData.kind === "shared_bills" || Array.isArray(currentReqData.billAllocations)) {
           const allocItems = currentReqData.billAllocations || [];
           const timestamp = FieldValue.serverTimestamp();
+          const noticeByBill = new Map();
           for (const item of allocItems) {
             const allocRef = db.doc(`groups/${currentReqData.groupId}/bills/${item.billId}/allocations/${item.allocationId}`);
             const allocSnap = await transaction.get(allocRef);
             if (allocSnap.exists && allocSnap.data().state !== "paid") {
-              const allocMemberId = allocSnap.data().memberId || currentReqData.memberId;
+              const allocData = allocSnap.data();
+              const allocMemberId = allocData.memberId || currentReqData.memberId;
               transaction.update(allocRef, {
                 state: "paid",
                 paidAt: timestamp,
@@ -813,7 +860,10 @@ const verifyPaymentHandler = async (req, res) => {
                 ...(currentReqData.paidByName ? { paidByName: currentReqData.paidByName } : {}),
               });
               const billRef = db.doc(`groups/${currentReqData.groupId}/bills/${item.billId}`);
-              const allAllocSnap = await transaction.get(billRef.collection("allocations"));
+              const [billSnap, allAllocSnap] = await Promise.all([
+                transaction.get(billRef),
+                transaction.get(billRef.collection("allocations")),
+              ]);
               const stillUnpaid = allAllocSnap.docs.some((d) => d.id === item.allocationId ? false : d.data().state === "unpaid");
               transaction.update(billRef, { state: stillUnpaid ? "open" : "closed", updatedAt: timestamp });
               const eventRef = billRef.collection("paymentEvents").doc(`${orderCode}_${item.allocationId}`);
@@ -824,13 +874,25 @@ const verifyPaymentHandler = async (req, res) => {
                 ...(currentReqData.paidByAccountUid ? { paidByAccountUid: currentReqData.paidByAccountUid } : {}),
                 ...(currentReqData.paidByMemberId ? { paidByMemberId: currentReqData.paidByMemberId } : {}),
                 ...(currentReqData.paidByName ? { paidByName: currentReqData.paidByName } : {}),
-                amountVnd: allocSnap.data().amountVnd,
+                amountVnd: allocData.amountVnd,
                 method: "payos",
                 transferReference: String(orderCode),
                 createdAt: timestamp,
               });
+              if (!noticeByBill.has(item.billId)) {
+                noticeByBill.set(item.billId, {
+                  groupId: currentReqData.groupId,
+                  bill: billSnap.exists ? billSnap.data() : { title: "Khoản thu" },
+                  items: [],
+                  closed: !stillUnpaid,
+                });
+              }
+              const entry = noticeByBill.get(item.billId);
+              entry.items.push({ name: allocData.name || allocMemberId, amountVnd: allocData.amountVnd });
+              entry.closed = !stillUnpaid;
             }
           }
+          sharedBillPaidNotices = Array.from(noticeByBill.values());
           applyBankDelta({ writer: transaction, db, FieldValue, anchorSnap: bankAnchorSnap, ledgerId: `payos_${orderCode}`, entry: bankInEntry });
           transaction.update(paymentRequestRef, {
             status: "PAID",
@@ -958,6 +1020,18 @@ const verifyPaymentHandler = async (req, res) => {
         };
       });
 
+      for (const notice of sharedBillPaidNotices) {
+        if (notice.items.length > 0) {
+          await notifySharedBillEvent({
+            db,
+            groupId: notice.groupId,
+            telegram: createTelegramClient({ token: process.env.TELEGRAM_BOT_TOKEN }),
+            slack,
+            muted: isMuted(),
+            text: billPaidOnlineText(notice.bill, notice.items, notice.closed),
+          }).catch((e) => console.error("[billNotifications] verify notify failed", e));
+        }
+      }
       if (paidContext && paidContext.totalPaid > 0) {
         await db
           .collection("paymentQueue")
@@ -1112,6 +1186,85 @@ apiRoutes.post("/send-match-notification", triggerAuth.requireUser, requireTrigg
   }
 });
 
+const dispatchMatchOpened = async ({ db, groupId, matchId, match, groupData = null, autoAttendedNames = [] }) => {
+  const targets = createGroupTargets({ db, env: process.env });
+  const resolvedGroup = groupData || await (async () => {
+    const groupSnap = await db.collection("groups").doc(groupId).get();
+    return groupSnap.exists ? groupSnap.data() : null;
+  })();
+  const sportEmoji = getGroupEmoji(resolvedGroup);
+  const matchNoun = getMatchNoun(resolvedGroup?.sport);
+  const dateLabel = match?.date ? slack.formatMatchDateOnly(match.date) : "trận mới";
+
+  // Telegram 1-on-1 member notifications.
+  await getMemberNotifier(db)
+    .sendMatchOpened({ groupId, matchId, match, groupData: resolvedGroup })
+    .catch((e) => console.error("[memberNotifier] match-opened failed", e));
+
+  // Slack: A1 — open attendance (must NOT be gated by Web Push subscriber count).
+  const autoAttendSection =
+    autoAttendedNames.length > 0
+      ? `\n\n✅ *Đã tự động điểm danh ${autoAttendedNames.length} người:*\n${autoAttendedNames
+          .map((n) => `   👤 ${n}`)
+          .join("\n")}`
+      : match?.skipAutoAttendance
+        ? "\n\n🚫 _Trận này tắt auto — mọi người tự điểm danh nhé!_"
+        : "";
+
+  const target = await targets.getSlackTarget(groupId);
+  if (target) {
+    slack
+      .sendBlock({
+        headerText: `${sportEmoji} Đã mở điểm danh ${matchNoun.single} mới`,
+        bodyMarkdown: `<!here>\n📅 *${slack.formatMatchDate(match?.date)}*${
+          match?.venueName ? `\n📍 ${match.venueName}` : ""
+        }${autoAttendSection}`,
+        fields: [
+          ...(match?.totalAmount
+            ? [
+                {
+                  title: "💰 Tổng tiền dự kiến",
+                  value: `${slack.formatVnd(match.totalAmount)} VND`,
+                },
+              ]
+            : []),
+          ...(match?.attendanceCloseHours
+            ? [
+                {
+                  title: "⏱️ Giờ đóng cổng",
+                  value: `${match.attendanceCloseHours}h trước giờ bắt đầu`,
+                },
+              ]
+            : []),
+        ],
+        cta: {
+          label: "Điểm danh ngay",
+          url: `${publicUrlFor(groupId, slack.PUBLIC_WEB_URL)}/attendance`,
+          style: "primary",
+        },
+        fallbackText: `${sportEmoji} ${matchNoun.capitalized} mới ${dateLabel} đã mở điểm danh`,
+      }, target)
+      .catch((e) => console.error("[slack] A1 failed", e));
+  }
+
+  // Web Push notifications.
+  const tokens = await collectGroupTokens(groupId);
+  if (tokens.length === 0) {
+    return { successCount: 0, failureCount: 0, invalidTokens: 0, message: "No subscribers" };
+  }
+
+  return sendPushToTokens(tokens, {
+    notification: {
+      title: `${sportEmoji} Đã mở điểm danh ${matchNoun.single}!`,
+      body: `${matchNoun.capitalized} ngày ${dateLabel} đã mở điểm danh. Vào ứng dụng để xác nhận.`,
+    },
+    data: {
+      matchId,
+      type: "attendance_created",
+    },
+  });
+};
+
 apiRoutes.post("/notify/attendance-created", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
   const { matchId } = req.body;
   if (!matchId) {
@@ -1120,7 +1273,6 @@ apiRoutes.post("/notify/attendance-created", triggerAuth.requireUser, requireTri
 
   try {
     const db = admin.firestore();
-    const targets = createGroupTargets({ db, env: process.env });
     const matchSnap = await db.collection("matches").doc(matchId).get();
     if (!matchSnap.exists) {
       return res.status(404).json({ error: "Match not found" });
@@ -1128,9 +1280,6 @@ apiRoutes.post("/notify/attendance-created", triggerAuth.requireUser, requireTri
     const match = matchSnap.data();
     const groupId = groupIdOf(match);
     if (req.body.groupId && req.body.groupId !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
-    const dateLabel = match.date
-      ? slack.formatMatchDateOnly(match.date)
-      : "trận mới";
 
     // --- Auto Attendance Logic ---
     // Skip when match.skipAutoAttendance === true.
@@ -1174,80 +1323,7 @@ apiRoutes.post("/notify/attendance-created", triggerAuth.requireUser, requireTri
     }
     // -----------------------------
 
-    const groupSnap = await db.collection("groups").doc(groupId).get();
-    const groupData = groupSnap.exists ? groupSnap.data() : null;
-    const sportEmoji = getGroupEmoji(groupData);
-    const matchNoun = getMatchNoun(groupData?.sport);
-
-    // Telegram 1-on-1 member notifications (must run before Web Push early return).
-    await getMemberNotifier(db)
-      .sendMatchOpened({ groupId, matchId, match, groupData })
-      .catch((e) => console.error("[memberNotifier] match-opened failed", e));
-
-    const tokens = await collectGroupTokens(groupId);
-    if (tokens.length === 0) {
-      return res.status(200).json({ message: "No subscribers" });
-    }
-
-    const result = await sendPushToTokens(tokens, {
-      notification: {
-        title: `${sportEmoji} Đã mở điểm danh ${matchNoun.single}!`,
-        body: `${matchNoun.capitalized} ngày ${dateLabel} đã mở điểm danh. Vào ứng dụng để xác nhận.`,
-      },
-      data: {
-        matchId,
-        type: "attendance_created",
-      },
-    });
-
-    // Slack: A1 — open attendance
-    const autoAttendSection =
-      autoAttendedNames.length > 0
-        ? `\n\n✅ *Đã tự động điểm danh ${autoAttendedNames.length} người:*\n${autoAttendedNames
-            .map((n) => `   👤 ${n}`)
-            .join("\n")}`
-        : match.skipAutoAttendance
-          ? "\n\n🚫 _Trận này tắt auto — mọi người tự điểm danh nhé!_"
-          : "";
-
-    {
-      const target = await targets.getSlackTarget(groupId);
-      if (target) {
-        slack
-          .sendBlock({
-            headerText: `${sportEmoji} Đã mở điểm danh ${matchNoun.single} mới`,
-            bodyMarkdown: `<!here>\n📅 *${slack.formatMatchDate(match.date)}*${
-              match.venueName ? `\n📍 ${match.venueName}` : ""
-            }${autoAttendSection}`,
-            fields: [
-              ...(match.totalAmount
-                ? [
-                    {
-                      title: "💰 Tổng tiền dự kiến",
-                      value: `${slack.formatVnd(match.totalAmount)} VND`,
-                    },
-                  ]
-                : []),
-              ...(match.attendanceCloseHours
-                ? [
-                    {
-                      title: "⏱️ Giờ đóng cổng",
-                      value: `${match.attendanceCloseHours}h trước giờ bắt đầu`,
-                    },
-                  ]
-                : []),
-            ],
-            cta: {
-              label: "Điểm danh ngay",
-              url: `${publicUrlFor(groupId, slack.PUBLIC_WEB_URL)}/attendance`,
-              style: "primary",
-            },
-            fallbackText: `${sportEmoji} ${matchNoun.capitalized} mới ${dateLabel} đã mở điểm danh`,
-          }, target)
-          .catch((e) => console.error("[slack] A1 failed", e));
-      }
-    }
-
+    const result = await dispatchMatchOpened({ db, groupId, matchId, match, autoAttendedNames });
     res.status(200).json({ success: true, ...result });
   } catch (error) {
     console.error("Error sending attendance-created notification:", error);
@@ -1603,25 +1679,443 @@ apiRoutes.post("/notify/match-published", triggerAuth.requireUser, requireTrigge
   }
 });
 
+apiRoutes.post("/notify/match-updated", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
+  const { matchId, previous = {} } = req.body || {};
+  if (!matchId) return res.status(400).json({ error: "matchId is required" });
+  try {
+    const db = admin.firestore();
+    const targets = createGroupTargets({ db, env: process.env });
+    const matchSnap = await db.collection("matches").doc(matchId).get();
+    if (!matchSnap.exists) return res.status(404).json({ error: "Match not found" });
+    const match = matchSnap.data();
+    const groupId = groupIdOf(match);
+    if (req.body.groupId && req.body.groupId !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
+
+    const oldDate = toMatchDate(previous.date);
+    const newDate = toMatchDate(match.date);
+    const nowMs = Date.now();
+    if (newDate && newDate.getTime() < nowMs && (!oldDate || oldDate.getTime() < nowMs)) {
+      return res.status(200).json({ success: false, skipped: true, reason: "MATCH_DATE_PASSED" });
+    }
+
+    const changeLines = [];
+    const slackChangeLines = [];
+    let shouldResetGateFlags = false;
+
+    const oldMinute = oldDate ? Math.floor(oldDate.getTime() / 60000) : null;
+    const newMinute = newDate ? Math.floor(newDate.getTime() / 60000) : null;
+    if (previous.date !== undefined && oldMinute !== newMinute) {
+      shouldResetGateFlags = true;
+      const oldText = oldDate ? slack.formatMatchDate(oldDate) : "Không rõ";
+      const newText = newDate ? slack.formatMatchDate(newDate) : "Không rõ";
+      changeLines.push(`Ngày/giờ: ${oldText} → ${newText}`);
+      slackChangeLines.push(`📅 *Ngày/giờ:* ~${escapeSlackMrkdwn(oldText)}~ → *${escapeSlackMrkdwn(newText)}*`);
+    }
+
+    const oldVenue = typeof previous.venueName === "string" ? previous.venueName.trim() : "";
+    const newVenue = typeof match.venueName === "string" ? match.venueName.trim() : "";
+    if (previous.venueName !== undefined && oldVenue !== newVenue) {
+      const oldText = oldVenue || "Chưa đặt";
+      const newText = newVenue || "Chưa đặt";
+      changeLines.push(`Sân: ${oldText} → ${newText}`);
+      slackChangeLines.push(`📍 *Sân:* ~${escapeSlackMrkdwn(oldText)}~ → *${escapeSlackMrkdwn(newText)}*`);
+    }
+
+    const oldClose = previous.attendanceCloseHours !== undefined && previous.attendanceCloseHours !== null
+      ? Number(previous.attendanceCloseHours)
+      : null;
+    const newClose = match.attendanceCloseHours !== undefined && match.attendanceCloseHours !== null
+      ? Number(match.attendanceCloseHours)
+      : null;
+    if (previous.attendanceCloseHours !== undefined && oldClose !== newClose) {
+      shouldResetGateFlags = true;
+      changeLines.push(`Giờ đóng cổng: ${oldClose ?? 12}h → ${newClose ?? 12}h trước giờ bắt đầu`);
+      slackChangeLines.push(`🚪 *Giờ đóng cổng:* ${oldClose ?? 12}h → *${newClose ?? 12}h* trước giờ bắt đầu`);
+    }
+
+    if (
+      previous.attendanceReminderOnly !== undefined &&
+      Boolean(previous.attendanceReminderOnly) !== Boolean(match.attendanceReminderOnly)
+    ) {
+      const modeText = match.attendanceReminderOnly
+        ? "Chỉ nhắc chốt sân (cổng vẫn mở)"
+        : "Đóng cổng đúng giờ";
+      changeLines.push(`Chế độ cổng điểm danh: ${modeText}`);
+      slackChangeLines.push(`⚙️ *Chế độ cổng:* ${escapeSlackMrkdwn(modeText)}`);
+    }
+
+    if (changeLines.length === 0) {
+      return res.status(200).json({ success: true, skipped: true, reason: "NO_CHANGES" });
+    }
+
+    if (shouldResetGateFlags) {
+      await matchSnap.ref.update({
+        attendanceWarnedNotified: false,
+        attendanceClosedNotified: false,
+        lastDailyReminderDate: null,
+      }).catch((e) => console.error("[notify/match-updated] reset flags failed", e));
+    }
+
+    const groupSnap = await db.collection("groups").doc(groupId).get();
+    const groupData = groupSnap.exists ? groupSnap.data() : null;
+    const sportEmoji = getGroupEmoji(groupData);
+    const matchNoun = getMatchNoun(groupData?.sport);
+
+    await getMemberNotifier(db)
+      .sendMatchUpdated({ groupId, matchId, match, changeLines, groupData })
+      .catch((e) => console.error("[memberNotifier] match-updated failed", e));
+
+    const target = await targets.getSlackTarget(groupId);
+    if (target) {
+      slack
+        .sendBlock({
+          headerText: `🔄 Thay đổi thông tin ${matchNoun.single}`,
+          bodyMarkdown: `<!here>\n${slackChangeLines.join("\n")}\n\n⚠️ Anh em kiểm tra và cập nhật lại điểm danh nếu cần nhé!`,
+          cta: {
+            label: "Xem điểm danh",
+            url: `${publicUrlFor(groupId, slack.PUBLIC_WEB_URL)}/attendance`,
+            style: "primary",
+          },
+          fallbackText: `${sportEmoji} Đã cập nhật thông tin ${matchNoun.single}: ${changeLines.join("; ")}`,
+        }, target)
+        .catch((e) => console.error("[slack] match-updated failed", e));
+    }
+
+    const tokens = await collectGroupTokens(groupId);
+    const pushResult = tokens.length > 0
+      ? await sendPushToTokens(tokens, {
+          notification: {
+            title: `${sportEmoji} Thay đổi lịch ${matchNoun.single}!`,
+            body: changeLines.join(" · "),
+          },
+          data: { matchId, type: "match_updated" },
+        })
+      : { successCount: 0, failureCount: 0, invalidTokens: 0 };
+
+    res.status(200).json({ success: true, changes: changeLines, resetGateFlags: shouldResetGateFlags, ...pushResult });
+  } catch (error) {
+    console.error("Error sending match-updated notification:", error);
+    res.status(500).json({ error: "Failed to send notification" });
+  }
+});
+
+apiRoutes.post("/notify/match-bill-updated", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
+  const { matchId, changes = [] } = req.body || {};
+  if (!matchId) return res.status(400).json({ error: "matchId is required" });
+  try {
+    const db = admin.firestore();
+    const targets = createGroupTargets({ db, env: process.env });
+    const matchSnap = await db.collection("matches").doc(matchId).get();
+    if (!matchSnap.exists) return res.status(404).json({ error: "Match not found" });
+    const match = matchSnap.data();
+    const groupId = groupIdOf(match);
+    if (req.body.groupId && req.body.groupId !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
+    if (match.status !== "PUBLISHED") {
+      return res.status(200).json({ success: true, skipped: true, reason: "MATCH_NOT_PUBLISHED" });
+    }
+
+    const validChanges = Array.isArray(changes)
+      ? changes.filter((c) => c && typeof c.memberId === "string" && ["added", "changed", "removed"].includes(c.changeType))
+      : [];
+    if (validChanges.length === 0) {
+      return res.status(200).json({ success: true, skipped: true, reason: "NO_CHANGES" });
+    }
+
+    const memberNameMap = new Map();
+    const uniqueIds = [...new Set(validChanges.map((c) => c.memberId))];
+    for (const chunk of chunkArray(uniqueIds, 30)) {
+      const mSnap = await db.collection("members").where(FieldPath.documentId(), "in", chunk).get();
+      mSnap.forEach((m) => {
+        if (groupIdOf(m.data()) === groupId) memberNameMap.set(m.id, m.data().name || "Thành viên");
+      });
+    }
+
+    const groupSnap = await db.collection("groups").doc(groupId).get();
+    const groupData = groupSnap.exists ? groupSnap.data() : null;
+    const matchNoun = getMatchNoun(groupData?.sport);
+    const memberNotifier = getMemberNotifier(db);
+    const slackLines = [];
+
+    for (const c of validChanges) {
+      const name = memberNameMap.get(c.memberId) || "Thành viên";
+      const oldAmt = Number(c.oldAmount) || 0;
+      const newAmt = Number(c.newAmount) || 0;
+      if (c.changeType === "changed" && oldAmt === newAmt) continue;
+      if (c.changeType === "removed") {
+        slackLines.push(`• ❌ *${escapeSlackMrkdwn(name)}*: xóa khỏi bill (trước: ${slack.formatVnd(oldAmt)} VND)`);
+      } else if (c.changeType === "added") {
+        slackLines.push(`• ➕ *${escapeSlackMrkdwn(name)}*: +${slack.formatVnd(newAmt)} VND`);
+      } else {
+        slackLines.push(`• ✏️ *${escapeSlackMrkdwn(name)}*: ${slack.formatVnd(oldAmt)} → *${slack.formatVnd(newAmt)} VND*`);
+      }
+      await memberNotifier
+        .sendMatchBillUpdated({
+          groupId,
+          memberId: c.memberId,
+          memberName: name,
+          match,
+          changeType: c.changeType,
+          oldAmount: oldAmt,
+          newAmount: newAmt,
+          groupData,
+        })
+        .catch((e) => console.error(`[memberNotifier] bill-updated failed for ${c.memberId}`, e));
+    }
+
+    if (slackLines.length === 0) {
+      return res.status(200).json({ success: true, skipped: true, reason: "NO_CHANGES" });
+    }
+
+    const target = await targets.getSlackTarget(groupId);
+    if (target) {
+      slack
+        .sendBlock({
+          headerText: `📝 Cập nhật bill ${matchNoun.single}`,
+          bodyMarkdown: `📅 *${slack.formatMatchDate(match.date)}*\n\n${slackLines.slice(0, 30).join("\n")}${
+            slackLines.length > 30 ? `\n_...và ${slackLines.length - 30} thay đổi khác_` : ""
+          }`,
+          cta: {
+            label: "Kiểm tra bill",
+            url: `${publicUrlFor(groupId, slack.PUBLIC_WEB_URL)}/pay`,
+            style: "primary",
+          },
+          fallbackText: `Đã cập nhật bill ${matchNoun.single} ${slack.formatMatchDateOnly(match.date)}`,
+        }, target)
+        .catch((e) => console.error("[slack] match-bill-updated failed", e));
+    }
+
+    const tokens = await collectGroupTokens(groupId);
+    const pushResult = tokens.length > 0
+      ? await sendPushToTokens(tokens, {
+          notification: {
+            title: `📝 Bill ${matchNoun.single} đã điều chỉnh`,
+            body: `Có ${slackLines.length} khoản thay đổi cho ${matchNoun.single} ngày ${slack.formatMatchDateOnly(match.date)}.`,
+          },
+          data: { matchId, type: "match_bill_updated" },
+        })
+      : { successCount: 0, failureCount: 0, invalidTokens: 0 };
+
+    res.status(200).json({ success: true, updatedCount: slackLines.length, ...pushResult });
+  } catch (error) {
+    console.error("Error sending match-bill-updated notification:", error);
+    res.status(500).json({ error: "Failed to send notification" });
+  }
+});
+
+apiRoutes.post("/notify/attendance-admin-changed", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
+  const { matchId, memberId, action } = req.body || {};
+  if (!matchId || !memberId || !["added", "removed"].includes(action)) {
+    return res.status(400).json({ error: "matchId, memberId, and action (added|removed) are required" });
+  }
+  try {
+    const db = admin.firestore();
+    const targets = createGroupTargets({ db, env: process.env });
+    const [matchSnap, memberSnap] = await Promise.all([
+      db.collection("matches").doc(matchId).get(),
+      db.collection("members").doc(memberId).get(),
+    ]);
+    if (!matchSnap.exists) return res.status(404).json({ error: "Match not found" });
+    if (!memberSnap.exists) return res.status(404).json({ error: "Member not found" });
+    const match = matchSnap.data();
+    const groupId = groupIdOf(match);
+    if (req.body.groupId && req.body.groupId !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
+    if (groupIdOf(memberSnap.data()) !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
+
+    const matchDateObj = toMatchDate(match.date);
+    if (matchDateObj && matchDateObj.getTime() < Date.now()) {
+      return res.status(200).json({ success: false, skipped: true, reason: "MATCH_DATE_PASSED" });
+    }
+
+    const memberName = memberSnap.data().name || "Thành viên";
+    const groupSnap = await db.collection("groups").doc(groupId).get();
+    const groupData = groupSnap.exists ? groupSnap.data() : null;
+    const matchNoun = getMatchNoun(groupData?.sport);
+
+    await getMemberNotifier(db)
+      .sendAttendanceAdminChanged({ groupId, memberId, memberName, match, action, groupData })
+      .catch((e) => console.error("[memberNotifier] attendance-admin-changed failed", e));
+
+    const target = await targets.getSlackTarget(groupId);
+    if (target) {
+      const isAdded = action === "added";
+      slack
+        .sendBlock({
+          headerText: isAdded ? "✅ Admin đã thêm điểm danh" : "⚠️ Admin đã hủy điểm danh",
+          bodyMarkdown: `📅 ${matchNoun.capitalized} *${slack.formatMatchDate(match.date)}*\n👤 *${escapeSlackMrkdwn(memberName)}* đã được quản trị viên ${isAdded ? "thêm vào" : "xóa khỏi"} danh sách tham gia.`,
+          fallbackText: `Admin đã ${isAdded ? "thêm" : "hủy"} điểm danh của ${memberName}`,
+        }, target)
+        .catch((e) => console.error("[slack] attendance-admin-changed failed", e));
+    }
+
+    res.status(200).json({ success: true });
+  } catch (error) {
+    console.error("Error sending attendance-admin-changed notification:", error);
+    res.status(500).json({ error: "Failed to send notification" });
+  }
+});
+
+apiRoutes.post("/notify/match-unpublished", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
+  const { matchId } = req.body || {};
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) : "";
+  if (!matchId) return res.status(400).json({ error: "matchId is required" });
+  try {
+    const db = admin.firestore();
+    const targets = createGroupTargets({ db, env: process.env });
+    const matchSnap = await db.collection("matches").doc(matchId).get();
+    if (!matchSnap.exists) return res.status(404).json({ error: "Match not found" });
+    const match = matchSnap.data();
+    const groupId = groupIdOf(match);
+    if (req.body.groupId && req.body.groupId !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
+
+    const groupSnap = await db.collection("groups").doc(groupId).get();
+    const groupData = groupSnap.exists ? groupSnap.data() : null;
+    const matchNoun = getMatchNoun(groupData?.sport);
+
+    await getMemberNotifier(db)
+      .sendMatchUnpublished({ groupId, match, groupData, reason })
+      .catch((e) => console.error("[memberNotifier] match-unpublished failed", e));
+
+    const target = await targets.getSlackTarget(groupId);
+    if (target) {
+      slack
+        .sendBlock({
+          headerText: `🔒 Tạm ẩn bill ${matchNoun.single}`,
+          bodyMarkdown: `<!here>\n📅 *${slack.formatMatchDate(match.date)}*${reason ? `\n📝 *Lý do:* ${escapeSlackMrkdwn(reason)}` : ""}\n\nBill tạm ẩn để quản trị viên điều chỉnh. Anh em chờ thông báo mới trước khi chuyển khoản nhé.`,
+          fallbackText: `Tạm ẩn bill ${matchNoun.single} ${slack.formatMatchDateOnly(match.date)}`,
+        }, target)
+        .catch((e) => console.error("[slack] match-unpublished failed", e));
+    }
+
+    const tokens = await collectGroupTokens(groupId);
+    const pushResult = tokens.length > 0
+      ? await sendPushToTokens(tokens, {
+          notification: {
+            title: `🔒 Tạm ẩn bill ${matchNoun.single}`,
+            body: `Bill ${matchNoun.single} ${slack.formatMatchDateOnly(match.date)} đang được điều chỉnh. Vui lòng chờ thông báo mới.`,
+          },
+          data: { matchId, type: "match_unpublished" },
+        })
+      : { successCount: 0, failureCount: 0, invalidTokens: 0 };
+
+    res.status(200).json({ success: true, ...pushResult });
+  } catch (error) {
+    console.error("Error sending match-unpublished notification:", error);
+    res.status(500).json({ error: "Failed to send notification" });
+  }
+});
+
+apiRoutes.post("/notify/share-updated", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
+  const { matchId, memberId, status, amount = 0 } = req.body || {};
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) : "";
+  if (!matchId || !memberId || !["PAID", "PENDING"].includes(status)) {
+    return res.status(400).json({ error: "matchId, memberId, and status (PAID|PENDING) are required" });
+  }
+  try {
+    const db = admin.firestore();
+    const targets = createGroupTargets({ db, env: process.env });
+    const [matchSnap, memberSnap] = await Promise.all([
+      db.collection("matches").doc(matchId).get(),
+      db.collection("members").doc(memberId).get(),
+    ]);
+    if (!matchSnap.exists) return res.status(404).json({ error: "Match not found" });
+    if (!memberSnap.exists) return res.status(404).json({ error: "Member not found" });
+    const match = matchSnap.data();
+    const groupId = groupIdOf(match);
+    if (req.body.groupId && req.body.groupId !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
+    if (groupIdOf(memberSnap.data()) !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
+
+    const memberName = memberSnap.data().name || "Thành viên";
+    const groupSnap = await db.collection("groups").doc(groupId).get();
+    const groupData = groupSnap.exists ? groupSnap.data() : null;
+    const numericAmount = Number(amount) || 0;
+
+    await getMemberNotifier(db)
+      .sendShareStatusChanged({
+        groupId,
+        memberId,
+        memberName,
+        match,
+        status,
+        amount: numericAmount,
+        reason,
+        groupData,
+      })
+      .catch((e) => console.error("[memberNotifier] share-updated failed", e));
+
+    if (status === "PAID" && numericAmount > 0) {
+      await db
+        .collection("paymentQueue")
+        .add({
+          groupId,
+          memberId,
+          memberName,
+          totalPaid: numericAmount,
+          affectedMatchIds: [matchId],
+          enqueuedAt: FieldValue.serverTimestamp(),
+        })
+        .catch((e) => console.error("[slack] Queueing manual payment failed", e));
+    } else if (status === "PENDING") {
+      const target = await targets.getSlackTarget(groupId);
+      if (target) {
+        slack
+          .sendBlock({
+            headerText: "⚠️ Hoàn tác xác nhận thanh toán",
+            bodyMarkdown: `📅 Trận *${slack.formatMatchDate(match.date)}*\n👤 *${escapeSlackMrkdwn(memberName)}*: *${slack.formatVnd(numericAmount)} VND* → *CHƯA TRẢ*${
+              reason ? `\n📝 *Lý do:* ${escapeSlackMrkdwn(reason)}` : ""
+            }`,
+            fallbackText: `Hoàn tác thanh toán của ${memberName} (${slack.formatVnd(numericAmount)} VND)`,
+          }, target)
+          .catch((e) => console.error("[slack] share-reverted failed", e));
+      }
+    }
+
+    res.status(200).json({ success: true });
+  } catch (error) {
+    console.error("Error sending share-updated notification:", error);
+    res.status(500).json({ error: "Failed to send notification" });
+  }
+});
+
 apiRoutes.post("/notify/manual", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
-  const { title, body } = req.body;
+  const { title, body, sendSlack = false, sendTelegram = false } = req.body || {};
   const groupId = req.body.groupId || DEFAULT_GROUP_ID;
   if (!title || !body) {
     return res.status(400).json({ error: "title and body are required" });
   }
   try {
+    const db = admin.firestore();
+    const targets = createGroupTargets({ db, env: process.env });
     const tokens = await collectGroupTokens(groupId);
-    if (tokens.length === 0) {
-      return res.status(200).json({ message: "No subscribers" });
+    const pushResult = tokens.length > 0
+      ? await sendPushToTokens(tokens, {
+          notification: {
+            title,
+            body,
+          },
+          data: { type: "manual_broadcast" },
+        })
+      : { successCount: 0, failureCount: 0, invalidTokens: 0 };
+
+    if (sendSlack) {
+      const target = await targets.getSlackTarget(groupId);
+      if (target) {
+        await slack
+          .sendBlock({
+            headerText: `📢 ${String(title).trim()}`,
+            bodyMarkdown: `<!here>\n${escapeSlackMrkdwn(String(body).trim())}`,
+            fallbackText: `${String(title).trim()}: ${String(body).trim()}`,
+          }, target)
+          .catch((e) => console.error("[slack] manual broadcast failed", e));
+      }
     }
-    const result = await sendPushToTokens(tokens, {
-      notification: {
-        title,
-        body,
-      },
-      data: { type: "manual_broadcast" },
-    });
-    res.status(200).json({ success: true, ...result });
+
+    if (sendTelegram) {
+      await getMemberNotifier(db)
+        .sendManualBroadcast({ groupId, title, body })
+        .catch((e) => console.error("[memberNotifier] manual broadcast failed", e));
+    }
+
+    res.status(200).json({ success: true, ...pushResult });
   } catch (error) {
     console.error("Error sending manual notification:", error);
     res.status(500).json({ error: "Failed to send notification" });
@@ -1927,10 +2421,24 @@ apiRoutes.use("/public", createPublicRouter({ db: admin.firestore(), auth: admin
   onMemberAction: (params) => recordMemberAction({ db: admin.firestore(), ...params }),
 }));
 apiRoutes.use(createAccountRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
-apiRoutes.use("/groups", createBillRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
+apiRoutes.use("/groups", createBillRouter({
+  db: admin.firestore(),
+  auth: admin.auth(),
+  FieldValue,
+  telegram: createTelegramClient({ token: process.env.TELEGRAM_BOT_TOKEN }),
+  slack,
+  isMuted,
+}));
 apiRoutes.use(createTelegramRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use(createMemberNotifyRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
-apiRoutes.use("/groups", createGroupRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue, slack }));
+apiRoutes.use("/groups", createGroupRouter({
+  db: admin.firestore(),
+  auth: admin.auth(),
+  FieldValue,
+  slack,
+  onMatchOpened: ({ groupId, matchId, match, groupData }) =>
+    dispatchMatchOpened({ db: admin.firestore(), groupId, matchId, match, groupData }),
+}));
 // Run verifyPaymentHandler in-process and capture its response (used by PayOS reconcile "record").
 const recordPayosPayment = (orderCode) => new Promise((resolve) => {
   const res = {
@@ -2091,6 +2599,40 @@ exports.checkAttendanceClose = onSchedule(
             : `${remainingMin} phút`;
 
         const isReminderOnly = Boolean(data.attendanceReminderOnly);
+        const notAttSnapA3 = await db
+          .collection("matches")
+          .doc(matchId)
+          .collection("not_attending")
+          .get();
+        const excludedA3 = new Set([
+          ...attSnap.docs.map((d) => d.id),
+          ...notAttSnapA3.docs.map((d) => d.id),
+        ]);
+        const closingLabel = slack.formatTimestamp(closing);
+        await getMemberNotifier(db)
+          .sendMatchClosingSoon({
+            groupId,
+            match: data,
+            groupData,
+            excludedMemberIds: excludedA3,
+            remainingLabel,
+            closingLabel,
+            attendingCount: attCount,
+            isReminderOnly,
+          })
+          .catch((e) => console.error("[memberNotifier] A3 failed", e));
+
+        const a3Tokens = await collectGroupTokens(groupId);
+        if (a3Tokens.length > 0) {
+          await sendPushToTokens(a3Tokens, {
+            notification: {
+              title: isReminderOnly ? "⏰ Sắp đến mốc chốt sân" : "⏰ Sắp đóng cổng điểm danh",
+              body: `${matchNoun.capitalized} ${slack.formatMatchDateOnly(data.date)} — còn ${remainingLabel} (${attCount} người đã điểm danh).`,
+            },
+            data: { matchId, type: "attendance_closing_soon" },
+          }).catch((e) => console.error("[push] A3 failed", e));
+        }
+
         {
           const target = await targets.getSlackTarget(groupId);
           if (target) {
@@ -2102,10 +2644,10 @@ exports.checkAttendanceClose = onSchedule(
                 bodyMarkdown: isReminderOnly
                   ? `<!channel>\n📅 ${matchNoun.capitalized} *${slack.formatMatchDate(data.date)}*${
                       data.venueName ? `\n📍 ${data.venueName}` : ""
-                    }\n\n📋 Mốc nhắc chốt lúc *${slack.formatTimestamp(closing)}* — ⏳ còn *${remainingLabel}*\n👥 Hiện đã có *${attCount} người* điểm danh.\n\n🏃 Ai chưa điểm danh vào cập nhật sớm để chốt số lượng sân nhé! (Cổng điểm danh vẫn mở sau mốc này)`
+                    }\n\n📋 Mốc nhắc chốt lúc *${closingLabel}* — ⏳ còn *${remainingLabel}*\n👥 Hiện đã có *${attCount} người* điểm danh.\n\n🏃 Ai chưa điểm danh vào cập nhật sớm để chốt số lượng sân nhé! (Cổng điểm danh vẫn mở sau mốc này)`
                   : `<!channel>\n📅 ${matchNoun.capitalized} *${slack.formatMatchDate(data.date)}*${
                       data.venueName ? `\n📍 ${data.venueName}` : ""
-                    }\n\n🚪 Cổng đóng lúc *${slack.formatTimestamp(closing)}* — ⏳ còn *${remainingLabel}*\n👥 Hiện đã có *${attCount} người* điểm danh.\n\n🏃 Ai chưa điểm danh thì vào nhanh nhé!`,
+                    }\n\n🚪 Cổng đóng lúc *${closingLabel}* — ⏳ còn *${remainingLabel}*\n👥 Hiện đã có *${attCount} người* điểm danh.\n\n🏃 Ai chưa điểm danh thì vào nhanh nhé!`,
                 cta: {
                   label: "Điểm danh ngay",
                   url: `${publicUrlFor(groupId, slack.PUBLIC_WEB_URL)}/attendance`,
@@ -2143,6 +2685,28 @@ exports.checkAttendanceClose = onSchedule(
         );
 
         const isReminderOnly = Boolean(data.attendanceReminderOnly);
+        await getMemberNotifier(db)
+          .sendMatchClosed({
+            groupId,
+            match: data,
+            groupData,
+            attendingCount: attSnap.size,
+            notAttendingCount: notAttSnap.size,
+            isReminderOnly,
+          })
+          .catch((e) => console.error("[memberNotifier] A4 failed", e));
+
+        const a4Tokens = await collectGroupTokens(groupId);
+        if (a4Tokens.length > 0) {
+          await sendPushToTokens(a4Tokens, {
+            notification: {
+              title: isReminderOnly ? "📋 Mốc chốt sân" : "🔒 Đã đóng điểm danh",
+              body: `${matchNoun.capitalized} ${slack.formatMatchDateOnly(data.date)}: ${attSnap.size} người tham gia.`,
+            },
+            data: { matchId, type: "attendance_closed" },
+          }).catch((e) => console.error("[push] A4 failed", e));
+        }
+
         {
           const target = await targets.getSlackTarget(groupId);
           if (target) {

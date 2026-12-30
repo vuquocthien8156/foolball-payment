@@ -2,6 +2,8 @@
 
 ## Current group platform work
 
+Notification coverage across all fronts: [Notification coverage v1](notification-coverage-v1.md) (2026-12-30) closes silent-change gaps for match reschedules/updates, published bill edits, admin attendance overrides, manual payment/revert, attendance close alerts, manual schedule runs, shared bill voids/reversals/PayOS payments, `/notify/manual` group scoping, and Telegram modal event lists.
+
 Member accounts, unified login & invite links: [Member accounts and login v1](member-accounts-and-login-v1.md) (2026-12-30) adds username/email unified login, random 8-char temp password + forced first-login change, 1-time invite links, delegated Group Manager account controls, `/me` portal, and dual-audit pay-on-behalf history.
 
 Member Telegram 1-on-1 notifications: [Member Telegram notifications v1](member-telegram-notifications-v1.md) (2026-12-29) adds self-registered Telegram DMs for sports matches (debt reminders, match opened/reminder/cancelled) with a channel-agnostic schema ready for Facebook Messenger v2.

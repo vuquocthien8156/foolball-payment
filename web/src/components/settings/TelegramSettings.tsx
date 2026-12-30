@@ -369,6 +369,18 @@ export function TelegramSettings({ groupId }: { groupId: string }): JSX.Element 
                   </div>
                 </div>
 
+                {/* Collapsible Event Summary */}
+                <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
+                  <p className="mb-1.5 font-semibold text-foreground">Các thông báo tự động gửi vào nhóm:</p>
+                  <ul className="list-disc space-y-1 pl-4">
+                    <li><strong>Khoản thu mới</strong> (kèm nợ cũ chưa trả)</li>
+                    <li><strong>Nhắc đến hạn & quá hạn 3 ngày</strong> (khi bật chế độ Nhắc nhở đầy đủ)</li>
+                    <li><strong>Hủy khoản thu sai</strong> (kèm lý do để thành viên không chuyển nhầm)</li>
+                    <li><strong>Xác nhận / Hoàn tác thanh toán</strong> khi quản trị viên cập nhật</li>
+                    <li><strong>Thanh toán online PayOS</strong> (tự động báo khi tiền về & khi thu đủ)</li>
+                  </ul>
+                </div>
+
                 {/* Advanced Topic */}
                 <details className="text-xs text-muted-foreground">
                   <summary className="cursor-pointer font-medium hover:text-foreground">Tùy chọn nâng cao (Topic / Chủ đề Telegram)</summary>

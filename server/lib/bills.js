@@ -1,5 +1,12 @@
 const { groupKindOf, groupIdOf, isValidGroupId } = require("./groups");
-const { enqueueBillNotifications, reminderText, localDate } = require("./billNotifications");
+const {
+  enqueueBillNotifications,
+  reminderText,
+  localDate,
+  billVoidedText,
+  billPaymentEventText,
+  notifySharedBillEvent,
+} = require("./billNotifications");
 
 const reject = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const validId = (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
@@ -121,7 +128,7 @@ function billSummary(allocations) {
   return { payerContribution: sum("covered_by_payer"), expectedReimbursements: confirmedReimbursements + outstanding, confirmedReimbursements, outstanding };
 }
 
-function createBillService({ db, FieldValue, now = () => new Date() }) {
+function createBillService({ db, FieldValue, now = () => new Date(), telegram = null, slack = null, isMuted = () => false }) {
   const groupRef = (gid) => db.collection("groups").doc(gid);
   const billRef = (gid, bid) => {
     if (!isValidGroupId(gid) || !validId(bid)) reject(400, "INVALID_BILL_ID");
@@ -265,7 +272,7 @@ function createBillService({ db, FieldValue, now = () => new Date() }) {
     const ref = billRef(groupId, billId);
     const allocationRef = ref.collection("allocations").doc(memberId);
     const eventRef = ref.collection("events").doc(`payment_${requestId}`);
-    return db.runTransaction(async (tx) => {
+    const result = await db.runTransaction(async (tx) => {
       const [group, bill, allocation, priorEvent] = await tx.getAll(groupRef(groupId), ref, allocationRef, eventRef);
       checkGroup(group);
       if (!bill.exists || !allocation.exists) reject(404, "ALLOCATION_NOT_FOUND");
@@ -283,8 +290,31 @@ function createBillService({ db, FieldValue, now = () => new Date() }) {
       tx.update(allocationRef, { state: nextState, paidAt: action === "confirm" ? timestamp : null, paymentEventId: eventRef.id });
       tx.update(ref, { state: stillUnpaid ? "open" : "closed", updatedAt: timestamp });
       tx.set(eventRef, { type: action, memberId, actorUid, amountVnd: data.amountVnd, method: "manual_bank_transfer", note: note.trim(), transferReference: transferReference.trim(), createdAt: timestamp });
-      return { duplicate: false };
+      return {
+        duplicate: false,
+        notify: {
+          bill: bill.data(),
+          memberName: data.name || memberId,
+          amountVnd: data.amountVnd,
+        },
+      };
     });
+    if (!result.duplicate && result.notify && (telegram || slack)) {
+      await notifySharedBillEvent({
+        db,
+        groupId,
+        telegram,
+        slack,
+        muted: Boolean(isMuted()),
+        text: billPaymentEventText(result.notify.bill, {
+          memberName: result.notify.memberName,
+          amountVnd: result.notify.amountVnd,
+          action,
+          note,
+        }),
+      }).catch((err) => console.error("[bills] payment notify failed:", err?.message || err));
+    }
+    return { duplicate: result.duplicate };
   }
 
   async function list(gid) {
@@ -377,7 +407,7 @@ function createBillService({ db, FieldValue, now = () => new Date() }) {
   async function voidBill(gid, bid, actorUid, reason) {
     if (typeof reason !== "string" || !reason.trim() || reason.length > 500) reject(400, "VOID_REASON_REQUIRED");
     const ref = billRef(gid, bid);
-    return db.runTransaction(async (tx) => {
+    const result = await db.runTransaction(async (tx) => {
       const [group, bill] = await tx.getAll(groupRef(gid), ref);
       checkGroup(group);
       if (!bill.exists) reject(404, "BILL_NOT_FOUND");
@@ -386,8 +416,19 @@ function createBillService({ db, FieldValue, now = () => new Date() }) {
       if (allocations.docs.some((allocation) => allocation.data().state === "paid")) reject(409, "PAYMENTS_REQUIRE_CORRECTION");
       tx.update(ref, { state: "voided", voidReason: reason.trim(), updatedAt: FieldValue.serverTimestamp() });
       tx.set(ref.collection("events").doc("voided"), { type: "voided", actorUid, note: reason.trim(), amountVnd: bill.data().amountVnd, createdAt: FieldValue.serverTimestamp() });
-      return { duplicate: false };
+      return { duplicate: false, billData: bill.data() };
     });
+    if (!result.duplicate && result.billData && (telegram || slack)) {
+      await notifySharedBillEvent({
+        db,
+        groupId: gid,
+        telegram,
+        slack,
+        muted: Boolean(isMuted()),
+        text: billVoidedText(result.billData, reason),
+      }).catch((err) => console.error("[bills] void notify failed:", err?.message || err));
+    }
+    return { duplicate: result.duplicate };
   }
 
   async function settleTier1Payout({ groupId, billId, actorUid, reference = "", note = "" }) {

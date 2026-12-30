@@ -489,10 +489,31 @@ export function MemberNotifyDialog({
                   </tr>
                   <tr>
                     <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtUpdate")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenUpdate")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoAll")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
                       {t("portal.notifyEvtRemind")}
                     </td>
                     <td className="py-1.5 pr-2">{t("portal.notifyWhenRemind")}</td>
                     <td className="py-1.5">{t("portal.notifyWhoUnresponded")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtClose")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenClose")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoClose")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtAdminAtt")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenAdminAtt")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoAffected")}</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
@@ -507,6 +528,20 @@ export function MemberNotifyDialog({
                     </td>
                     <td className="py-1.5 pr-2">{t("portal.notifyWhenBill")}</td>
                     <td className="py-1.5">{t("portal.notifyWhoOwes")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtBillUpdate")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenBillUpdate")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoAffected")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtPayUpdate")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenPayUpdate")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoAffected")}</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 pr-2 font-medium whitespace-nowrap">

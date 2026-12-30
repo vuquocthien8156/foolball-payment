@@ -234,4 +234,93 @@ async function deliverBillNotifications({ db, FieldValue, telegram, slack, now =
   return { sent };
 }
 
-module.exports = { enqueueBillNotifications, ensureBillNotifications, reminderText, deliverBillNotifications, queueCatchupSummary, localDate, atHour };
+function billVoidedText(bill, reason = "") {
+  const cleanReason = typeof reason === "string" ? reason.trim() : "";
+  const lines = [
+    `❌ ĐÃ HỦY KHOẢN THU: ${bill?.title || "Khoản thu"}`,
+    ...(bill?.billingDate ? [`📅 Kỳ: ${formatDateLabel(bill.billingDate)}`] : []),
+    ...(cleanReason ? [`📝 Lý do: ${cleanReason}`] : []),
+    "",
+    "Vui lòng không chuyển khoản cho khoản thu này.",
+  ];
+  return lines.join("\n");
+}
+
+function billPaymentEventText(bill, { memberName = "", amountVnd = 0, action, note = "" }) {
+  const amountStr = Number(amountVnd || 0).toLocaleString("vi-VN");
+  const cleanNote = typeof note === "string" ? note.trim() : "";
+  if (action === "reverse") {
+    return [
+      `⚠️ HOÀN TÁC XÁC NHẬN THANH TOÁN`,
+      `📋 ${bill?.title || "Khoản thu"}`,
+      `👤 ${memberName || "Thành viên"}: ${amountStr} VND → CHƯA TRẢ`,
+      ...(cleanNote ? [`📝 Lý do: ${cleanNote}`] : []),
+    ].join("\n");
+  }
+  return [
+    `✅ ĐÃ XÁC NHẬN THANH TOÁN`,
+    `📋 ${bill?.title || "Khoản thu"}`,
+    `👤 ${memberName || "Thành viên"}: ${amountStr} VND`,
+    ...(cleanNote ? [`📝 Ghi chú: ${cleanNote}`] : []),
+  ].join("\n");
+}
+
+function billPaidOnlineText(bill, items = [], closed = false) {
+  const total = items.reduce((s, it) => s + (Number(it.amountVnd) || 0), 0);
+  const lines = [
+    `💳 THANH TOÁN ONLINE THÀNH CÔNG`,
+    `📋 ${bill?.title || "Khoản thu"}`,
+    ...items.map((it) => `• ${it.name || "Thành viên"}: ${(Number(it.amountVnd) || 0).toLocaleString("vi-VN")} VND`),
+    `💰 Tổng: ${total.toLocaleString("vi-VN")} VND`,
+    ...(closed ? ["", "🎉 Khoản thu này đã thu đủ!"] : []),
+  ];
+  return lines.join("\n");
+}
+
+async function notifySharedBillEvent({ db, groupId, telegram = null, slack = null, text, muted = false }) {
+  if (muted || !groupId || !text) return { sent: 0, skipped: true };
+  let sent = 0;
+  try {
+    const [groupSnap, tgSnap, slackSnap] = await Promise.all([
+      db.doc(`groups/${groupId}`).get(),
+      db.doc(`groups/${groupId}/settings/telegram`).get(),
+      db.doc(`groups/${groupId}/settings/slack`).get(),
+    ]);
+    if (!groupSnap.exists || groupSnap.data().status !== "active") return { sent: 0, skipped: true };
+    const tg = tgSnap.data();
+    if (tg?.enabled && tg?.chatId && telegram?.configured && typeof telegram.send === "function") {
+      try {
+        const res = await telegram.send({ chatId: tg.chatId, topicId: tg.topicId, text });
+        if (res?.ok) sent += 1;
+      } catch (err) {
+        console.error("[billNotifications] telegram event failed:", err?.message || err);
+      }
+    }
+    const sl = slackSnap.data();
+    if (sl?.enabled && sl?.channelId && slack && typeof slack.postToSlackDetailed === "function") {
+      try {
+        const res = await slack.postToSlackDetailed({ text }, { channelId: sl.channelId });
+        if (res?.ok) sent += 1;
+      } catch (err) {
+        console.error("[billNotifications] slack event failed:", err?.message || err);
+      }
+    }
+  } catch (err) {
+    console.error("[billNotifications] notifySharedBillEvent failed:", err?.message || err);
+  }
+  return { sent, skipped: false };
+}
+
+module.exports = {
+  enqueueBillNotifications,
+  ensureBillNotifications,
+  reminderText,
+  deliverBillNotifications,
+  queueCatchupSummary,
+  localDate,
+  atHour,
+  billVoidedText,
+  billPaymentEventText,
+  billPaidOnlineText,
+  notifySharedBillEvent,
+};

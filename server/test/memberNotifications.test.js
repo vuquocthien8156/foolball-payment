@@ -812,3 +812,117 @@ test("multi-member /start mem_<token>, partial conflict, and Telegram commands",
   assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, null);
   assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.chatId, null);
 });
+
+test("memberNotifier formats match-updated, closingSoon, adminAttendance, billUpdated, shareStatus, and manualBroadcast", async () => {
+  const sent = [];
+  const { db } = createFakeDb({
+    "groups/team-a": { name: "FC Test", sport: "football", kind: "sports", status: "active" },
+    "memberNotificationSubs/team-a_m1": {
+      groupId: "team-a",
+      memberId: "m1",
+      events: { match: true, debt: true },
+      telegram: { chatId: "111", enabled: true },
+    },
+    "memberNotificationSubs/team-a_m2": {
+      groupId: "team-a",
+      memberId: "m2",
+      events: { match: true, debt: true },
+      telegram: { chatId: "222", enabled: true },
+    },
+  });
+  const notifier = createMemberNotifier({
+    db,
+    FieldValue: { serverTimestamp: () => "SERVER_TS" },
+    telegramClient: {
+      configured: true,
+      sendDirect: async ({ chatId, text }) => {
+        sent.push({ chatId, text });
+        return { ok: true };
+      },
+    },
+  });
+  const match = { date: new Date("2026-12-30T12:00:00Z"), venueName: "Sân Mỹ Đình" };
+
+  await notifier.sendMatchUpdated({ groupId: "team-a", match, changeLines: ["Ngày/giờ: A → B"] });
+  assert.equal(sent.length, 2);
+  assert.ok(sent[0].text.includes("CẬP NHẬT LỊCH"));
+
+  sent.length = 0;
+  await notifier.sendMatchClosingSoon({
+    groupId: "team-a",
+    match,
+    excludedMemberIds: new Set(["m1"]),
+    remainingLabel: "2h",
+    closingLabel: "18:00",
+    attendingCount: 10,
+  });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, "222");
+
+  sent.length = 0;
+  await notifier.sendAttendanceAdminChanged({
+    groupId: "team-a",
+    memberId: "m1",
+    memberName: "An",
+    match,
+    action: "removed",
+  });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, "111");
+  assert.ok(sent[0].text.includes("HỦY ĐIỂM DANH"));
+
+  sent.length = 0;
+  await notifier.sendMatchBillUpdated({
+    groupId: "team-a",
+    memberId: "m1",
+    memberName: "An",
+    match,
+    changeType: "changed",
+    oldAmount: 100000,
+    newAmount: 120000,
+  });
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].text.includes("100.000") && sent[0].text.includes("120.000"));
+
+  sent.length = 0;
+  await notifier.sendShareStatusChanged({
+    groupId: "team-a",
+    memberId: "m1",
+    memberName: "An",
+    match,
+    status: "PENDING",
+    amount: 120000,
+    reason: "Chuyển nhầm",
+  });
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].text.includes("HOÀN TÁC THANH TOÁN") && sent[0].text.includes("Chuyển nhầm"));
+
+  sent.length = 0;
+  await notifier.sendManualBroadcast({ groupId: "team-a", title: "Nghỉ lễ", body: "Hẹn tuần sau" });
+  assert.equal(sent.length, 2);
+  assert.ok(sent[0].text.includes("Hẹn tuần sau"));
+});
+
+test("notifySharedBillEvent sends void and payment event notices to enabled Telegram and Slack", async () => {
+  const { notifySharedBillEvent, billVoidedText, billPaymentEventText, billPaidOnlineText } = require("../lib/billNotifications");
+  const { db } = createFakeDb({
+    "groups/netflix": { name: "Netflix", kind: "shared_bills", status: "active" },
+    "groups/netflix/settings/telegram": { enabled: true, chatId: "-100123" },
+    "groups/netflix/settings/slack": { enabled: true, channelId: "C123456789" },
+  });
+  const sentTg = [];
+  const sentSlack = [];
+  const res = await notifySharedBillEvent({
+    db,
+    groupId: "netflix",
+    telegram: { configured: true, send: async (p) => { sentTg.push(p); return { ok: true }; } },
+    slack: { postToSlackDetailed: async (p, t) => { sentSlack.push({ p, t }); return { ok: true }; } },
+    text: billVoidedText({ title: "Netflix T12", billingDate: "2026-12-01" }, "Nhập nhầm số tiền"),
+  });
+  assert.equal(res.sent, 2);
+  assert.equal(sentTg[0].chatId, "-100123");
+  assert.ok(sentTg[0].text.includes("ĐÃ HỦY KHOẢN THU") && sentTg[0].text.includes("Nhập nhầm số tiền"));
+  assert.equal(sentSlack[0].t.channelId, "C123456789");
+  assert.ok(billPaymentEventText({ title: "Netflix" }, { memberName: "An", amountVnd: 50000, action: "reverse", note: "Sai GD" }).includes("CHƯA TRẢ"));
+  assert.ok(billPaidOnlineText({ title: "Netflix" }, [{ name: "An", amountVnd: 50000 }], true).includes("thu đủ"));
+});

@@ -5,10 +5,12 @@ import { DollarSign, Users, TrendingUp, Loader2, Trophy, Star } from "lucide-rea
 import { collection, query, onSnapshot, getDocs, Timestamp, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { postApiJson } from "@/lib/api";
+import { useGroup } from "@/contexts/GroupContext";
 
 type TimeFilter = "all" | "week" | "month";
 
@@ -21,11 +23,14 @@ interface StatData {
 const MIN_MVP_VOTES = 2;
 
 const Dashboard = () => {
+  const { groupId } = useGroup();
   const [stats, setStats] = useState<StatData>({ topPayers: [], topRated: [], topMvps: [] });
   const [isLoading, setIsLoading] = useState(true);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [notifyTitle, setNotifyTitle] = useState("Thông báo từ admin");
   const [notifyBody, setNotifyBody] = useState("");
+  const [sendSlack, setSendSlack] = useState(false);
+  const [sendTelegram, setSendTelegram] = useState(false);
   const [isSendingNotify, setIsSendingNotify] = useState(false);
 
   useEffect(() => {
@@ -157,12 +162,15 @@ const Dashboard = () => {
     setIsSendingNotify(true);
     try {
       await postApiJson("/notify/manual", {
+        groupId,
         title: notifyTitle.trim() || "Thông báo",
         body: notifyBody.trim(),
+        sendSlack,
+        sendTelegram,
       });
       toast({
         title: "Đã gửi thông báo",
-        description: "Thông báo đã được push tới tất cả thành viên có đăng ký.",
+        description: "Thông báo đã được gửi qua các kênh đã chọn.",
       });
       setNotifyBody("");
     } catch (error) {
@@ -211,7 +219,7 @@ const Dashboard = () => {
                 Gửi thông báo thủ công
               </CardTitle>
               <p className="text-sm text-muted-foreground">
-                Bắn notify tới tất cả members đã bật push (web/PWA).
+                Bắn notify tới thành viên của nhóm qua Web Push (và tùy chọn Slack / Telegram cá nhân).
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -233,6 +241,16 @@ const Dashboard = () => {
                   rows={4}
                   placeholder="Nhập thông điệp muốn gửi..."
                 />
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <Checkbox checked={sendSlack} onCheckedChange={(v) => setSendSlack(Boolean(v))} />
+                  <span>Gửi thêm lên Slack nhóm</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <Checkbox checked={sendTelegram} onCheckedChange={(v) => setSendTelegram(Boolean(v))} />
+                  <span>Gửi thêm Telegram cá nhân</span>
+                </label>
               </div>
               <Button onClick={handleSendBroadcast} disabled={isSendingNotify}>
                 {isSendingNotify ? (

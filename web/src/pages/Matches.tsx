@@ -935,6 +935,12 @@ const Matches = () => {
           userAgent: "Admin Manual Add",
         },
       );
+      void postApiJson("/notify/attendance-admin-changed", {
+        matchId: selectedMatchId,
+        groupId,
+        memberId,
+        action: "added",
+      }).catch((err) => console.error("Failed to notify admin add attendance", err));
       toast({
         title: "Thành công",
         description: `Đã thêm điểm danh cho ${memberName}.`,
@@ -964,6 +970,12 @@ const Matches = () => {
       await deleteDoc(
         doc(db, "matches", selectedMatchId, "attendance", memberId),
       );
+      void postApiJson("/notify/attendance-admin-changed", {
+        matchId: selectedMatchId,
+        groupId,
+        memberId,
+        action: "removed",
+      }).catch((err) => console.error("Failed to notify admin remove attendance", err));
       toast({
         title: "Thành công",
         description: `Đã hủy điểm danh cho ${memberName}.`,
@@ -1083,6 +1095,15 @@ const Matches = () => {
         }),
       });
 
+      void postApiJson("/notify/share-updated", {
+        matchId: selectedMatchId,
+        groupId,
+        memberId: manualPayShare.memberId,
+        status: "PAID",
+        amount: manualPayShare.amount,
+        reason,
+      }).catch((err) => console.error("Failed to notify manual share pay", err));
+
       toast({
         title: "Thành công",
         description: `Đã xác nhận thanh toán thủ công cho ${members.get(manualPayShare.memberId) || "thành viên"}.`,
@@ -1131,6 +1152,15 @@ const Matches = () => {
           timestamp: nowIso,
         }),
       });
+
+      void postApiJson("/notify/share-updated", {
+        matchId: selectedMatchId,
+        groupId,
+        memberId: manualUnpayShare.memberId,
+        status: "PENDING",
+        amount: manualUnpayShare.amount,
+        reason,
+      }).catch((err) => console.error("Failed to notify manual share revert", err));
 
       toast({
         title: "Thành công",
@@ -1207,11 +1237,26 @@ const Matches = () => {
 
   const handleMarkPaidFromModal = async (shareId: string, matchId: string) => {
     try {
+      let targetShare: { memberId: string; amount: number } | null = null;
+      pendingSharesMap.forEach((items) => {
+        const found = items.find((it) => it.shareId === shareId && it.matchId === matchId);
+        if (found) targetShare = { memberId: found.memberId, amount: found.amount };
+      });
       await updateDoc(doc(db, "matches", matchId, "shares", shareId), {
         status: "PAID",
         paidAt: new Date().toISOString(),
         channel: "MANUAL",
       });
+      if (targetShare) {
+        void postApiJson("/notify/share-updated", {
+          matchId,
+          groupId,
+          memberId: (targetShare as { memberId: string; amount: number }).memberId,
+          status: "PAID",
+          amount: (targetShare as { memberId: string; amount: number }).amount,
+          reason: "Xác nhận từ danh sách công nợ",
+        }).catch((err) => console.error("Failed to notify debt modal manual pay", err));
+      }
       await fetchPendingSharesAcrossAllMatches();
       toast({
         title: "Thành công",
@@ -1532,6 +1577,13 @@ const Matches = () => {
             groupId,
           }).catch((err) =>
             console.error("Failed to send match-published notification", err),
+          );
+        } else if (newStatus === "COMPLETED" && selectedMatch.status === "PUBLISHED") {
+          postApiJson("/notify/match-unpublished", {
+            matchId: selectedMatchId,
+            groupId,
+          }).catch((err) =>
+            console.error("Failed to send match-unpublished notification", err),
           );
         }
 

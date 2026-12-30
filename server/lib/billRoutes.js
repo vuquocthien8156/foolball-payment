@@ -4,9 +4,9 @@ const { isValidGroupId } = require("./groups");
 const { createBillService, validId } = require("./bills");
 const { createSubscriptionService } = require("./scheduledBills");
 
-function createBillRouter({ db, auth, FieldValue }) {
+function createBillRouter({ db, auth, FieldValue, telegram = null, slack = null, isMuted = () => false }) {
   const router = express.Router();
-  const service = createBillService({ db, FieldValue });
+  const service = createBillService({ db, FieldValue, telegram, slack, isMuted });
   const subscriptions = createSubscriptionService({ db, FieldValue });
   const { requireUser, requireGroupRole } = createAuthMiddleware({ db, auth });
   const route = (handler) => async (req, res) => {

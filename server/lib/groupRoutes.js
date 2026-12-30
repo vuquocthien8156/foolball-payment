@@ -19,7 +19,7 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
   console.error("Group route error:", err);
   return res.status(500).json({ error: "INTERNAL_ERROR" });
 });
-function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
+function createGroupRouter({ db, auth, FieldValue, slack, env = process.env, onMatchOpened = null }) {
   const router = express.Router();
   const { requireUser, requireGroupRole } = createAuthMiddleware({ db, auth });
   const manager = [requireUser, requireGroupRole({ manager: true }), wrap(async (req, res, next) => {
@@ -325,6 +325,15 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
       creatorUid: req.uid,
       matchDate,
     });
+
+    if (typeof onMatchOpened === "function") {
+      onMatchOpened({
+        groupId: req.params.groupId,
+        matchId: result.matchId,
+        match: result.matchData,
+        groupData: req.group,
+      }).catch((err) => console.error("[groupRoutes] run-now notify failed:", err?.message || err));
+    }
 
     res.status(201).json({ ok: true, matchId: result.matchId, date: result.date });
   }));

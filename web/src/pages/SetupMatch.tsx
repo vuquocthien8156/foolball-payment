@@ -368,6 +368,12 @@ const SetupMatch = () => {
     "PENDING" | "COMPLETED" | "PUBLISHED" | undefined
   >("PENDING");
   const [wasPublished, setWasPublished] = useState(false);
+  const [originalMatchMeta, setOriginalMatchMeta] = useState<{
+    date: string | null;
+    venueName: string;
+    attendanceCloseHours: number;
+    attendanceReminderOnly: boolean;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [isTestMatch, setIsTestMatch] = useState(false);
@@ -666,6 +672,15 @@ const SetupMatch = () => {
           setHasPaidShares(
             sharesSnapshot.docs.some((doc) => doc.data().status === "PAID"),
           );
+          const loadedDate = configSource.date && typeof configSource.date.toDate === "function"
+            ? configSource.date.toDate().toISOString()
+            : null;
+          setOriginalMatchMeta({
+            date: loadedDate,
+            venueName: (configSource.venueName || "").trim(),
+            attendanceCloseHours: configSource.attendanceCloseHours ?? 12,
+            attendanceReminderOnly: Boolean(configSource.attendanceReminderOnly),
+          });
         } else {
           toast({
             variant: "destructive",
@@ -1306,12 +1321,31 @@ const SetupMatch = () => {
         configToSave,
       );
       if (matchId) {
+        const previousMeta = originalMatchMeta;
+        const gateChanged =
+          previousMeta?.date && previousMeta.date !== kickoff.toISOString();
         batch.update(doc(db, "matches", matchId), {
           date: kickoff,
           updatedAt: serverTimestamp(),
+          ...(gateChanged
+            ? {
+                attendanceWarnedNotified: false,
+                attendanceClosedNotified: false,
+                lastDailyReminderDate: null,
+              }
+            : {}),
         });
       }
       await batch.commit();
+      if (matchId && originalMatchMeta && originalMatchMeta.date !== kickoff.toISOString()) {
+        const previousDate = originalMatchMeta.date;
+        setOriginalMatchMeta((prev) => (prev ? { ...prev, date: kickoff.toISOString() } : prev));
+        void postApiJson("/notify/match-updated", {
+          matchId,
+          groupId,
+          previous: { date: previousDate },
+        }).catch((err) => console.error("Failed to send match-updated notification", err));
+      }
       toast({
         title: "Đã lưu!",
         description: "Cấu hình trận đấu đã được lưu.",
@@ -1338,8 +1372,20 @@ const SetupMatch = () => {
         .filter((e) => e.type !== "SUBSIDY")
         .reduce((sum, e) => sum + e.amount, 0);
       const matchRef = doc(db, "matches", matchId);
+      const nextKickoff = createMatchDate(date, time);
+      const nextVenueTrim = (venueName || "").trim();
+      const previousMeta = originalMatchMeta;
+      const dateChanged = Boolean(
+        previousMeta?.date &&
+          Math.floor(new Date(previousMeta.date).getTime() / 60000) !==
+            Math.floor(nextKickoff.getTime() / 60000),
+      );
+      const closeChanged = Boolean(
+        previousMeta &&
+          previousMeta.attendanceCloseHours !== attendanceCloseHours,
+      );
       const matchData: any = {
-        date: createMatchDate(date, time),
+        date: nextKickoff,
         totalAmount: totalAmount,
         expenseItems: splitExpenses,
         teamCount: usesTeams ? activeTeams.length : 1,
@@ -1348,6 +1394,13 @@ const SetupMatch = () => {
         mapIframe: mapIframe || null,
         attendanceCloseHours,
         attendanceReminderOnly,
+        ...(dateChanged || closeChanged
+          ? {
+              attendanceWarnedNotified: false,
+              attendanceClosedNotified: false,
+              lastDailyReminderDate: null,
+            }
+          : {}),
         sufficientPlayerCount:
           sufficientPlayerCount === "" ? null : Number(sufficientPlayerCount),
         paidByMemberId: paidByMemberId || null,
@@ -1437,6 +1490,23 @@ const SetupMatch = () => {
       }
 
       await batch.commit();
+      if (previousMeta) {
+        const venueChanged = previousMeta.venueName !== nextVenueTrim;
+        const modeChanged = previousMeta.attendanceReminderOnly !== Boolean(attendanceReminderOnly);
+        setOriginalMatchMeta({
+          date: nextKickoff.toISOString(),
+          venueName: nextVenueTrim,
+          attendanceCloseHours,
+          attendanceReminderOnly: Boolean(attendanceReminderOnly),
+        });
+        if (dateChanged || venueChanged || closeChanged || modeChanged) {
+          void postApiJson("/notify/match-updated", {
+            matchId,
+            groupId,
+            previous: previousMeta,
+          }).catch((err) => console.error("Failed to send match-updated notification", err));
+        }
+      }
       toast({
         title: "Đã lưu!",
         description: isPendingMatch
@@ -2066,6 +2136,7 @@ const SetupMatch = () => {
       });
 
       await batch.commit();
+      const wasAlreadyPublished = Boolean(wasPublished || existingStatus === "PUBLISHED");
       if (publish && !wasPublished && existingStatus !== "PUBLISHED") {
         void postApiJson("/notify/match-published", {
           matchId: matchRef.id,
@@ -2073,6 +2144,83 @@ const SetupMatch = () => {
         }).catch((error) => {
           console.error("Failed to send match-published notification", error);
         });
+      } else if (matchId && wasAlreadyPublished && nextStatus === "PUBLISHED") {
+        const billChanges: {
+          memberId: string;
+          changeType: "added" | "changed" | "removed";
+          oldAmount: number;
+          newAmount: number;
+        }[] = [];
+        existingSharesByMember.forEach((existing, mId) => {
+          if (!newMemberIds.has(mId)) {
+            billChanges.push({
+              memberId: mId,
+              changeType: "removed",
+              oldAmount: Number(existing.data?.amount) || 0,
+              newAmount: 0,
+            });
+          }
+        });
+        shares.forEach((share) => {
+          const existing = existingSharesByMember.get(share.memberId);
+          if (!existing) {
+            if ((Number(share.amount) || 0) > 0) {
+              billChanges.push({
+                memberId: share.memberId,
+                changeType: "added",
+                oldAmount: 0,
+                newAmount: Number(share.amount) || 0,
+              });
+            }
+          } else {
+            const oldAmt = Number(existing.data?.amount) || 0;
+            const newAmt = Number(share.amount) || 0;
+            if (existing.data?.status !== "PAID" && oldAmt !== newAmt) {
+              billChanges.push({
+                memberId: share.memberId,
+                changeType: "changed",
+                oldAmount: oldAmt,
+                newAmount: newAmt,
+              });
+            }
+          }
+        });
+        if (billChanges.length > 0) {
+          void postApiJson("/notify/match-bill-updated", {
+            matchId: matchRef.id,
+            groupId,
+            changes: billChanges,
+          }).catch((error) => {
+            console.error("Failed to send match-bill-updated notification", error);
+          });
+        }
+      }
+      if (matchId && originalMatchMeta) {
+        const savedKickoff = createMatchDate(date, time);
+        const savedVenue = (venueName || "").trim();
+        const metaChanged =
+          (originalMatchMeta.date &&
+            Math.floor(new Date(originalMatchMeta.date).getTime() / 60000) !==
+              Math.floor(savedKickoff.getTime() / 60000)) ||
+          originalMatchMeta.venueName !== savedVenue ||
+          originalMatchMeta.attendanceCloseHours !== attendanceCloseHours ||
+          originalMatchMeta.attendanceReminderOnly !== Boolean(attendanceReminderOnly);
+        if (metaChanged) {
+          const prevMeta = originalMatchMeta;
+          setOriginalMatchMeta({
+            date: savedKickoff.toISOString(),
+            venueName: savedVenue,
+            attendanceCloseHours,
+            attendanceReminderOnly: Boolean(attendanceReminderOnly),
+          });
+          void postApiJson("/notify/match-updated", {
+            matchId: matchRef.id,
+            groupId,
+            previous: prevMeta,
+          }).catch((error) => {
+            console.error("Failed to send match-updated notification", error);
+          });
+        }
       }
       if (publish) {
         setWasPublished(true);
