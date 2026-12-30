@@ -35,6 +35,9 @@ const Config = React.lazy(() => import("./pages/Config"));
 const Groups = React.lazy(() => import("./pages/Groups"));
 const PlatformLogin = React.lazy(() => import("./pages/PlatformLogin"));
 const PlatformAccounts = React.lazy(() => import("./pages/PlatformAccounts"));
+const FirstPassword = React.lazy(() => import("./pages/FirstPassword"));
+const InviteAccept = React.lazy(() => import("./pages/InviteAccept"));
+const MemberHome = React.lazy(() => import("./pages/MemberHome"));
 const Bills = React.lazy(() => import("./pages/Bills"));
 const BillDetails = React.lazy(() => import("./pages/BillDetails"));
 const BillHistory = React.lazy(() => import("./pages/BillHistory"));
@@ -49,6 +52,31 @@ const LoadingSplash = () => (
   </div>
 );
 
+export const AccountRoute = ({ children }: { children: JSX.Element }) => {
+  const { user, loading: authLoading } = useAuth();
+  const { account, loading } = usePlatformAccount();
+  useEffect(() => {
+    if (!authLoading && user && !loading && !account) void signOut(auth);
+  }, [authLoading, user, loading, account]);
+  if (authLoading) return <LoadingSplash />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (loading) return <LoadingSplash />;
+  if (!account) return <p role="alert" className="p-6">Tài khoản không có quyền truy cập. Đang đăng xuất…</p>;
+  if (account.mustChangePassword) return <Navigate to="/first-password" replace />;
+  return children;
+};
+
+export const FirstPasswordRoute = ({ children }: { children: JSX.Element }) => {
+  const { user, loading: authLoading } = useAuth();
+  const { account, loading } = usePlatformAccount();
+  if (authLoading) return <LoadingSplash />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (loading) return <LoadingSplash />;
+  if (!account) return <Navigate to="/login" replace />;
+  if (!account.mustChangePassword) return <Navigate to={account.role === "member" ? "/me" : "/platform"} replace />;
+  return children;
+};
+
 export const PlatformRoute = ({ ownerOnly = false, children }: { ownerOnly?: boolean; children: JSX.Element }) => {
   const { user, loading: authLoading } = useAuth();
   const { account, loading } = usePlatformAccount();
@@ -56,9 +84,11 @@ export const PlatformRoute = ({ ownerOnly = false, children }: { ownerOnly?: boo
     if (!authLoading && user && !loading && !account) void signOut(auth);
   }, [authLoading, user, loading, account]);
   if (authLoading) return <LoadingSplash />;
-  if (!user) return <Navigate to="/platform/login" replace />;
+  if (!user) return <Navigate to="/login" replace />;
   if (loading) return <LoadingSplash />;
   if (!account) return <p role="alert" className="p-6">Tài khoản không có quyền truy cập nền tảng. Đang đăng xuất…</p>;
+  if (account.mustChangePassword) return <Navigate to="/first-password" replace />;
+  if (account.role === "member") return <Navigate to="/me" replace />;
   if (ownerOnly && account.role !== "owner") return <Navigate to="/platform" replace />;
   return children;
 };
@@ -68,13 +98,15 @@ const AdminProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const { user, loading: authLoading } = useAuth();
   const { groupId, group } = useGroup();
   const { role, loading } = useGroupRole(groupId);
+  const { account, loading: accLoading } = usePlatformAccount();
 
   if (authLoading) return <LoadingSplash />;
-  if (!user) return <Navigate to="/platform/login" replace />;
-  if (loading) return <LoadingSplash />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (loading || accLoading) return <LoadingSplash />;
+  if (account?.mustChangePassword) return <Navigate to="/first-password" replace />;
 
   const canAccess = role !== null;
-  if (!canAccess) return <Navigate to={groupKindOf(group) === "shared_bills" ? "/platform" : groupPath("public")} replace />;
+  if (!canAccess) return <Navigate to={groupKindOf(group) === "shared_bills" ? "/me" : groupPath("public")} replace />;
   return children;
 };
 
@@ -192,6 +224,8 @@ const RootRedirect = () => {
   const { account, loading: platformLoading } = usePlatformAccount();
 
   if (loading || (user && (rolesLoading || platformLoading))) return <LoadingSplash />;
+  if (user && account?.mustChangePassword) return <Navigate to="/first-password" replace />;
+  if (user && account?.role === "member") return <Navigate to="/me" replace />;
   if (user && account) return <Navigate to="/platform" replace />;
   if (user && role) return <Navigate to={groupPath(DEFAULT_GROUP_ID, "admin")} replace />;
   return <Navigate to={groupPath(DEFAULT_GROUP_ID, "public")} replace />;
@@ -206,10 +240,13 @@ const App = () => {
           <BrowserRouter>
             <Suspense fallback={<LoadingSplash />}>
               <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/first-password" element={<FirstPasswordRoute><FirstPassword /></FirstPasswordRoute>} />
+                <Route path="/invite/:token" element={<InviteAccept />} />
+                <Route path="/me" element={<AccountRoute><MemberHome /></AccountRoute>} />
                 <Route path="/platform/login" element={<PlatformLogin />} />
                 <Route path="/platform" element={<PlatformRoute><Groups /></PlatformRoute>} />
                 <Route path="/platform/accounts" element={<PlatformRoute ownerOnly><PlatformAccounts /></PlatformRoute>} />
-                <Route path="/login" element={<LegacyRedirect />} />
                 <Route path="/payment-cancel" element={<LegacyPaymentRedirect type="cancel" />} />
                 <Route path="/payment-success" element={<LegacyPaymentRedirect type="success" />} />
                 <Route path="/pay" element={<LegacyPaymentRedirect type="pay" />} />

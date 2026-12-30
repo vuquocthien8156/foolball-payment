@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGroup } from "@/contexts/GroupContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { apiRequest } from "@/lib/api";
 import { groupPath, groupKindOf, isValidGroupId, scopedKey, getGroupEmoji } from "@/lib/groups";
 import {
   Sheet,
@@ -97,11 +99,12 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
 }) => {
   const navigate = useNavigate();
   const { groupId, group } = useGroup();
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [visitedGroups, setVisitedGroups] = useState<VisitedGroupItem[]>([]);
 
-  // Sync current group into visited groups
+  // Sync current group into visited groups + merge authenticated user's groups when signed in
   useEffect(() => {
     if (groupId && group?.name) {
       saveStoredVisitedGroup({
@@ -111,8 +114,32 @@ export const PublicGroupSwitcher: React.FC<PublicGroupSwitcherProps> = ({
         kind: group.kind,
       });
     }
-    setVisitedGroups(getStoredVisitedGroups());
-  }, [groupId, group?.name, group?.sport, group?.kind]);
+    const local = getStoredVisitedGroups();
+    setVisitedGroups(local);
+    if (!user) return;
+    let cancelled = false;
+    apiRequest("GET", "/me/groups")
+      .then((res) => {
+        if (cancelled || !Array.isArray(res)) return;
+        const map = new Map<string, VisitedGroupItem>();
+        local.forEach((g) => map.set(g.id, g));
+        res.forEach((g: { groupId?: string; id?: string; name?: string; sport?: string; kind?: string }) => {
+          const id = g.groupId || g.id;
+          if (!id) return;
+          const prev = map.get(id);
+          map.set(id, {
+            id,
+            name: g.name || prev?.name || id,
+            sport: g.sport ?? prev?.sport,
+            kind: g.kind ?? prev?.kind,
+            lastVisitedAt: prev?.lastVisitedAt || Date.now(),
+          });
+        });
+        setVisitedGroups(Array.from(map.values()).sort((a, b) => b.lastVisitedAt - a.lastVisitedAt));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [groupId, group?.name, group?.sport, group?.kind, user]);
 
   const handleOpenSheet = () => {
     setVisitedGroups(getStoredVisitedGroups());

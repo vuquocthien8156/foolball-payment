@@ -37,6 +37,7 @@ function setup(isGroupPayment, wait = async () => {}, matchOverrides = {}) {
   const host = mountPage("Pay", { selectedMemberId: "alice", members, isGroupPayment, groupMemberIds: ["alice", "bob"] }, {
     "firebase/firestore": firestore, "@/lib/firebase": { db: {} },
     "@/contexts/GroupContext": { useGroup: () => ({ groupId: "football-zigvy" }) },
+    "@/hooks/useGroupLinkedMember": { useGroupLinkedMember: () => ({ memberId: null, memberName: null, loading: false }) },
     "@/lib/utils": utils, "@/lib/groups": groups, "@/hooks/use-toast": { toast() {} },
     "@/lib/notifications": { fetchStoredMemberToken: async () => null },
     "@/contexts/PWAInstallContext": { usePWAInstall: () => ({}) },

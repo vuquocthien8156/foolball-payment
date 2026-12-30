@@ -23,6 +23,7 @@ function setup(matches, delayAttendance) {
     "@/lib/utils": utils,
     "@/lib/firebase": { db: {} },
     "@/contexts/GroupContext": { useGroup: () => ({ groupId: "football-zigvy", group: { sport: "football" } }), useGroupPath: () => (sub = "") => `/g/football-zigvy/${sub}` },
+    "@/hooks/useGroupLinkedMember": { useGroupLinkedMember: () => ({ memberId: null, memberName: null, loading: false }) },
     "@/lib/groups": groups,
     "@/lib/features": features,
     "@/lib/notifications": { ensureNotificationToken: async () => null },

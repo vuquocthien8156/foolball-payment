@@ -12,7 +12,8 @@ const {
 } = require("./settlement");
 function createPlatformRouter({ db, auth, FieldValue }) {
   const router = express.Router();
-  const { requireUser, requirePlatform, requireOwner, requireGroupRole } = createAuthMiddleware({ db, auth });
+  const { requireUser, requireStaff, requirePasswordChanged, requireOwner, requireGroupRole } = createAuthMiddleware({ db, auth });
+  const requirePlatform = [requireStaff, requirePasswordChanged];
   router.use(requireUser);
   router.get("/me", requirePlatform, (req, res) => {
     const { email, displayName, role, status } = req.platform;

@@ -75,6 +75,8 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
+    match /usernames/{username} { allow read, write: if false; }
+    match /memberInvites/{tokenHash} { allow read, write: if false; }
     match /groupMembers/{id} {
       // get works even when the doc is missing (id ends with "_<uid>").
       allow get: if signedIn() && id.matches('.*_' + request.auth.uid);

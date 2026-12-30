@@ -61,6 +61,7 @@ const PlatformAccounts = () => {
   const [selectedMemberKeys, setSelectedMemberKeys] = useState<Set<string>>(new Set());
   const [savingLinks, setSavingLinks] = useState(false);
   const [memberSearchQuery, setMemberSearchQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"staff" | "member" | "all">("staff");
 
   const loadAccounts = async () => {
     try { setAccounts(await apiRequest("GET", "/platform/accounts")); }
@@ -207,7 +208,12 @@ const PlatformAccounts = () => {
     }
   };
 
-  const loginUrl = `${window.location.origin}/platform/login`;
+  const loginUrl = `${window.location.origin}/login`;
+  const visibleAccounts = accounts.filter((a) => {
+    if (roleFilter === "all") return true;
+    if (roleFilter === "member") return (a.role as string) === "member";
+    return a.role === "owner" || a.role === "user";
+  });
   const copyValue = async (value: string) => {
     try { await navigator.clipboard.writeText(value); toast({ title: "Đã sao chép" }); }
     catch { toast({ variant: "destructive", title: "Không thể sao chép" }); }
@@ -220,6 +226,23 @@ const PlatformAccounts = () => {
         title="Tài khoản nền tảng"
         actions={<Button onClick={() => { setPassword(""); setRole("user"); setOpen(true); }}>Tạo tài khoản</Button>}
       />
+      <div className="flex flex-wrap gap-1.5 pt-1">
+        {([
+          ["staff", "Quản trị & Chủ nhóm"],
+          ["member", "Thành viên"],
+          ["all", "Tất cả"],
+        ] as const).map(([key, label]) => (
+          <Button
+            key={key}
+            size="sm"
+            variant={roleFilter === key ? "default" : "outline"}
+            className="h-7 text-xs"
+            onClick={() => setRoleFilter(key)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
     </div>
     {createdAccount && <section className="rounded-lg border p-4 space-y-4" aria-label="Thông tin đăng nhập">
       <p>Gửi đường dẫn và email cho người dùng. Chia sẻ mật khẩu riêng.</p>
@@ -239,7 +262,7 @@ const PlatformAccounts = () => {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {accounts.map((account) => (
+          {visibleAccounts.map((account) => (
             <TableRow key={account.uid}>
               <TableCell className="font-mono text-sm"><span className="break-all">{account.email}</span><span className="block font-sans text-xs text-muted-foreground sm:hidden">{account.displayName}{account.role === "owner" ? " · Chủ nền tảng" : ""}</span></TableCell>
               <TableCell className="hidden font-medium sm:table-cell">{account.displayName}</TableCell>

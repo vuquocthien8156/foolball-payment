@@ -102,6 +102,14 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { db } from "@/lib/firebase";
 import { cn, formatMatchDateTime } from "@/lib/utils";
+import { apiRequest } from "@/lib/api";
+import { accountErrorMessage, isValidUsername } from "@/lib/account";
+import {
+  AccountCredentialsDialog,
+  MemberAccountDraft,
+  MemberAccountDraftFields,
+  MemberAccountSection,
+} from "@/components/MemberAccountSection";
 
 // Interfaces
 interface Member {
@@ -322,6 +330,18 @@ const Members = () => {
   const [newMemberNickname, setNewMemberNickname] = useState("");
   const [newMemberIsExempt, setNewMemberIsExempt] = useState(false);
   const [newMemberAutoAttendance, setNewMemberAutoAttendance] = useState(false);
+  const [newAccountDraft, setNewAccountDraft] = useState<MemberAccountDraft>({
+    mode: "skip",
+    username: "",
+    targetAccountUid: "",
+  });
+  const [newCredentials, setNewCredentials] = useState<{
+    title: string;
+    username: string;
+    tempPassword?: string;
+    inviteUrl?: string;
+    memberName: string;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [memberStats, setMemberStats] = useState<Map<string, MemberStats>>(
@@ -650,9 +670,25 @@ const Members = () => {
       });
       return;
     }
+    if (newAccountDraft.mode === "create" && !isValidUsername(newAccountDraft.username)) {
+      toast({
+        variant: "destructive",
+        title: "Username không hợp lệ",
+        description: accountErrorMessage("INVALID_USERNAME"),
+      });
+      return;
+    }
+    if (newAccountDraft.mode === "link" && !newAccountDraft.targetAccountUid) {
+      toast({
+        variant: "destructive",
+        title: "Chưa chọn tài khoản",
+        description: "Hãy chọn 1 tài khoản có sẵn hoặc chuyển sang Để sau.",
+      });
+      return;
+    }
     setIsAdding(true);
     try {
-      await addDoc(collection(db, "members"), {
+      const createdRef = await addDoc(collection(db, "members"), {
         groupId,
         name: newMemberName,
         nickname: newMemberNickname || "",
@@ -660,6 +696,38 @@ const Members = () => {
         autoAttendance: newMemberAutoAttendance,
         createdAt: serverTimestamp(),
       });
+      if (newAccountDraft.mode === "create") {
+        try {
+          const res = (await apiRequest("POST", `/groups/${groupId}/members/${createdRef.id}/create-account`, {
+            username: newAccountDraft.username.trim().toLowerCase(),
+            displayName: newMemberName.trim(),
+          })) as { username: string; tempPassword: string };
+          setNewCredentials({
+            title: "Đã tạo thành viên & tài khoản",
+            username: res.username,
+            tempPassword: res.tempPassword,
+            memberName: newMemberName.trim(),
+          });
+        } catch (accErr) {
+          toast({
+            variant: "destructive",
+            title: "Đã thêm thành viên nhưng tạo TK thất bại",
+            description: accErr instanceof Error ? accountErrorMessage(accErr.message) : undefined,
+          });
+        }
+      } else if (newAccountDraft.mode === "link") {
+        try {
+          await apiRequest("POST", `/groups/${groupId}/members/${createdRef.id}/link-account`, {
+            accountUid: newAccountDraft.targetAccountUid,
+          });
+        } catch (accErr) {
+          toast({
+            variant: "destructive",
+            title: "Đã thêm thành viên nhưng gắn TK thất bại",
+            description: accErr instanceof Error ? accountErrorMessage(accErr.message) : undefined,
+          });
+        }
+      }
       toast({
         title: "Success",
         description: `Member "${newMemberName}" has been added.`,
@@ -668,6 +736,7 @@ const Members = () => {
       setNewMemberNickname("");
       setNewMemberIsExempt(false);
       setNewMemberAutoAttendance(false);
+      setNewAccountDraft({ mode: "skip", username: "", targetAccountUid: "" });
       setIsAddModalOpen(false);
       fetchMembersAndStats(); // Refresh the list
     } catch (error) {
@@ -1000,6 +1069,14 @@ const Members = () => {
                   </Label>
                 </div>
               </div>
+              {isManager && (
+                <MemberAccountDraftFields
+                  groupId={groupId}
+                  memberName={newMemberName}
+                  value={newAccountDraft}
+                  onChange={setNewAccountDraft}
+                />
+              )}
               <div className="flex justify-end gap-2 pt-2">
                 <Button
                   variant="outline"
@@ -1622,43 +1699,19 @@ const Members = () => {
                   <Label htmlFor="edit-inactive">Inactive (ẩn khỏi điểm danh & setup)</Label>
                 </div>
 
-                <div className="border-t pt-3 space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-medium">Liên kết tài khoản hệ thống</Label>
-                  {editingMember.accountUid === user?.uid ? (
-                    <div className="flex items-center justify-between p-2 rounded bg-amber-500/10 border border-amber-500/30 text-xs">
-                      <span className="text-amber-700 dark:text-amber-300 font-medium">⭐ Đang liên kết với tài khoản của bạn</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 text-[11px] text-destructive hover:bg-destructive/10"
-                        onClick={() => {
-                          handleUnclaimSelf(editingMember.id);
-                          setEditingMember({ ...editingMember, accountUid: null });
-                        }}
-                      >
-                        Hủy liên kết
-                      </Button>
-                    </div>
-                  ) : editingMember.accountUid ? (
-                    <div className="p-2 rounded bg-muted text-xs text-muted-foreground">
-                      Đã liên kết với tài khoản UID: <span className="font-mono">{editingMember.accountUid}</span>
-                    </div>
-                  ) : user ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full text-xs gap-1.5"
-                      onClick={() => {
-                        handleClaimSelf(editingMember.id);
-                        setEditingMember({ ...editingMember, accountUid: user.uid });
+                {isManager && (
+                  <div className="border-t pt-3">
+                    <MemberAccountSection
+                      groupId={groupId}
+                      memberId={editingMember.id}
+                      memberName={editingMember.name}
+                      onAccountChanged={(uid) => {
+                        setEditingMember((prev) => (prev ? { ...prev, accountUid: uid } : prev));
+                        setMembers((prev) => prev.map((m) => (m.id === editingMember.id ? { ...m, accountUid: uid } : m)));
                       }}
-                    >
-                      ⭐ Liên kết hồ sơ này với tài khoản của tôi
-                    </Button>
-                  ) : null}
-                </div>
+                    />
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2">
                 <Button
@@ -1738,6 +1791,7 @@ const Members = () => {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        <AccountCredentialsDialog data={newCredentials} onClose={() => setNewCredentials(null)} />
       </div>
     </div>
   );

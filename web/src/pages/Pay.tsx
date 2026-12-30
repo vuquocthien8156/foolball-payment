@@ -1,5 +1,7 @@
 import { groupIdOf, scopedKey } from "@/lib/groups";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { useGroupLinkedMember } from "@/hooks/useGroupLinkedMember";
+import { auth } from "@/lib/firebase";
 import { PublicPageShell } from "@/components/PublicPageShell";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { useState, useEffect, useMemo, useCallback } from "react";
@@ -190,6 +192,7 @@ declare global {
 
 const Pay = () => {
   const { groupId, group } = useGroup();
+  const { memberId: linkedMemberId } = useGroupLinkedMember(groupId);
   const groupPath = useGroupPath();
   const { t, lang, intlLocale } = useLanguage();
   const usesTeams = group?.sport !== "badminton";
@@ -402,11 +405,15 @@ const Pay = () => {
       setSelectedMemberId(opponentId);
       return;
     }
+    if (linkedMemberId) {
+      setSelectedMemberId(linkedMemberId);
+      return;
+    }
     const lastSelectedId = localStorage.getItem(scopedKey("lastSelectedMemberId", groupId));
     if (lastSelectedId) {
       setSelectedMemberId(lastSelectedId);
     }
-  }, [groupId, opponentId]);
+  }, [groupId, opponentId, linkedMemberId]);
 
   useEffect(() => {
     const checkNotificationStatus = async () => {
@@ -948,9 +955,13 @@ const Pay = () => {
 
     setIsCreatingPayment(true);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (auth?.currentUser?.getIdToken) {
+        try { headers.Authorization = `Bearer ${await auth.currentUser.getIdToken()}`; } catch {}
+      }
       const response = await fetch(`${apiBaseUrl}/create-payment-link`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           groupId,
           ...(isGroupPayment

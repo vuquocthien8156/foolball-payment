@@ -13,6 +13,7 @@ const slack = require("./lib/slack");
 const cfg = require("./lib/slackConfig");
 const { isMuted } = require("./lib/mute");
 const { createPlatformRouter } = require("./lib/platformRoutes");
+const { createAccountRouter } = require("./lib/accountRoutes");
 const { createPayosReconcileRouter } = require("./lib/payosReconcile");
 const { settlementRef, applyBankDelta } = require("./lib/settlement");
 const { createGroupRouter } = require("./lib/groupRoutes");
@@ -206,14 +207,41 @@ const sendPushToTokens = async (tokens, payload) => {
 };
 
 apiRoutes.post("/create-payment-link", async (req, res) => {
+  await new Promise((resolve) => triggerAuth.optionalUser(req, res, resolve));
   const groupId = req.body?.groupId || DEFAULT_GROUP_ID;
   if (!isValidGroupId(groupId)) return res.status(400).json({ error: "INVALID_GROUP" });
   const { shareIds, sharePaths, memberId, memberIds, ratings, billAllocations } = req.body || {};
+  const dbForAuth = admin.firestore();
+  let groupDataForAuth = null;
+  try {
+    const gSnap = await dbForAuth.collection("groups").doc(groupId).get();
+    if (gSnap.exists) groupDataForAuth = gSnap.data();
+  } catch {}
+  if (groupDataForAuth?.requireLoginForActions && !req.uid) {
+    return res.status(401).json({ error: "LOGIN_REQUIRED" });
+  }
+  let paidByAccountUid = req.uid || null;
+  let paidByMemberId = null;
+  let paidByName = null;
+  if (req.uid) {
+    try {
+      const [accSnap, linkedSnap] = await Promise.all([
+        dbForAuth.collection("platformAccounts").doc(req.uid).get(),
+        dbForAuth.collection("members").where("accountUid", "==", req.uid).get(),
+      ]);
+      if (accSnap.exists) paidByName = accSnap.data().displayName || accSnap.data().username || null;
+      const inGroupMember = linkedSnap.docs.find((d) => groupIdOf(d.data()) === groupId);
+      if (inGroupMember) {
+        paidByMemberId = inGroupMember.id;
+        paidByName = inGroupMember.data().name || paidByName;
+      }
+    } catch {}
+  }
 
-  // --- Shared Bills PayOS Checkout ---
+  // --- Shared Bills PayOS Checkout (supports single or multi-member pay-on-behalf) ---
   if (Array.isArray(billAllocations) && billAllocations.length > 0) {
     const validId = (id) => typeof id === "string" && id.length > 0 && !id.includes("/");
-    if (!validId(memberId) || billAllocations.length > 50 ||
+    if (billAllocations.length > 200 ||
         !billAllocations.every((it) => it && validId(it.billId) && validId(it.allocationId))) {
       return res.status(400).json({ error: "INVALID_BILL_ALLOCATIONS" });
     }
@@ -224,16 +252,24 @@ apiRoutes.post("/create-payment-link", async (req, res) => {
       if (allocDocs.some((d) => !d.exists)) {
         return res.status(409).json({ error: "Some bill allocations have changed. Reload and select them again." });
       }
-      if (allocDocs.some((d) => d.data().memberId !== memberId || d.data().state !== "unpaid" || !Number.isSafeInteger(d.data().amountVnd) || d.data().amountVnd <= 0)) {
-        return res.status(409).json({ error: "Selected bill allocations must be unpaid and belong to the member." });
+      if (allocDocs.some((d) => d.data().state !== "unpaid" || !Number.isSafeInteger(d.data().amountVnd) || d.data().amountVnd <= 0)) {
+        return res.status(409).json({ error: "Selected bill allocations must be unpaid with a positive amount." });
+      }
+      const uniqueBeneficiaryIds = [...new Set(allocDocs.map((d) => d.data().memberId).filter(validId))];
+      const primaryMemberId = validId(memberId) ? memberId : (paidByMemberId || uniqueBeneficiaryIds[0] || null);
+      if (!primaryMemberId) {
+        return res.status(400).json({ error: "INVALID_BILL_ALLOCATIONS" });
       }
       const totalAmount = allocDocs.reduce((sum, d) => sum + d.data().amountVnd, 0);
       if (!Number.isSafeInteger(totalAmount) || totalAmount <= 0) {
         return res.status(400).json({ error: "Total amount must be positive." });
       }
       const orderCode = Date.now();
-      const memberDoc = await db.collection("members").doc(memberId).get();
-      const memberName = memberDoc.exists ? memberDoc.data().name : "";
+      const memberDocs = await db.getAll(...uniqueBeneficiaryIds.map((id) => db.collection("members").doc(id)));
+      const beneficiaryNames = memberDocs.map((d) => (d.exists ? d.data().name : "")).filter(Boolean).join(", ");
+      const memberName = uniqueBeneficiaryIds.length > 1
+        ? `Group ${uniqueBeneficiaryIds.length}`
+        : (memberDocs[0]?.exists ? memberDocs[0].data().name : "");
       const removeDiacritics = (str) => {
         return str
           .normalize("NFD")
@@ -271,7 +307,12 @@ apiRoutes.post("/create-payment-link", async (req, res) => {
       await db.collection("paymentRequests").doc(String(orderCode)).set({
         orderCode,
         groupId,
-        memberId,
+        memberId: primaryMemberId,
+        memberIds: uniqueBeneficiaryIds,
+        beneficiaryNames,
+        paidByAccountUid,
+        paidByMemberId,
+        paidByName,
         totalAmount,
         kind: "shared_bills",
         billAllocations,
@@ -393,6 +434,9 @@ apiRoutes.post("/create-payment-link", async (req, res) => {
       totalAmount,
       memberIds: paidMemberIds,
       memberId,
+      paidByAccountUid,
+      paidByMemberId,
+      paidByName,
       ratings: ratings || null, // Store ratings, can be null
       status: "PENDING",
       createdAt: FieldValue.serverTimestamp(),
@@ -504,21 +548,28 @@ const payosWebhookHandler = async (req, res) => {
             const allocRef = db.doc(`groups/${paymentRequestData.groupId}/bills/${item.billId}/allocations/${item.allocationId}`);
             const allocSnap = await transaction.get(allocRef);
             if (allocSnap.exists && allocSnap.data().state !== "paid") {
+              const allocMemberId = allocSnap.data().memberId || paymentRequestData.memberId;
               transaction.update(allocRef, {
                 state: "paid",
                 paidAt: timestamp,
                 channel: "PAYOS",
                 payosOrderCode: orderCode,
+                ...(paymentRequestData.paidByAccountUid ? { paidByAccountUid: paymentRequestData.paidByAccountUid } : {}),
+                ...(paymentRequestData.paidByMemberId ? { paidByMemberId: paymentRequestData.paidByMemberId } : {}),
+                ...(paymentRequestData.paidByName ? { paidByName: paymentRequestData.paidByName } : {}),
               });
               const billRef = db.doc(`groups/${paymentRequestData.groupId}/bills/${item.billId}`);
               const allAllocSnap = await transaction.get(billRef.collection("allocations"));
               const stillUnpaid = allAllocSnap.docs.some((d) => d.id === item.allocationId ? false : d.data().state === "unpaid");
               transaction.update(billRef, { state: stillUnpaid ? "open" : "closed", updatedAt: timestamp });
-              const eventRef = billRef.collection("paymentEvents").doc(String(orderCode));
+              const eventRef = billRef.collection("paymentEvents").doc(`${orderCode}_${item.allocationId}`);
               transaction.set(eventRef, {
                 type: "confirm",
-                memberId: paymentRequestData.memberId,
-                actorUid: "payos_webhook",
+                memberId: allocMemberId,
+                actorUid: paymentRequestData.paidByAccountUid || "payos_webhook",
+                ...(paymentRequestData.paidByAccountUid ? { paidByAccountUid: paymentRequestData.paidByAccountUid } : {}),
+                ...(paymentRequestData.paidByMemberId ? { paidByMemberId: paymentRequestData.paidByMemberId } : {}),
+                ...(paymentRequestData.paidByName ? { paidByName: paymentRequestData.paidByName } : {}),
                 amountVnd: allocSnap.data().amountVnd,
                 method: "payos",
                 transferReference: String(orderCode),
@@ -600,19 +651,22 @@ const payosWebhookHandler = async (req, res) => {
           const shareData = doc.data();
           if (shareData.status !== "PAID") {
             const nowIso = new Date().toISOString();
+            const sharePaidByName = paymentRequestData.paidByName || "PayOS Gateway";
             transaction.update(doc.ref, {
               status: "PAID",
               paidAt: nowIso,
               channel: "PAYOS",
               paidMethod: "PAYOS",
               paidReason: "Thanh toán thành công qua PayOS",
-              paidByName: "PayOS Gateway",
+              paidByName: sharePaidByName,
+              ...(paymentRequestData.paidByAccountUid ? { paidByAccountUid: paymentRequestData.paidByAccountUid } : {}),
+              ...(paymentRequestData.paidByMemberId ? { paidByMemberId: paymentRequestData.paidByMemberId } : {}),
               ...(typeof FieldValue?.arrayUnion === "function" ? {
                 paymentHistory: FieldValue.arrayUnion({
                   status: "PAID",
                   method: "PAYOS",
                   reason: "Thanh toán thành công qua PayOS",
-                  actorName: "PayOS Gateway",
+                  actorName: sharePaidByName,
                   timestamp: nowIso,
                 }),
               } : {}),
@@ -748,21 +802,28 @@ const verifyPaymentHandler = async (req, res) => {
             const allocRef = db.doc(`groups/${currentReqData.groupId}/bills/${item.billId}/allocations/${item.allocationId}`);
             const allocSnap = await transaction.get(allocRef);
             if (allocSnap.exists && allocSnap.data().state !== "paid") {
+              const allocMemberId = allocSnap.data().memberId || currentReqData.memberId;
               transaction.update(allocRef, {
                 state: "paid",
                 paidAt: timestamp,
                 channel: "PAYOS",
                 payosOrderCode: orderCode,
+                ...(currentReqData.paidByAccountUid ? { paidByAccountUid: currentReqData.paidByAccountUid } : {}),
+                ...(currentReqData.paidByMemberId ? { paidByMemberId: currentReqData.paidByMemberId } : {}),
+                ...(currentReqData.paidByName ? { paidByName: currentReqData.paidByName } : {}),
               });
               const billRef = db.doc(`groups/${currentReqData.groupId}/bills/${item.billId}`);
               const allAllocSnap = await transaction.get(billRef.collection("allocations"));
               const stillUnpaid = allAllocSnap.docs.some((d) => d.id === item.allocationId ? false : d.data().state === "unpaid");
               transaction.update(billRef, { state: stillUnpaid ? "open" : "closed", updatedAt: timestamp });
-              const eventRef = billRef.collection("paymentEvents").doc(String(orderCode));
+              const eventRef = billRef.collection("paymentEvents").doc(`${orderCode}_${item.allocationId}`);
               transaction.set(eventRef, {
                 type: "confirm",
-                memberId: currentReqData.memberId,
-                actorUid: "payos_verify",
+                memberId: allocMemberId,
+                actorUid: currentReqData.paidByAccountUid || "payos_verify",
+                ...(currentReqData.paidByAccountUid ? { paidByAccountUid: currentReqData.paidByAccountUid } : {}),
+                ...(currentReqData.paidByMemberId ? { paidByMemberId: currentReqData.paidByMemberId } : {}),
+                ...(currentReqData.paidByName ? { paidByName: currentReqData.paidByName } : {}),
                 amountVnd: allocSnap.data().amountVnd,
                 method: "payos",
                 transferReference: String(orderCode),
@@ -828,19 +889,22 @@ const verifyPaymentHandler = async (req, res) => {
           const shareData = doc.data();
           if (shareData.status !== "PAID") {
             const nowIso = new Date().toISOString();
+            const verifyPaidByName = currentReqData.paidByName || "PayOS Gateway";
             transaction.update(doc.ref, {
               status: "PAID",
               paidAt: nowIso,
               channel: "PAYOS",
               paidMethod: "PAYOS",
               paidReason: "Xác thực thanh toán PayOS thành công",
-              paidByName: "PayOS Gateway",
+              paidByName: verifyPaidByName,
+              ...(currentReqData.paidByAccountUid ? { paidByAccountUid: currentReqData.paidByAccountUid } : {}),
+              ...(currentReqData.paidByMemberId ? { paidByMemberId: currentReqData.paidByMemberId } : {}),
               ...(typeof FieldValue?.arrayUnion === "function" ? {
                 paymentHistory: FieldValue.arrayUnion({
                   status: "PAID",
                   method: "PAYOS",
                   reason: "Xác thực thanh toán PayOS thành công",
-                  actorName: "PayOS Gateway",
+                  actorName: verifyPaidByName,
                   timestamp: nowIso,
                 }),
               } : {}),
@@ -1859,9 +1923,10 @@ apiRoutes.post("/slack/interactions", (req, res) => {
   return res.status(200).send("");
 });
 
-apiRoutes.use("/public", createPublicRouter({ db: admin.firestore(), FieldValue, Timestamp,
+apiRoutes.use("/public", createPublicRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue, Timestamp,
   onMemberAction: (params) => recordMemberAction({ db: admin.firestore(), ...params }),
 }));
+apiRoutes.use(createAccountRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use("/groups", createBillRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use(createTelegramRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));
 apiRoutes.use(createMemberNotifyRouter({ db: admin.firestore(), auth: admin.auth(), FieldValue }));

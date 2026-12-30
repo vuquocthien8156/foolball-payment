@@ -2,7 +2,20 @@ const express = require("express");
 const { createAuthMiddleware } = require("./auth");
 const { isValidGroupId, groupKindOf } = require("./groups");
 const { computeMatchSettlement, loadOwnerUids, createPayoutResolver, settlementRef, ledgerCol, applyBankDelta } = require("./settlement");
-const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(() => res.status(500).json({ error: "INTERNAL_ERROR" }));
+const {
+  deriveMemberAccountStatus,
+  suggestUsername,
+  createMemberAccountForMember,
+  linkExistingAccountToMember,
+  unlinkAccountFromMember,
+  resetMemberAccountPassword,
+  createMemberInvite,
+} = require("./accountService");
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((err) => {
+  if (err?.status) return res.status(err.status).json(err.payload || { error: err.message });
+  console.error("Group route error:", err);
+  return res.status(500).json({ error: "INTERNAL_ERROR" });
+});
 function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
   const router = express.Router();
   const { requireUser, requireGroupRole } = createAuthMiddleware({ db, auth });
@@ -317,6 +330,147 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
     const { runMigration } = require("../scripts/migrate-elo");
     const result = await runMigration({ groupId: req.params.groupId, apply: true });
     res.json({ ok: true, totalMatches: result.totalMatches, activeMembers: result.rankings.length });
+  }));
+
+  // --- Access Control Settings (gradual login enforcement per group) ---
+  router.get("/:groupId/settings/access", ...manager, wrap(async (req, res) => {
+    res.json({
+      requireLoginForActions: Boolean(req.group.requireLoginForActions),
+    });
+  }));
+
+  router.put("/:groupId/settings/access", ...manager, wrap(async (req, res) => {
+    const requireLoginForActions = Boolean(req.body?.requireLoginForActions);
+    await db.collection("groups").doc(req.params.groupId).update({
+      requireLoginForActions,
+      updatedBy: req.uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    res.json({ ok: true, requireLoginForActions });
+  }));
+
+  // --- Delegated Member Account & Invite Management (Group Manager / Owner) ---
+  router.get("/:groupId/member-accounts", ...manager, wrap(async (req, res) => {
+    const gid = req.params.groupId;
+    const membersSnap = await db.collection("members").where("groupId", "==", gid).get();
+    const uids = [...new Set(membersSnap.docs.map((d) => d.data().accountUid).filter(Boolean))];
+    const accMap = new Map();
+    if (uids.length > 0) {
+      const accSnaps = await db.getAll(...uids.map((uid) => db.collection("platformAccounts").doc(uid)));
+      accSnaps.forEach((s) => {
+        if (s.exists) accMap.set(s.id, s.data());
+      });
+    }
+    const items = membersSnap.docs.map((d) => {
+      const m = d.data();
+      const acc = m.accountUid ? accMap.get(m.accountUid) || null : null;
+      return {
+        memberId: d.id,
+        name: m.name || "",
+        accountUid: m.accountUid || null,
+        username: acc?.username || null,
+        displayName: acc?.displayName || null,
+        role: acc?.role || null,
+        accountStatus: deriveMemberAccountStatus(acc),
+        suggestedUsername: suggestUsername(m.name || ""),
+      };
+    });
+    res.json({ items });
+  }));
+
+  router.get("/:groupId/accounts-search", ...manager, wrap(async (req, res) => {
+    const q = typeof req.query?.q === "string" ? req.query.q.trim().toLowerCase() : "";
+    const gid = req.params.groupId;
+    const [accSnap, groupMembersSnap] = await Promise.all([
+      db.collection("platformAccounts").where("status", "==", "active").get(),
+      db.collection("members").where("groupId", "==", gid).get(),
+    ]);
+    const linkedInGroup = new Map();
+    groupMembersSnap.docs.forEach((d) => {
+      const uid = d.data().accountUid;
+      if (uid) linkedInGroup.set(uid, d.id);
+    });
+    const matches = accSnap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          uid: d.id,
+          username: data.username || null,
+          displayName: data.displayName || data.username || "",
+          role: data.role || "member",
+          linkedMemberIdInGroup: linkedInGroup.get(d.id) || null,
+          _search: `${data.username || ""} ${data.displayName || ""} ${data.email || ""}`.toLowerCase(),
+        };
+      })
+      .filter((a) => !q || a._search.includes(q))
+      .slice(0, 30)
+      .map(({ _search, ...rest }) => rest);
+    res.json({ items: matches });
+  }));
+
+  router.post("/:groupId/members/:memberId/create-account", ...manager, wrap(async (req, res) => {
+    const created = await createMemberAccountForMember({
+      db,
+      auth,
+      FieldValue,
+      groupId: req.params.groupId,
+      memberId: req.params.memberId,
+      username: req.body?.username,
+      displayName: req.body?.displayName,
+      createdBy: req.uid,
+    });
+    res.status(201).json(created);
+  }));
+
+  router.post("/:groupId/members/:memberId/link-account", ...manager, wrap(async (req, res) => {
+    const result = await linkExistingAccountToMember({
+      db,
+      FieldValue,
+      groupId: req.params.groupId,
+      memberId: req.params.memberId,
+      targetUid: req.body?.accountUid,
+      updatedBy: req.uid,
+    });
+    res.json(result);
+  }));
+
+  router.delete("/:groupId/members/:memberId/unlink-account", ...manager, wrap(async (req, res) => {
+    const result = await unlinkAccountFromMember({
+      db,
+      FieldValue,
+      groupId: req.params.groupId,
+      memberId: req.params.memberId,
+      updatedBy: req.uid,
+    });
+    res.json(result);
+  }));
+
+  router.post("/:groupId/members/:memberId/reset-password", ...manager, wrap(async (req, res) => {
+    const callerIsPlatformOwner = await isPlatformOwnerUid(req.uid);
+    const result = await resetMemberAccountPassword({
+      db,
+      auth,
+      FieldValue,
+      groupId: req.params.groupId,
+      memberId: req.params.memberId,
+      callerRole: callerIsPlatformOwner ? "owner" : "user",
+      resetBy: req.uid,
+    });
+    res.json(result);
+  }));
+
+  router.post("/:groupId/members/:memberId/invite", ...manager, wrap(async (req, res) => {
+    const originHeader = req.get("origin");
+    const webBaseUrl = env.PUBLIC_WEB_URL || (originHeader && /^https?:\/\//.test(originHeader) ? originHeader : null);
+    const result = await createMemberInvite({
+      db,
+      FieldValue,
+      groupId: req.params.groupId,
+      memberId: req.params.memberId,
+      createdBy: req.uid,
+      webBaseUrl,
+    });
+    res.status(201).json(result);
   }));
 
   return router;

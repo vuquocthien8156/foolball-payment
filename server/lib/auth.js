@@ -27,7 +27,24 @@ function createAuthMiddleware({ auth, db }) {
     }
     next();
   };
-  const requirePlatform = async (req, res, next) => {
+  const optionalUser = async (req, _res, next) => {
+    const header = req.headers.authorization;
+    if (typeof header === "string" && /^Bearer \S+$/.test(header)) {
+      try {
+        const identity = await auth.verifyIdToken(header.slice(7));
+        req.uid = identity.uid;
+        req.email = identity.email;
+      } catch {
+        req.uid = null;
+        req.email = null;
+      }
+    } else {
+      req.uid = null;
+      req.email = null;
+    }
+    next();
+  };
+  const requireAccount = async (req, res, next) => {
     try {
       const snapshot = await db.collection("platformAccounts").doc(req.uid).get();
       if (!snapshot.exists || snapshot.data().status !== "active") return res.status(403).json({ error: "PLATFORM_ACCESS_DENIED" });
@@ -35,7 +52,18 @@ function createAuthMiddleware({ auth, db }) {
       next();
     } catch (error) { next(error); }
   };
-  const requireOwner = (req, res, next) => requirePlatform(req, res, () => {
+  const requireStaff = (req, res, next) => requireAccount(req, res, () => {
+    if (!["owner", "user"].includes(req.platform.role)) return res.status(403).json({ error: "PLATFORM_ACCESS_DENIED" });
+    next();
+  });
+  const requirePasswordChanged = (req, res, next) => {
+    if (req.platform?.mustChangePassword === true) {
+      return res.status(403).json({ error: "PASSWORD_CHANGE_REQUIRED" });
+    }
+    next();
+  };
+  const requirePlatform = requireAccount;
+  const requireOwner = (req, res, next) => requireAccount(req, res, () => {
     if (req.platform.role !== "owner") return res.status(403).json({ error: "PLATFORM_ACCESS_DENIED" });
     next();
   });
@@ -48,6 +76,15 @@ function createAuthMiddleware({ auth, db }) {
       next();
     } catch (error) { next(error); }
   };
-  return { requireUser, requirePlatform, requireOwner, requireGroupRole };
+  return {
+    requireUser,
+    optionalUser,
+    requireAccount,
+    requireStaff,
+    requirePasswordChanged,
+    requirePlatform,
+    requireOwner,
+    requireGroupRole,
+  };
 }
 module.exports = { createAuthMiddleware, resolveGroupRole };

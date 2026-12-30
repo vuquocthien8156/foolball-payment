@@ -1,9 +1,10 @@
 import { groupIdOf, scopedKey, groupKindOf } from "@/lib/groups";
 import { hasFeature } from "@/lib/features";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { useGroupLinkedMember } from "@/hooks/useGroupLinkedMember";
 import { PublicPageShell } from "@/components/PublicPageShell";
 import { SportHeroBanner } from "@/components/SportHeroBanner";
-import { getApiBaseUrl } from "@/lib/api";
+import { getApiBaseUrl, postApiJson } from "@/lib/api";
 import { PayOSCheckoutDialog } from "@/components/PayOSCheckoutDialog";
 import { MemberNotifyDialog } from "@/components/MemberNotifyDialog";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
@@ -236,24 +237,78 @@ const SharedBillsPublicPortal = ({
     return allMembers.find((m) => m.id === selectedMemberId)?.name || "";
   }, [allMembers, selectedMemberId]);
 
+  const allUnpaidGroupAllocations = useMemo(() => {
+    const list: Array<{ billId: string; allocationId: string; memberId: string; amountVnd: number }> = [];
+    for (const b of bills) {
+      for (const a of b.allocations || []) {
+        if (a.state === "unpaid" && Number(a.amountVnd) > 0) {
+          list.push({
+            billId: b.id,
+            allocationId: a.id,
+            memberId: a.memberId,
+            amountVnd: Math.round(Number(a.amountVnd) || 0),
+          });
+        }
+      }
+    }
+    return list;
+  }, [bills]);
+
+  const allUnpaidGroupTotal = useMemo(
+    () => allUnpaidGroupAllocations.reduce((sum, it) => sum + it.amountVnd, 0),
+    [allUnpaidGroupAllocations]
+  );
+
+  const handlePayAllUnpaidOnBehalf = async () => {
+    if (allUnpaidGroupAllocations.length === 0) return;
+    setIsPayingPayOS(true);
+    try {
+      const resData = await postApiJson("/create-payment-link", {
+        groupId,
+        memberId: linkedMemberId || selectedMemberId || allUnpaidGroupAllocations[0].memberId,
+        billAllocations: allUnpaidGroupAllocations.map((it) => ({
+          billId: it.billId,
+          allocationId: it.allocationId,
+        })),
+      });
+      if (resData.checkoutUrl) {
+        setCheckoutModal({
+          open: true,
+          checkoutUrl: resData.checkoutUrl,
+          orderCode: resData.orderCode,
+          amount: allUnpaidGroupTotal,
+          returnUrl: resData.returnUrl,
+        });
+      }
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: t("portal.createPayLinkFailed"),
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsPayingPayOS(false);
+    }
+  };
+
+  useEffect(() => {
+    if (linkedMemberId && !selectedMemberId) {
+      setSelectedMemberId(linkedMemberId);
+    }
+  }, [linkedMemberId, selectedMemberId]);
+
   const handlePayOS = async () => {
     if (selectedAllocations.length === 0 || !selectedMemberId) return;
     setIsPayingPayOS(true);
     try {
-      const res = await fetch(`${getApiBaseUrl()}/create-payment-link`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          groupId,
-          memberId: selectedMemberId,
-          billAllocations: selectedAllocations.map((it) => ({
-            billId: it.billId,
-            allocationId: it.allocationId,
-          })),
-        }),
+      const resData = await postApiJson("/create-payment-link", {
+        groupId,
+        memberId: selectedMemberId,
+        billAllocations: selectedAllocations.map((it) => ({
+          billId: it.billId,
+          allocationId: it.allocationId,
+        })),
       });
-      const resData = await res.json();
-      if (!res.ok) throw new Error(resData.error || t("portal.createPayLinkFailed"));
       if (resData.checkoutUrl) {
         setCheckoutModal({
           open: true,
@@ -416,6 +471,23 @@ const SharedBillsPublicPortal = ({
                       {selectedAllocationKeys.size === memberUnpaidAllocations.length ? t("portal.unselectAll") : t("portal.selectAll")}
                     </Button>
                   </div>
+
+                  {allUnpaidGroupAllocations.length > memberUnpaidAllocations.length && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 dark:border-blue-900 dark:bg-blue-950/30 px-3 py-2 text-xs">
+                      <span className="text-blue-800 dark:text-blue-200">
+                        Cả nhóm còn <b>{allUnpaidGroupAllocations.length}</b> khoản chưa đóng ({allUnpaidGroupTotal.toLocaleString(intlLocale)} VND)
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isPayingPayOS}
+                        className="h-7 text-xs border-blue-300 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:text-blue-200"
+                        onClick={() => void handlePayAllUnpaidOnBehalf()}
+                      >
+                        Trả hộ tất cả
+                      </Button>
+                    </div>
+                  )}
 
                   <div className="divide-y rounded-lg border bg-muted/40">
                     {memberUnpaidAllocations.map((alloc) => {
@@ -656,6 +728,7 @@ const SharedBillsPublicPortal = ({
 
 const PublicPortal = () => {
   const { groupId, group } = useGroup();
+  const { memberId: linkedMemberId } = useGroupLinkedMember(groupId);
   const groupPath = useGroupPath();
   const { t, lang } = useLanguage();
   if (groupKindOf(group) === "shared_bills") {
@@ -1152,6 +1225,13 @@ const PublicPortal = () => {
               : ""
           }
         >
+          {/* BẢNG XẾP HẠNG (ELO CHO BÓNG ĐÁ / THAM GIA CHO CẦU LÔNG) */}
+          {showLeaderboard && (
+            <div className="lg:col-span-7 min-w-0">
+              <EloLeaderboardCard maxDisplay={8} />
+            </div>
+          )}
+
           <div
             className={
               showLeaderboard
@@ -1257,13 +1337,6 @@ const PublicPortal = () => {
               </Card>
             </button>
           </div>
-
-          {/* BẢNG XẾP HẠNG (ELO CHO BÓNG ĐÁ / THAM GIA CHO CẦU LÔNG) */}
-          {showLeaderboard && (
-            <div className="lg:col-span-7 min-w-0">
-              <EloLeaderboardCard maxDisplay={8} />
-            </div>
-          )}
         </div>
       </div>
 

@@ -1,5 +1,6 @@
 import { hasFeature } from "@/lib/features";
 import { useGroup, useGroupPath } from "@/contexts/GroupContext";
+import { useGroupLinkedMember } from "@/hooks/useGroupLinkedMember";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { getGroupEmoji, getMatchNoun } from "@/lib/groups";
 import { useState, useEffect, useCallback, useMemo, useRef, DragEvent } from "react";
@@ -264,6 +265,7 @@ function setAssociatedMemberId(groupId: string, memberId: string) {
 
 const Attendance = () => {
   const { groupId, group } = useGroup();
+  const { memberId: linkedMemberId } = useGroupLinkedMember(groupId);
   const groupPath = useGroupPath();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -704,8 +706,8 @@ const Attendance = () => {
       const deviceId = getOrCreateDeviceId();
       const screen = typeof window !== "undefined" && window.screen ? `${window.screen.width}x${window.screen.height}@${window.devicePixelRatio || 1}` : "";
       const platform = typeof navigator !== "undefined" ? (navigator.platform || "") : "";
-      const actorMemberId = getAssociatedMemberId(groupId);
-      setAssociatedMemberId(groupId, memberId);
+      const actorMemberId = linkedMemberId || getAssociatedMemberId(groupId);
+      if (!linkedMemberId) setAssociatedMemberId(groupId, memberId);
 
       await postApiJson(`/public/${groupId}/attendance`, {
         matchId,

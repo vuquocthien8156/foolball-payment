@@ -35,6 +35,7 @@ import {
   UserCheck,
   History,
 } from "lucide-react";
+import { MemberAccountSection } from "@/components/MemberAccountSection";
 
 const SharedBillMembers = () => {
   const { groupId } = useGroup();
@@ -426,42 +427,16 @@ const SharedBillMembers = () => {
               </div>
 
               {editing && (
-                <div className="border-t pt-3 space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-medium">Liên kết tài khoản hệ thống</Label>
-                  {editing.accountUid === user?.uid ? (
-                    <div className="flex items-center justify-between p-2 rounded bg-amber-500/10 border border-amber-500/30 text-xs">
-                      <span className="text-amber-700 dark:text-amber-300 font-medium">⭐ Đang liên kết với tài khoản của bạn</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 text-[11px] text-destructive hover:bg-destructive/10"
-                        onClick={() => {
-                          handleUnclaimSelf(editing);
-                          setEditing({ ...editing, accountUid: null });
-                        }}
-                      >
-                        Hủy liên kết
-                      </Button>
-                    </div>
-                  ) : editing.accountUid ? (
-                    <div className="p-2 rounded bg-muted text-xs text-muted-foreground">
-                      Đã liên kết với tài khoản UID: <span className="font-mono">{editing.accountUid}</span>
-                    </div>
-                  ) : user ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full text-xs gap-1.5"
-                      onClick={() => {
-                        handleClaimSelf(editing);
-                        setEditing({ ...editing, accountUid: user.uid });
-                      }}
-                    >
-                      ⭐ Liên kết hồ sơ này với tài khoản của tôi
-                    </Button>
-                  ) : null}
+                <div className="border-t pt-3">
+                  <MemberAccountSection
+                    groupId={groupId}
+                    memberId={editing.id}
+                    memberName={editName || editing.name}
+                    onAccountChanged={(uid) => {
+                      setEditing((prev) => (prev ? { ...prev, accountUid: uid } : prev));
+                      setMembers((prev) => prev.map((m) => (m.id === editing.id ? { ...m, accountUid: uid } : m)));
+                    }}
+                  />
                 </div>
               )}
 

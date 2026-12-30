@@ -57,6 +57,9 @@ export interface MemberPaymentHistoryItem {
   method: PaymentHistoryMethod;
   paidAt?: string | null;
   paidByName?: string | null;
+  paidByAccountUid?: string | null;
+  paidByMemberId?: string | null;
+  isPaidOnBehalf?: boolean;
   paidReason?: string | null;
   proof: MemberPaymentHistoryProof;
   history: MemberPaymentHistoryEvent[];
@@ -313,6 +316,11 @@ export function MemberPaymentHistory({
                     {showMemberName && item.memberName && (
                       <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-medium">
                         {item.memberName}
+                      </Badge>
+                    )}
+                    {item.isPaidOnBehalf && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 font-medium text-emerald-700 border-emerald-200 dark:text-emerald-300 dark:border-emerald-800">
+                        Được {item.paidByName || "người khác"} trả hộ
                       </Badge>
                     )}
                   </div>

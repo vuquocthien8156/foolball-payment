@@ -1,7 +1,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, UserCircle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/contexts/AuthContext";
 import { PublicGroupSwitcher } from "@/components/PublicGroupSwitcher";
 import { PublicLanguageSwitcher } from "@/components/PublicLanguageSwitcher";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -55,6 +56,7 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
 }) => {
   const { t } = useLanguage();
   const { group } = useGroup();
+  const { user } = useAuth();
   const isDark = variant === "dark";
 
   return (
@@ -115,6 +117,22 @@ export const PublicPageShell: React.FC<PublicPageShellProps> = ({
             )}
             <PublicLanguageSwitcher variant={isDark ? "on-primary" : "default"} />
             <ThemeToggle variant={isDark ? "on-primary" : "default"} />
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className={cn(
+                "h-8 w-8 shrink-0",
+                isDark
+                  ? "text-slate-200 hover:text-white hover:bg-slate-800/70"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent"
+              )}
+              title={user ? "Tài khoản của tôi" : "Đăng nhập"}
+            >
+              <Link to={user ? "/me" : "/login"} aria-label={user ? "Tài khoản của tôi" : "Đăng nhập"}>
+                {user ? <UserCircle className="h-4 w-4" /> : <LogIn className="h-4 w-4" />}
+              </Link>
+            </Button>
           </div>
         </div>
       </header>

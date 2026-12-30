@@ -109,8 +109,9 @@ function classifyBillMethod(allocation, latestEvent) {
   return "MANUAL";
 }
 
-function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
+function createPublicRouter({ db, auth, FieldValue, Timestamp, onMemberAction }) {
   const router = express.Router();
+  const optionalUser = auth ? require("./auth").createAuthMiddleware({ db, auth }).optionalUser : (req, _res, next) => { req.uid = req.uid || null; next(); };
   const route = (handler) => async (req, res) => {
     try {
       if (!isValidGroupId(req.params.groupId)) reject(400, "INVALID_GROUP");
@@ -169,7 +170,7 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
     }));
   });
 
-  router.post("/:groupId/attendance", route(async (req) => {
+  router.post("/:groupId/attendance", optionalUser, route(async (req) => {
     const { matchId, memberId, action, deviceId, screen, platform, actorMemberId } = req.body || {};
     if (!validId(matchId) || !validId(memberId) || !["attending", "not_attending"].includes(action)) reject(400, "INVALID_ATTENDANCE");
     const groupId = req.params.groupId;
@@ -177,12 +178,28 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
     const userAgent = req.get("User-Agent") || "";
     const deviceModel = parseDeviceDetails(userAgent, screen, platform);
 
+    let callerLinkedMemberId = null;
+    let callerAccountName = null;
+    if (req.uid) {
+      const [accSnap, linkedSnap] = await Promise.all([
+        db.collection("platformAccounts").doc(req.uid).get(),
+        db.collection("members").where("accountUid", "==", req.uid).get(),
+      ]);
+      if (accSnap.exists) callerAccountName = accSnap.data().displayName || accSnap.data().username || null;
+      const inGroupMember = linkedSnap.docs.find((d) => groupIdOf(d.data()) === groupId);
+      if (inGroupMember) callerLinkedMemberId = inGroupMember.id;
+    }
+
     const result = await inGroup(groupId, async (transaction) => {
+      const groupSnap = await transaction.get(db.collection("groups").doc(groupId));
+      if (groupSnap.exists && groupSnap.data().requireLoginForActions && !req.uid) {
+        reject(401, "LOGIN_REQUIRED");
+      }
       const matchRef = db.collection("matches").doc(matchId);
       const attendanceRef = matchRef.collection("attendance").doc(memberId);
       const notAttendanceRef = matchRef.collection("not_attending").doc(memberId);
       const refs = [matchRef, db.collection("members").doc(memberId), attendanceRef, notAttendanceRef];
-      const validActorId = validId(actorMemberId) ? actorMemberId : null;
+      const validActorId = validId(actorMemberId) ? actorMemberId : callerLinkedMemberId;
       if (validActorId) refs.push(db.collection("members").doc(validActorId));
 
       const snaps = await transaction.getAll(...refs);
@@ -191,7 +208,7 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
 
       const match = checkRecord(matchSnap, groupId);
       const member = checkRecord(memberSnap, groupId);
-      const actorName = actorSnap?.exists ? actorSnap.data().name : null;
+      const actorName = (actorSnap?.exists ? actorSnap.data().name : null) || callerAccountName;
       const isProxyAction = Boolean(validActorId && validActorId !== memberId);
 
       if (match.status !== "PENDING") reject(409, "MATCH_NOT_PENDING");
@@ -208,6 +225,12 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
         timestamp: FieldValue.serverTimestamp(),
         type: logType,
       };
+      if (req.uid) {
+        logData.actorAccountUid = req.uid;
+        if (validActorId) logData.actorMemberId = validActorId;
+        if (actorName) logData.actorName = actorName;
+        logData.isProxyAction = isProxyAction;
+      }
       if (deviceId) {
         logData.deviceId = typeof deviceId === "string" ? deviceId.slice(0, 64) : null;
         logData.deviceModel = deviceModel;
@@ -316,7 +339,11 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
       };
     }));
     return {
-      group: { name: group.data().name, kind: group.data().kind },
+      group: {
+        name: group.data().name,
+        kind: group.data().kind,
+        requireLoginForActions: Boolean(group.data().requireLoginForActions),
+      },
       bills,
       members,
       inactiveMemberIds,
@@ -394,7 +421,10 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
             status: alloc.state === "covered_by_payer" ? "COVERED" : "PAID",
             method,
             paidAt,
-            paidByName: method === "ONLINE" ? "Online Gateway" : method === "SYSTEM_AUTO" ? "Payer Offset" : "Admin",
+            paidByName: alloc.paidByName || (method === "ONLINE" ? "Online Gateway" : method === "SYSTEM_AUTO" ? "Payer Offset" : "Admin"),
+            paidByAccountUid: alloc.paidByAccountUid || null,
+            paidByMemberId: alloc.paidByMemberId || null,
+            isPaidOnBehalf: Boolean((alloc.paidByMemberId && alloc.paidByMemberId !== alloc.memberId) || (alloc.paidByAccountUid && latestPayEvent?.paidByAccountUid)),
             paidReason: latestPayEvent?.note || null,
             proof: {
               orderCode,
@@ -497,6 +527,9 @@ function createPublicRouter({ db, FieldValue, Timestamp, onMemberAction }) {
         method,
         paidAt,
         paidByName: normalizeGatewayActor(share.paidByName) || (method === "ONLINE" ? "Online Gateway" : null),
+        paidByAccountUid: share.paidByAccountUid || null,
+        paidByMemberId: share.paidByMemberId || null,
+        isPaidOnBehalf: Boolean(share.paidByMemberId && share.paidByMemberId !== share.memberId),
         paidReason: share.paidReason || null,
         proof: {
           orderCode,
