@@ -128,7 +128,19 @@ export function getFunAvatar(seed: string): { emoji: string; gradient: string; u
 }
 
 /**
- * Upload a resized avatar to a fixed path (overwriting previous version)
+ * Resolve a member's effective avatar URL:
+ * prefer the group-specific member avatar, falling back to the linked account avatar.
+ */
+export function resolveMemberAvatarUrl(member?: {
+  avatarUrl?: string | null;
+  accountAvatarUrl?: string | null;
+} | null): string | undefined {
+  if (!member) return undefined;
+  return member.avatarUrl || member.accountAvatarUrl || undefined;
+}
+
+/**
+ * Upload a resized member avatar to a fixed path (overwriting previous version)
  * and return a cache-busted download URL.
  */
 export async function uploadMemberAvatar(
@@ -138,6 +150,27 @@ export async function uploadMemberAvatar(
 ): Promise<string> {
   const { blob, contentType } = await processAvatarFile(file);
   const avatarRef = ref(storage, `groups/${groupId}/avatars/${memberId}`);
+
+  await uploadBytes(avatarRef, blob, {
+    contentType,
+    cacheControl: "public, max-age=31536000",
+  });
+
+  const url = await getDownloadURL(avatarRef);
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${Date.now()}`;
+}
+
+/**
+ * Upload a resized global account avatar to a fixed path (overwriting previous version)
+ * and return a cache-busted download URL.
+ */
+export async function uploadAccountAvatar(
+  uid: string,
+  file: File
+): Promise<string> {
+  const { blob, contentType } = await processAvatarFile(file);
+  const avatarRef = ref(storage, `accounts/${uid}/avatar`);
 
   await uploadBytes(avatarRef, blob, {
     contentType,

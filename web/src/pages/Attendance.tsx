@@ -500,9 +500,14 @@ const Attendance = () => {
       ]);
       if (version !== fetchVersion.current) return;
 
-      const allMembersList = membersSnapshot.docs.map(
-        (snapshot) => ({ ...snapshot.data(), id: snapshot.id } as Member)
-      );
+      const allMembersList = membersSnapshot.docs.map((snapshot) => {
+        const data = snapshot.data();
+        return {
+          ...data,
+          id: snapshot.id,
+          avatarUrl: data.avatarUrl || data.accountAvatarUrl || undefined,
+        } as Member;
+      });
       try {
         localStorage.setItem(membersCacheKey, JSON.stringify(allMembersList));
       } catch {}

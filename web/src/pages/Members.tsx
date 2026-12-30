@@ -118,6 +118,7 @@ interface Member {
   name: string;
   nickname?: string;
   avatarUrl?: string;
+  accountAvatarUrl?: string;
   isExemptFromPayment?: boolean;
   autoAttendance?: boolean;
   inactive?: boolean;
@@ -488,7 +489,14 @@ const Members = () => {
       // Match-mode opponents are payers only, not group members.
       const membersList = membersSnapshot.docs
         .filter((doc) => !doc.data().isOpponent)
-        .map((doc) => ({ id: doc.id, ...doc.data() } as Member));
+        .map((doc) => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            ...data,
+            avatarUrl: data.avatarUrl || data.accountAvatarUrl || undefined,
+          } as Member;
+        });
       setMembers(membersList);
 
       const matchDateMap = new Map<string, Date>();

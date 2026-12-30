@@ -130,7 +130,7 @@ const FootballPublicElo: React.FC = () => {
               memberId: d.id,
               name: data.name || t("common.player"),
               nickname: data.nickname || "",
-              avatarUrl: data.avatarUrl,
+              avatarUrl: data.avatarUrl || data.accountAvatarUrl,
               inactive: !!data.inactive,
               elo: typeof data.elo === "number" ? data.elo : 1000,
               rank: data.eloRank || 0,

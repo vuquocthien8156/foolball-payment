@@ -343,13 +343,14 @@ const Pay = () => {
       try {
         const membersCollectionRef = collection(db, "members");
         const membersSnapshot = await getDocs(query(membersCollectionRef, where("groupId", "==", groupId)));
-        const membersList = membersSnapshot.docs.map(
-          (doc) =>
-            ({
-              id: doc.id,
-              ...doc.data(),
-            } as Member)
-        );
+        const membersList = membersSnapshot.docs.map((doc) => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            ...data,
+            avatarUrl: data.avatarUrl || data.accountAvatarUrl || undefined,
+          } as Member;
+        });
         setMembers(membersList);
         try {
           localStorage.setItem(membersCacheKey, JSON.stringify(membersList));

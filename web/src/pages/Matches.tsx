@@ -654,10 +654,13 @@ const Matches = () => {
         setMembers(membersMap);
         setMemberAvatars(
           new Map(
-            membersSnapshot.docs.map((doc) => [
-              doc.id,
-              doc.data().avatarUrl as string | undefined,
-            ]),
+            membersSnapshot.docs.map((doc) => {
+              const data = doc.data();
+              return [
+                doc.id,
+                (data.avatarUrl || data.accountAvatarUrl) as string | undefined,
+              ];
+            }),
           ),
         );
       } catch (error) {

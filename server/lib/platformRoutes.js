@@ -456,6 +456,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       if (!selectedMemberIds.has(d.id)) {
         batch.update(d.ref, {
           accountUid: FieldValue.delete(),
+          accountAvatarUrl: FieldValue.delete(),
           ...(isTargetOwner ? { isPlatformOwner: false } : {}),
           updatedAt: FieldValue.serverTimestamp(),
           updatedBy: req.uid,
@@ -464,11 +465,13 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     });
 
     // 2. Link newly selected members
+    const targetAvatar = targetAcc.avatarUrl || FieldValue.delete();
     for (const item of memberKeys) {
       if (item.memberId) {
         const ref = db.collection("members").doc(item.memberId);
         batch.update(ref, {
           accountUid: targetUid,
+          accountAvatarUrl: targetAvatar,
           ...(isTargetOwner ? { isPlatformOwner: true } : {}),
           updatedAt: FieldValue.serverTimestamp(),
           updatedBy: req.uid,

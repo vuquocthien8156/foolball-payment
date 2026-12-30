@@ -301,7 +301,8 @@ const PublicRatings = () => {
       );
       const avatarsMap = new Map<string, string>();
       membersSnapshot.docs.forEach((doc) => {
-        const avatarUrl = doc.data().avatarUrl as string | undefined;
+        const data = doc.data();
+        const avatarUrl = (data.avatarUrl || data.accountAvatarUrl) as string | undefined;
         if (avatarUrl) avatarsMap.set(doc.id, avatarUrl);
       });
       setMembers(membersMap);

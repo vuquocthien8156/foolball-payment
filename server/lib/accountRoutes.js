@@ -119,6 +119,21 @@ function createAccountRouter({ db, auth, FieldValue }) {
       if (updates.displayName) {
         try { await auth.updateUser(req.uid, { displayName: updates.displayName }); } catch {}
       }
+      // Keep linked members' fallback accountAvatarUrl in sync without overriding custom group avatars.
+      if (avatarUrl !== undefined) {
+        const linkedSnap = await db.collection("members").where("accountUid", "==", req.uid).get();
+        if (!linkedSnap.empty) {
+          const batch = db.batch();
+          const syncedAvatar = updates.avatarUrl || FieldValue.delete();
+          linkedSnap.docs.forEach((d) => {
+            batch.update(d.ref, {
+              accountAvatarUrl: syncedAvatar,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          });
+          await batch.commit();
+        }
+      }
     }
 
     const fresh = await db.collection("platformAccounts").doc(req.uid).get();
@@ -209,6 +224,7 @@ function createAccountRouter({ db, auth, FieldValue }) {
         memberName: member ? (member.name || "") : null,
         memberNickname: member ? (member.nickname || "") : null,
         memberAvatarUrl: member ? (member.avatarUrl || null) : null,
+        effectiveMemberAvatarUrl: member ? (member.avatarUrl || req.platform?.avatarUrl || null) : null,
       });
     }
 

@@ -382,7 +382,7 @@ async function loadTeamMemberInfoMap(db, teams = []) {
       infoById.set(d.id, {
         name: data.name || data.nickname || prev.name || "Không rõ",
         elo: typeof data.elo === "number" && Number.isFinite(data.elo) ? data.elo : prev.elo,
-        avatarUrl: data.avatarUrl || prev.avatarUrl,
+        avatarUrl: data.avatarUrl || data.accountAvatarUrl || prev.avatarUrl,
       });
     }
   }
@@ -549,7 +549,7 @@ async function computeGroupParticipation(members, matches, getShares) {
         memberId: id,
         name: mem?.name || "Thành viên",
         nickname: mem?.nickname || "",
-        avatarUrl: mem?.avatarUrl || "",
+        avatarUrl: mem?.avatarUrl || mem?.accountAvatarUrl || "",
         inactive: !!(mem?.inactive || mem?.isOpponent),
         rank: 0,
         tier: "silver",

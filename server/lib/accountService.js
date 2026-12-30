@@ -165,15 +165,17 @@ async function linkExistingAccountToMember({ db, FieldValue, groupId, memberId, 
     throw httpError(409, "ACCOUNT_ALREADY_LINKED_IN_GROUP");
   }
 
+  const accData = accSnap.data();
   await memberRef.update({
     accountUid: uid,
+    accountAvatarUrl: accData.avatarUrl || FieldValue.delete(),
     updatedAt: FieldValue.serverTimestamp(),
     ...(updatedBy ? { updatedBy } : {}),
   });
 
   return {
     uid,
-    account: sanitizeAccountForClient(uid, accSnap.data()),
+    account: sanitizeAccountForClient(uid, accData),
   };
 }
 
@@ -181,6 +183,7 @@ async function unlinkAccountFromMember({ db, FieldValue, groupId, memberId, upda
   const { ref: memberRef } = await getMemberInGroup(db, groupId, memberId);
   await memberRef.update({
     accountUid: FieldValue.delete(),
+    accountAvatarUrl: FieldValue.delete(),
     updatedAt: FieldValue.serverTimestamp(),
     ...(updatedBy ? { updatedBy } : {}),
   });
@@ -356,7 +359,11 @@ async function acceptInvite({
       if (!iSnap.exists || iSnap.data().state !== "pending") throw httpError(409, "INVITE_USED");
       if (!mSnap.exists || mSnap.data().accountUid) throw httpError(409, "MEMBER_ALREADY_LINKED");
       const ts = FieldValue.serverTimestamp();
-      tx.update(memberRef, { accountUid: callerUid, updatedAt: ts });
+      tx.update(memberRef, {
+        accountUid: callerUid,
+        accountAvatarUrl: accSnap.data().avatarUrl || FieldValue.delete(),
+        updatedAt: ts,
+      });
       tx.update(inviteRef, { state: "used", usedByUid: callerUid, usedAt: ts });
     });
     return { ok: true, mode: "link", uid: callerUid, groupId: invite.groupId, memberId: invite.memberId };
@@ -558,7 +565,11 @@ async function acceptGroupJoin({
       if (Number(iSnap.data().expiresAt) < now()) throw httpError(410, "INVITE_EXPIRED");
       if (!mSnap.exists || mSnap.data().accountUid) throw httpError(409, "MEMBER_ALREADY_LINKED");
       const ts = FieldValue.serverTimestamp();
-      tx.update(memberRef, { accountUid: callerUid, updatedAt: ts });
+      tx.update(memberRef, {
+        accountUid: callerUid,
+        accountAvatarUrl: accSnap.data().avatarUrl || FieldValue.delete(),
+        updatedAt: ts,
+      });
       tx.update(inviteRef, { useCount: FieldValue.increment(1), updatedAt: ts });
     });
     return { ok: true, mode: "link", uid: callerUid, groupId: invite.groupId, memberId: targetMemberId };

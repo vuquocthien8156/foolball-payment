@@ -109,7 +109,7 @@ function toEpochSeconds(dateVal: any): number {
  */
 export function computeParticipationSnapshot(
   groupId: string,
-  members: Array<{ id: string; name?: string; nickname?: string; avatarUrl?: string; inactive?: boolean; isOpponent?: boolean }>,
+  members: Array<{ id: string; name?: string; nickname?: string; avatarUrl?: string; accountAvatarUrl?: string; inactive?: boolean; isOpponent?: boolean }>,
   matches: Array<{ id: string; date?: any; status?: string; isDeleted?: boolean; isTest?: boolean; venueName?: string; teamsConfig?: Array<{ members?: Array<string | { id?: string }> }> }>,
   sharesByMatchId: Record<string, Array<{ memberId?: string }>> = {},
   fallbackName = "Member"
@@ -126,7 +126,7 @@ export function computeParticipationSnapshot(
         memberId: id,
         name: m?.name || fallbackName,
         nickname: m?.nickname || "",
-        avatarUrl: m?.avatarUrl || "",
+        avatarUrl: m?.avatarUrl || m?.accountAvatarUrl || "",
         inactive: !!(m?.inactive || m?.isOpponent),
         rank: 0,
         tier: "silver",
