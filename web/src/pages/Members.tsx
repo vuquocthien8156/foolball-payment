@@ -308,7 +308,7 @@ interface MemberNotifyInfo {
 }
 
 const Members = () => {
-  const { groupId } = useGroup();
+  const { groupId, group } = useGroup();
   const { user } = useAuth();
   const { isManager } = useGroupRole(groupId);
   const [members, setMembers] = useState<Member[]>([]);

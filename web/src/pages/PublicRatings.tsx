@@ -142,7 +142,7 @@ const topByField = (
 };
 
 const PublicRatings = () => {
-  const { groupId } = useGroup();
+  const { groupId, group } = useGroup();
   const groupPath = useGroupPath();
   const { t, lang, intlLocale } = useLanguage();
   const { labelMap, weights, loading: actionsLoading } = useActionConfigs();
