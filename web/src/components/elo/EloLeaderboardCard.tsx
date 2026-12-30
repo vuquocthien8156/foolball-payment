@@ -218,20 +218,23 @@ const FootballEloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
         {/* Banner Header with Gradient */}
         <div className="bg-gradient-to-r from-amber-600 via-orange-500 to-yellow-500 p-4 sm:p-5 text-white">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-white/20 backdrop-blur-md rounded-xl shadow-inner flex items-center justify-center">
+            <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+              <div className="shrink-0 p-2.5 bg-white/20 backdrop-blur-md rounded-xl shadow-inner flex items-center justify-center">
                 <Trophy className="h-6 w-6 text-yellow-200" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold tracking-tight">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h2 className="text-lg sm:text-xl font-bold tracking-tight leading-tight">
                     {t("elo.title")}
                   </h2>
-                  <Badge variant="secondary" className="bg-white/25 text-white border-none text-[11px] font-medium">
+                  <Badge
+                    variant="secondary"
+                    className="shrink-0 whitespace-nowrap rounded-full bg-white/25 hover:bg-white/30 text-white border-none px-2.5 py-0.5 text-[11px] font-medium leading-none"
+                  >
                     {t("elo.allActive")}
                   </Badge>
                 </div>
-                <p className="text-xs text-white/90 mt-0.5">
+                <p className="text-xs text-white/90 mt-1 leading-snug">
                   {t("elo.subtitle")}
                 </p>
               </div>
@@ -242,7 +245,7 @@ const FootballEloLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                 asChild
                 variant="secondary"
                 size="sm"
-                className="bg-white/95 hover:bg-white text-orange-950 font-semibold shadow-sm w-fit self-end sm:self-auto"
+                className="shrink-0 whitespace-nowrap bg-white/95 hover:bg-white text-orange-950 font-semibold shadow-sm w-fit self-end sm:self-center"
               >
                 <Link to={groupPath("public/elo")}>
                   <span>{t("elo.viewFullBtn")}</span>
@@ -833,20 +836,23 @@ const ParticipationLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
         {/* Banner Header with Gradient */}
         <div className="bg-gradient-to-r from-amber-600 via-orange-500 to-yellow-500 p-4 sm:p-5 text-white">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-white/20 backdrop-blur-md rounded-xl shadow-inner flex items-center justify-center">
+            <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+              <div className="shrink-0 p-2.5 bg-white/20 backdrop-blur-md rounded-xl shadow-inner flex items-center justify-center">
                 <Trophy className="h-6 w-6 text-yellow-200" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold tracking-tight">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h2 className="text-lg sm:text-xl font-bold tracking-tight leading-tight">
                     {t("participation.title")}
                   </h2>
-                  <Badge variant="secondary" className="bg-white/25 text-white border-none text-[11px] font-medium">
+                  <Badge
+                    variant="secondary"
+                    className="shrink-0 whitespace-nowrap rounded-full bg-white/25 hover:bg-white/30 text-white border-none px-2.5 py-0.5 text-[11px] font-medium leading-none"
+                  >
                     {t("elo.allActive")}
                   </Badge>
                 </div>
-                <p className="text-xs text-white/90 mt-0.5">
+                <p className="text-xs text-white/90 mt-1 leading-snug">
                   {t("participation.subtitle")}
                 </p>
               </div>
@@ -857,7 +863,7 @@ const ParticipationLeaderboardCard: React.FC<EloLeaderboardCardProps> = ({
                 asChild
                 variant="secondary"
                 size="sm"
-                className="bg-white/95 hover:bg-white text-orange-950 font-semibold shadow-sm w-fit self-end sm:self-auto"
+                className="shrink-0 whitespace-nowrap bg-white/95 hover:bg-white text-orange-950 font-semibold shadow-sm w-fit self-end sm:self-center"
               >
                 <Link to={groupPath("public/elo")}>
                   <span>{t("elo.viewFullBtn")}</span>
