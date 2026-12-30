@@ -97,6 +97,27 @@ function createFakeDb(seed = {}) {
     _store: store,
     doc: (path) => makeDocRef(path),
     collection: (path) => makeCollectionRef(path),
+    collectionGroup: (groupName, filters = []) => {
+      const makeCg = (activeFilters) => ({
+        where: (field, op, value) => makeCg([...activeFilters, [field, op, value]]),
+        get: async () => {
+          const docs = [];
+          for (const [key, value] of store.entries()) {
+            const parts = key.split("/");
+            if (parts.length < 2 || parts[parts.length - 2] !== groupName) continue;
+            if (activeFilters.every(([field, op, expected]) => op === "==" && value?.[field] === expected)) {
+              const snap = makeSnap(key);
+              const parentCol = parts.slice(0, -1).join("/");
+              const parentDoc = parts.slice(0, -2).join("/");
+              snap.ref.parent = { id: groupName, path: parentCol, parent: makeDocRef(parentDoc) };
+              docs.push(snap);
+            }
+          }
+          return { docs, empty: docs.length === 0, size: docs.length };
+        },
+      });
+      return makeCg(filters);
+    },
     batch: () => {
       const ops = [];
       return {
@@ -569,4 +590,218 @@ test("scheduledMatches triggers memberNotifier.sendMatchOpened after auto-creati
   assert.equal(opened.length, 1);
   assert.equal(opened[0].groupId, "team-a");
   assert.equal(opened[0].matchId, results[0].matchId);
+});
+
+test("multi-member link route & notifications-summary endpoint", async () => {
+  const seed = {
+    "groups/team-a": { status: "active", kind: "sports", sport: "football", ownerUid: "owner1" },
+    "memberNotificationSubs/team-a_m1": {
+      groupId: "team-a",
+      memberId: "m1",
+      events: { debt: true, match: true },
+      telegram: { chatId: "999", enabled: true, lastError: null },
+    },
+  };
+  for (let i = 1; i <= 22; i++) {
+    seed[`members/m${i}`] = { groupId: "team-a", name: `Player ${i}` };
+  }
+  const { db, FieldValue, store } = createFakeDb(seed);
+  const router = createMemberNotifyRouter({
+    db,
+    FieldValue,
+    auth: { verifyIdToken: async (token) => ({ uid: token }) },
+    env: { TELEGRAM_BOT_TOKEN: "123:abc" },
+    clientFactory: () => ({
+      configured: true,
+      call: async () => ({ ok: true, result: { username: "bunpay_bot" } }),
+    }),
+  });
+
+  // Summary endpoint hides chatId and linkedAt.
+  const sumRes = await invokeRouter(router, { method: "GET", url: "/public/team-a/notifications-summary" });
+  assert.equal(sumRes.status, 200);
+  assert.deepEqual(sumRes.body.items, [{ memberId: "m1", linked: true, enabled: true }]);
+  assert.equal("chatId" in sumRes.body.items[0], false);
+
+  // Batch with an already-linked member returns 409 + alreadyLinkedMemberIds.
+  const conflictRes = await invokeRouter(router, {
+    method: "POST",
+    url: "/public/team-a/notifications/link",
+    body: { memberIds: ["m1", "m2", "m3"], channel: "telegram" },
+  });
+  assert.equal(conflictRes.status, 409);
+  assert.equal(conflictRes.body.error, "ALREADY_LINKED");
+  assert.deepEqual(conflictRes.body.alreadyLinkedMemberIds, ["m1"]);
+
+  // Exceeding MAX_MEMBERS_PER_LINK (20) is rejected.
+  const tooManyRes = await invokeRouter(router, {
+    method: "POST",
+    url: "/public/team-a/notifications/link",
+    body: { memberIds: Array.from({ length: 21 }, (_, idx) => `m${idx + 2}`), channel: "telegram" },
+  });
+  assert.equal(tooManyRes.status, 400);
+  assert.equal(tooManyRes.body.error, "TOO_MANY_MEMBERS");
+
+  // Deduplicates IDs and stores memberIds array.
+  const okRes = await invokeRouter(router, {
+    method: "POST",
+    url: "/public/team-a/notifications/link",
+    body: { memberIds: ["m2", "m3", "m2"], channel: "telegram" },
+  });
+  assert.equal(okRes.status, 200);
+  assert.deepEqual(okRes.body.memberIds, ["m2", "m3"]);
+  assert.match(okRes.body.url, /^https:\/\/t\.me\/bunpay_bot\?start=mem_[A-Za-z0-9_-]+$/);
+  const token = okRes.body.url.split("mem_")[1];
+  assert.deepEqual(store.get(`memberNotificationLinks/${hash(token)}`).memberIds, ["m2", "m3"]);
+});
+
+test("multi-member /start mem_<token>, partial conflict, and Telegram commands", async () => {
+  const nowMs = 1_700_000_000_000;
+  const tokenBatch = "batchtoken1234567890123456789012";
+  const tokenPartial = "partialtok1234567890123456789012";
+
+  const { db, FieldValue, store } = createFakeDb({
+    "groups/team-a": { status: "active", kind: "sports", sport: "football", name: "FC Batch" },
+    "members/m1": { groupId: "team-a", name: "An" },
+    "members/m2": { groupId: "team-a", name: "Binh" },
+    "members/m3": { groupId: "team-a", name: "Cuong" },
+    "matches/match-pub": {
+      groupId: "team-a",
+      status: "PUBLISHED",
+      date: new Date("2026-12-20T12:00:00Z"),
+    },
+    "matches/match-pub/shares/m1": {
+      groupId: "team-a",
+      matchId: "match-pub",
+      memberId: "m1",
+      status: "PENDING",
+      amount: 60000,
+    },
+    "matches/match-pub/shares/m2": {
+      groupId: "team-a",
+      matchId: "match-pub",
+      memberId: "m2",
+      status: "PENDING",
+      amount: 45000,
+    },
+    "matches/match-open": {
+      groupId: "team-a",
+      status: "PENDING",
+      date: new Date("2026-12-31T12:00:00Z"),
+      venueName: "San 7",
+    },
+    "matches/match-open/attendance/m1": { memberId: "m1", memberName: "An" },
+    [`memberNotificationLinks/${hash(tokenBatch)}`]: {
+      groupId: "team-a",
+      memberId: "m1",
+      memberIds: ["m1", "m2"],
+      channel: "telegram",
+      state: "waiting",
+      expiresAt: nowMs + 60_000,
+    },
+    [`memberNotificationLinks/${hash(tokenPartial)}`]: {
+      groupId: "team-a",
+      memberId: "m2",
+      memberIds: ["m2", "m3"],
+      channel: "telegram",
+      state: "waiting",
+      expiresAt: nowMs + 60_000,
+    },
+  });
+
+  const sentDms = [];
+  const fakeClient = {
+    configured: true,
+    call: async (method) => {
+      if (method === "getMe") return { ok: true, result: { id: 1, username: "bunpay_bot" } };
+      throw new Error(`unexpected ${method}`);
+    },
+    sendDirect: async ({ chatId, text }) => {
+      sentDms.push({ chatId, text });
+      return { ok: true, messageId: sentDms.length };
+    },
+  };
+
+  const service = createTelegramConnections({
+    db,
+    FieldValue,
+    client: fakeClient,
+    now: () => new Date(nowMs),
+    webBaseUrl: "https://example.app/public",
+  });
+
+  const sendCmd = (updateId, text, chatId = 777) =>
+    service.receive({
+      update_id: updateId,
+      message: { chat: { id: chatId, type: "private" }, from: { id: chatId, is_bot: false }, text },
+    });
+
+  // 1. Link m1 + m2 in one tap.
+  const linkRes = await sendCmd(10, `/start mem_${tokenBatch}`);
+  assert.equal(linkRes.ok, true);
+  assert.deepEqual(linkRes.linkedNames, ["An", "Binh"]);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, "777");
+  assert.equal(store.get("memberNotificationSubs/team-a_m2").telegram.chatId, "777");
+  assert.match(sentDms.at(-1).text, /2 thành viên/);
+
+  // 2. Partial conflict: m2 already linked, m3 gets linked and warning mentions Binh.
+  const partialRes = await sendCmd(11, `/start mem_${tokenPartial}`);
+  assert.equal(partialRes.ok, true);
+  assert.deepEqual(partialRes.linkedNames, ["Cuong"]);
+  assert.deepEqual(partialRes.alreadyLinkedNames, ["Binh"]);
+  assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.chatId, "777");
+  assert.match(sentDms.at(-1).text, /Bỏ qua.*Binh/);
+
+  // 3. /list returns numbered list of 3 members.
+  const listRes = await sendCmd(12, "/list");
+  assert.equal(listRes.ok, true);
+  assert.equal(listRes.count, 3);
+  assert.match(sentDms.at(-1).text, /1\. An.*2\. Binh.*3\. Cuong/s);
+
+  // 4. /debt sums unpaid shares for all linked members.
+  const debtRes = await sendCmd(13, "/debt");
+  assert.equal(debtRes.ok, true);
+  assert.equal(debtRes.total, 105000);
+  assert.match(sentDms.at(-1).text, /An.*60\.000 VND/s);
+  assert.match(sentDms.at(-1).text, /Binh.*45\.000 VND/s);
+  assert.match(sentDms.at(-1).text, /Cuong.*Không còn nợ/);
+  assert.match(sentDms.at(-1).text, /105\.000 VND/);
+
+  // 5. /matches shows open match and per-member attendance state.
+  const matchesRes = await sendCmd(14, "/matches");
+  assert.equal(matchesRes.ok, true);
+  assert.match(sentDms.at(-1).text, /San 7/);
+  assert.match(sentDms.at(-1).text, /An: ✅ Đã điểm danh/);
+  assert.match(sentDms.at(-1).text, /Binh: ⏳ Chưa điểm danh/);
+
+  // 6. /pause and /resume toggle enabled without unlinking.
+  const pauseRes = await sendCmd(15, "/pause");
+  assert.equal(pauseRes.updated, 3);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.enabled, false);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, "777");
+
+  const resumeRes = await sendCmd(16, "/resume");
+  assert.equal(resumeRes.updated, 3);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.enabled, true);
+
+  // 7. /stop 2 unlinks only Binh, leaving An and Cuong.
+  const stopOneRes = await sendCmd(17, "/stop 2");
+  assert.equal(stopOneRes.removedName, "Binh");
+  assert.equal(stopOneRes.remaining, 2);
+  assert.equal(store.get("memberNotificationSubs/team-a_m2").telegram.chatId, null);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, "777");
+  assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.chatId, "777");
+
+  // 8. /help prints commands.
+  const helpRes = await sendCmd(18, "/help");
+  assert.equal(helpRes.ok, true);
+  assert.match(sentDms.at(-1).text, /\/debt/);
+  assert.match(sentDms.at(-1).text, /\/matches/);
+
+  // 9. /stop without arg unlinks remaining 2 members.
+  const stopAllRes = await sendCmd(19, "/stop");
+  assert.equal(stopAllRes.unlinked, 2);
+  assert.equal(store.has("memberNotificationChats/telegram_777"), false);
+  assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, null);
+  assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.chatId, null);
 });

@@ -1,10 +1,44 @@
 const { randomBytes, createHash } = require("node:crypto");
 const { resolveGroupRole } = require("./auth");
-const { isValidGroupId } = require("./groups");
+const { getGroupEmoji, groupIdOf, groupKindOf, isValidGroupId, publicUrlFor } = require("./groups");
 const { reject } = require("./bills");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 
-function createTelegramConnections({ db, FieldValue, client, now = () => new Date() }) {
+const DEFAULT_WEB_URL = "https://thienbun-payment.web.app/public";
+const HELP_TEXT = [
+  "🤖 Các lệnh hỗ trợ:",
+  "• /list — Xem danh sách thành viên đã liên kết",
+  "• /debt — Kiểm tra nợ các trận chưa thanh toán",
+  "• /matches — Xem lịch trận đang mở điểm danh",
+  "• /pause — Tạm tắt thông báo",
+  "• /resume — Bật lại thông báo",
+  "• /stop — Hủy liên kết tất cả thành viên",
+  "• /stop <số> — Hủy liên kết 1 thành viên theo số trong /list",
+  "• /help — Xem lại hướng dẫn này",
+].join("\n");
+
+const formatVnd = (n) => (typeof n === "number" ? n.toLocaleString("vi-VN") : "0");
+const formatMatchDate = (dateLike) => {
+  if (!dateLike) return "Không rõ";
+  const d = typeof dateLike.toDate === "function" ? dateLike.toDate() : new Date(dateLike);
+  if (isNaN(d.getTime())) return "Không rõ";
+  return d.toLocaleString("vi-VN", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Ho_Chi_Minh",
+  });
+};
+const truncateTelegram = (text) => (text.length > 3900 ? `${text.slice(0, 3890)}\n...` : text);
+const sortChatEntries = (entries) =>
+  [...entries]
+    .filter((entry) => entry?.groupId && entry?.memberId)
+    .sort((a, b) => `${a.groupId}_${a.memberId}`.localeCompare(`${b.groupId}_${b.memberId}`));
+
+function createTelegramConnections({ db, FieldValue, client, now = () => new Date(), webBaseUrl = DEFAULT_WEB_URL }) {
   const settingsRef = (gid) => db.doc(`groups/${gid}/settings/telegram`);
   async function authorize(gid, uid) {
     if (!isValidGroupId(gid)) reject(400, "INVALID_GROUP");
@@ -98,14 +132,52 @@ function createTelegramConnections({ db, FieldValue, client, now = () => new Dat
       // Best-effort confirmation DM; never break webhook ack.
     }
   }
+  async function loadChatEntries(chatId) {
+    const chatSnap = await db.doc(`memberNotificationChats/telegram_${chatId}`).get();
+    if (!chatSnap.exists) return [];
+    const chatData = chatSnap.data() || {};
+    const raw = Object.values(chatData.members || {});
+    if (raw.length === 0 && chatData.groupId && chatData.memberId) {
+      raw.push({ groupId: chatData.groupId, memberId: chatData.memberId });
+    }
+    return sortChatEntries(raw);
+  }
+
+  async function enrichChatEntries(entries) {
+    const groupIds = [...new Set(entries.map((e) => e.groupId))];
+    const [subSnaps, memberSnaps, groupSnaps] = await Promise.all([
+      Promise.all(entries.map((e) => db.doc(`memberNotificationSubs/${e.groupId}_${e.memberId}`).get())),
+      Promise.all(entries.map((e) => db.doc(`members/${e.memberId}`).get())),
+      Promise.all(groupIds.map((gid) => db.doc(`groups/${gid}`).get())),
+    ]);
+    const groupMap = new Map();
+    groupIds.forEach((gid, idx) => {
+      if (groupSnaps[idx].exists) groupMap.set(gid, groupSnaps[idx].data() || {});
+    });
+    return entries.map((entry, idx) => {
+      const subData = subSnaps[idx].exists ? subSnaps[idx].data() || {} : {};
+      const memberData = memberSnaps[idx].exists ? memberSnaps[idx].data() || {} : {};
+      const groupData = groupMap.get(entry.groupId) || {};
+      return {
+        ...entry,
+        key: `${entry.groupId}_${entry.memberId}`,
+        memberName: memberData.name || entry.memberId,
+        groupName: groupData.name || entry.groupId,
+        groupData,
+        enabled: subData.telegram?.chatId ? subData.telegram.enabled !== false : false,
+        linked: Boolean(subData.telegram?.chatId),
+      };
+    });
+  }
+
   async function receivePrivate(update, message) {
     if (message.chat.id <= 0) return { ignored: true };
-    const text = message.text || "";
-    const startMatch = /^\/start(?:@([a-zA-Z0-9_]+))?\s+mem_([a-zA-Z0-9_-]{22,64})$/.exec(text);
-    const stopMatch = /^\/stop(?:@([a-zA-Z0-9_]+))?(?:\s|$)/.exec(text);
-    if (!startMatch && !stopMatch) return { ignored: true };
+    const text = (message.text || "").trim();
+    const startMemMatch = /^\/start(?:@([a-zA-Z0-9_]+))?\s+mem_([a-zA-Z0-9_-]{22,64})$/.exec(text);
+    const cmdMatch = /^\/(start|stop|list|me|pause|resume|debt|matches|help)(?:@([a-zA-Z0-9_]+))?(?:\s+(.*))?$/.exec(text);
+    if (!startMemMatch && !cmdMatch) return { ignored: true };
 
-    const botSuffix = startMatch ? startMatch[1] : stopMatch[1];
+    const botSuffix = startMemMatch ? startMemMatch[1] : cmdMatch[2];
     if (botSuffix) {
       const bot = await client.call("getMe");
       if (!bot.ok) reject(503, bot.error);
@@ -115,21 +187,190 @@ function createTelegramConnections({ db, FieldValue, client, now = () => new Dat
     const chatId = String(message.chat.id);
     const receipt = db.doc(`telegramUpdates/${update.update_id}`);
 
-    if (stopMatch) {
+    // Handle /start mem_<token> (single or multi-member deep link).
+    if (startMemMatch) {
+      const linkRef = db.doc(`memberNotificationLinks/${hash(startMemMatch[2])}`);
+      const initial = (await linkRef.get()).data();
+      if (!initial || initial.channel !== "telegram" || initial.state !== "waiting" || initial.expiresAt <= now().getTime()) {
+        return { ignored: true };
+      }
+
+      const rawTargetIds =
+        Array.isArray(initial.memberIds) && initial.memberIds.length > 0
+          ? initial.memberIds
+          : initial.memberId
+            ? [initial.memberId]
+            : [];
+      const targetIds = [...new Set(rawTargetIds.filter((id) => typeof id === "string" && id.length > 0))];
+      if (targetIds.length === 0) return { ignored: true };
+
       const chatRef = db.doc(`memberNotificationChats/telegram_${chatId}`);
+      const subRefs = targetIds.map((mid) => db.doc(`memberNotificationSubs/${initial.groupId}_${mid}`));
+      const memberRefs = targetIds.map((mid) => db.doc(`members/${mid}`));
+
+      const outcome = await db.runTransaction(async (tx) => {
+        const snaps = await tx.getAll(receipt, linkRef, chatRef, ...subRefs, ...memberRefs);
+        const prior = snaps[0];
+        const linkSnap = snaps[1];
+        const chatSnap = snaps[2];
+        const subSnaps = snaps.slice(3, 3 + targetIds.length);
+        const memberSnaps = snaps.slice(3 + targetIds.length);
+
+        if (prior.exists || !linkSnap.exists) return { ignored: true };
+        const link = linkSnap.data();
+        if (link.channel !== "telegram" || link.state !== "waiting" || link.expiresAt <= now().getTime()) {
+          return { ignored: true };
+        }
+
+        const toLink = [];
+        const alreadyLinkedNames = [];
+        for (let i = 0; i < targetIds.length; i++) {
+          const mid = targetIds[i];
+          const existingSub = subSnaps[i].exists ? subSnaps[i].data() || {} : {};
+          const memberName = memberSnaps[i].exists ? memberSnaps[i].data()?.name || mid : mid;
+          if (existingSub.telegram?.chatId) {
+            alreadyLinkedNames.push(memberName);
+          } else {
+            toLink.push({ memberId: mid, subRef: subRefs[i], existingSub, memberName });
+          }
+        }
+
+        if (toLink.length === 0) {
+          tx.update(linkRef, { state: "conflict", updatedAt: FieldValue.serverTimestamp() });
+          tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+          return { ok: false, error: "ALREADY_LINKED", alreadyLinkedNames };
+        }
+
+        const existingMembers = chatSnap.exists ? { ...(chatSnap.data()?.members || {}) } : {};
+        for (const item of toLink) {
+          const subKey = `${link.groupId}_${item.memberId}`;
+          existingMembers[subKey] = { groupId: link.groupId, memberId: item.memberId };
+          tx.set(
+            item.subRef,
+            {
+              groupId: link.groupId,
+              memberId: item.memberId,
+              events: {
+                debt: item.existingSub.events?.debt !== false,
+                match: item.existingSub.events?.match !== false,
+              },
+              telegram: {
+                chatId,
+                linkedAt: FieldValue.serverTimestamp(),
+                enabled: true,
+                lastError: null,
+              },
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+
+        tx.set(
+          chatRef,
+          {
+            channel: "telegram",
+            chatId,
+            members: existingMembers,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        tx.update(linkRef, { state: "linked", linkedAt: FieldValue.serverTimestamp() });
+        tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+
+        return {
+          ok: true,
+          linkedNames: toLink.map((item) => item.memberName),
+          alreadyLinkedNames,
+          memberName: toLink[0].memberName,
+        };
+      });
+
+      if (outcome.ok) {
+        const lines = [
+          `✅ Đã kết nối thông báo cho ${outcome.linkedNames.length} thành viên:`,
+          ...outcome.linkedNames.map((n) => `• ${n}`),
+        ];
+        if (outcome.alreadyLinkedNames.length > 0) {
+          lines.push(
+            "",
+            `⚠️ Bỏ qua (đã liên kết trước đó): ${outcome.alreadyLinkedNames.join(", ")}.`
+          );
+        }
+        lines.push("", "Bạn sẽ nhận nhắc trận đấu và nhắc nợ cá nhân tại đây.", "", HELP_TEXT);
+        await sendPrivateReply(chatId, truncateTelegram(lines.join("\n")));
+      } else if (outcome.error === "ALREADY_LINKED") {
+        await sendPrivateReply(
+          chatId,
+          "⚠️ Thành viên đã chọn đều đã được liên kết Telegram trước đó. Vui lòng gửi /stop từ tài khoản cũ hoặc nhờ quản trị viên hủy liên kết trước khi kết nối lại."
+        );
+      }
+      return outcome;
+    }
+
+    const command = cmdMatch[1];
+    const arg = (cmdMatch[3] || "").trim();
+
+    if (command === "help" || command === "start") {
+      const outcome = await db.runTransaction(async (tx) => {
+        const prior = await tx.get(receipt);
+        if (prior.exists) return { ignored: true };
+        tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+        return { ok: true };
+      });
+      if (outcome.ok) await sendPrivateReply(chatId, HELP_TEXT);
+      return outcome;
+    }
+
+    if (command === "stop") {
+      const chatRef = db.doc(`memberNotificationChats/telegram_${chatId}`);
+      const stopIndex = /^\d+$/.test(arg) ? Number(arg) : null;
+
       const outcome = await db.runTransaction(async (tx) => {
         const [prior, chatSnap] = await tx.getAll(receipt, chatRef);
         if (prior.exists) return { ignored: true };
         const chatData = chatSnap.exists ? chatSnap.data() || {} : {};
-        const entries = Object.values(chatData.members || {});
-        if (entries.length === 0 && chatData.groupId && chatData.memberId) {
-          entries.push({ groupId: chatData.groupId, memberId: chatData.memberId });
+        const rawEntries = Object.values(chatData.members || {});
+        if (rawEntries.length === 0 && chatData.groupId && chatData.memberId) {
+          rawEntries.push({ groupId: chatData.groupId, memberId: chatData.memberId });
         }
-        const subRefs = entries
-          .filter((entry) => entry?.groupId && entry?.memberId)
-          .map((entry) => db.doc(`memberNotificationSubs/${entry.groupId}_${entry.memberId}`));
-        const subSnaps = subRefs.length > 0 ? await tx.getAll(...subRefs) : [];
+        const entries = sortChatEntries(rawEntries);
 
+        if (arg && stopIndex === null) {
+          tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+          return { ok: true, invalidIndex: true, unlinked: 0 };
+        }
+        if (stopIndex !== null) {
+          if (entries.length === 0 || stopIndex < 1 || stopIndex > entries.length) {
+            tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+            return { ok: true, invalidIndex: true, total: entries.length, unlinked: 0 };
+          }
+          const target = entries[stopIndex - 1];
+          const targetKey = `${target.groupId}_${target.memberId}`;
+          const subRef = db.doc(`memberNotificationSubs/${targetKey}`);
+          const memberRef = db.doc(`members/${target.memberId}`);
+          const [subSnap, memberSnap] = await tx.getAll(subRef, memberRef);
+          if (subSnap.exists && subSnap.data()?.telegram?.chatId === chatId) {
+            tx.update(subRef, {
+              telegram: { chatId: null, linkedAt: null, enabled: false, lastError: null },
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
+          const nextMembers = { ...(chatData.members || {}) };
+          delete nextMembers[targetKey];
+          if (Object.keys(nextMembers).length === 0) {
+            tx.delete(chatRef);
+          } else {
+            tx.update(chatRef, { members: nextMembers, updatedAt: FieldValue.serverTimestamp() });
+          }
+          tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+          const removedName = memberSnap.exists ? memberSnap.data()?.name || target.memberId : target.memberId;
+          return { ok: true, unlinked: 1, removedName, remaining: Object.keys(nextMembers).length };
+        }
+
+        const subRefs = entries.map((entry) => db.doc(`memberNotificationSubs/${entry.groupId}_${entry.memberId}`));
+        const subSnaps = subRefs.length > 0 ? await tx.getAll(...subRefs) : [];
         for (let i = 0; i < subRefs.length; i++) {
           const snap = subSnaps[i];
           if (snap.exists && snap.data()?.telegram?.chatId === chatId) {
@@ -144,100 +385,193 @@ function createTelegramConnections({ db, FieldValue, client, now = () => new Dat
         return { ok: true, unlinked: subSnaps.length };
       });
       if (outcome.ok) {
-        await sendPrivateReply(
-          chatId,
-          outcome.unlinked > 0
-            ? "Đã hủy liên kết thông báo. Bạn sẽ không nhận tin nhắc trận hoặc nhắc nợ nữa. Có thể liên kết lại trên trang nhóm bất cứ lúc nào."
-            : "Hiện bạn không liên kết nhận thông báo nào."
-        );
+        if (outcome.invalidIndex) {
+          await sendPrivateReply(
+            chatId,
+            outcome.total > 0
+              ? `⚠️ Số thứ tự không hợp lệ. Gửi /list để xem danh sách (1–${outcome.total}).`
+              : "Hiện bạn không liên kết nhận thông báo nào."
+          );
+        } else if (outcome.removedName) {
+          await sendPrivateReply(
+            chatId,
+            `✅ Đã hủy liên kết cho ${outcome.removedName}. Còn ${outcome.remaining} thành viên đang liên kết.`
+          );
+        } else {
+          await sendPrivateReply(
+            chatId,
+            outcome.unlinked > 0
+              ? "Đã hủy liên kết thông báo. Bạn sẽ không nhận tin nhắc trận hoặc nhắc nợ nữa. Có thể liên kết lại trên trang nhóm bất cứ lúc nào."
+              : "Hiện bạn không liên kết nhận thông báo nào."
+          );
+        }
       }
       return outcome;
     }
 
-    const linkRef = db.doc(`memberNotificationLinks/${hash(startMatch[2])}`);
-    const initial = (await linkRef.get()).data();
-    if (!initial || initial.channel !== "telegram" || initial.state !== "waiting" || initial.expiresAt <= now().getTime()) {
-      return { ignored: true };
-    }
-
-    const subKey = `${initial.groupId}_${initial.memberId}`;
-    const subRef = db.doc(`memberNotificationSubs/${subKey}`);
-    const chatRef = db.doc(`memberNotificationChats/telegram_${chatId}`);
-    const memberRef = db.doc(`members/${initial.memberId}`);
-
-    const outcome = await db.runTransaction(async (tx) => {
-      const [prior, linkSnap, subSnap, chatSnap, memberSnap] = await tx.getAll(
-        receipt,
-        linkRef,
-        subRef,
-        chatRef,
-        memberRef
-      );
-      if (prior.exists || !linkSnap.exists) return { ignored: true };
-      const link = linkSnap.data();
-      if (link.channel !== "telegram" || link.state !== "waiting" || link.expiresAt <= now().getTime()) {
-        return { ignored: true };
-      }
-
-      const existingSub = subSnap.exists ? subSnap.data() || {} : {};
-      if (existingSub.telegram?.chatId) {
-        tx.update(linkRef, { state: "conflict", updatedAt: FieldValue.serverTimestamp() });
+    if (command === "pause" || command === "resume") {
+      const targetEnabled = command === "resume";
+      const chatRef = db.doc(`memberNotificationChats/telegram_${chatId}`);
+      const outcome = await db.runTransaction(async (tx) => {
+        const [prior, chatSnap] = await tx.getAll(receipt, chatRef);
+        if (prior.exists) return { ignored: true };
+        const chatData = chatSnap.exists ? chatSnap.data() || {} : {};
+        const rawEntries = Object.values(chatData.members || {});
+        if (rawEntries.length === 0 && chatData.groupId && chatData.memberId) {
+          rawEntries.push({ groupId: chatData.groupId, memberId: chatData.memberId });
+        }
+        const entries = sortChatEntries(rawEntries);
+        const subRefs = entries.map((e) => db.doc(`memberNotificationSubs/${e.groupId}_${e.memberId}`));
+        const subSnaps = subRefs.length > 0 ? await tx.getAll(...subRefs) : [];
+        let updated = 0;
+        for (let i = 0; i < subRefs.length; i++) {
+          if (subSnaps[i].exists && subSnaps[i].data()?.telegram?.chatId === chatId) {
+            tx.update(subRefs[i], {
+              "telegram.enabled": targetEnabled,
+              ...(targetEnabled ? { "telegram.lastError": null } : {}),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            updated += 1;
+          }
+        }
         tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
-        return { ok: false, error: "ALREADY_LINKED" };
+        return { ok: true, updated };
+      });
+      if (outcome.ok) {
+        if (outcome.updated === 0) {
+          await sendPrivateReply(chatId, "Hiện bạn chưa liên kết thành viên nào.");
+        } else if (targetEnabled) {
+          await sendPrivateReply(chatId, `▶️ Đã bật lại thông báo cho ${outcome.updated} thành viên.`);
+        } else {
+          await sendPrivateReply(chatId, `⏸️ Đã tạm tắt thông báo cho ${outcome.updated} thành viên. Gửi /resume để bật lại.`);
+        }
+      }
+      return outcome;
+    }
+
+    // Read-only commands: /list, /me, /debt, /matches
+    const ack = await db.runTransaction(async (tx) => {
+      const prior = await tx.get(receipt);
+      if (prior.exists) return { ignored: true };
+      tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+      return { ok: true };
+    });
+    if (!ack.ok) return ack;
+
+    const entries = await loadChatEntries(chatId);
+    if (entries.length === 0) {
+      await sendPrivateReply(chatId, "Hiện bạn chưa liên kết thành viên nào. Hãy mở trang công khai của nhóm để kết nối Telegram.");
+      return { ok: true, count: 0 };
+    }
+    const items = await enrichChatEntries(entries);
+
+    if (command === "list" || command === "me") {
+      const lines = [
+        `📋 Thành viên đang liên kết (${items.length}):`,
+        ...items.map((it, idx) => `${idx + 1}. ${it.memberName} (${it.groupName}) — ${it.enabled ? "🟢 Bật" : "⏸️ Tạm tắt"}`),
+        "",
+        "Gửi /stop <số> để hủy 1 người, hoặc /stop để hủy tất cả.",
+      ];
+      await sendPrivateReply(chatId, truncateTelegram(lines.join("\n")));
+      return { ok: true, count: items.length };
+    }
+
+    if (command === "debt") {
+      const publishedSnap = await db.collection("matches").where("status", "==", "PUBLISHED").get();
+      const publishedMeta = new Map();
+      for (const docSnap of publishedSnap.docs || []) {
+        const d = docSnap.data() || {};
+        if (d.isDeleted) continue;
+        publishedMeta.set(docSnap.id, { groupId: groupIdOf(d), dateLabel: formatMatchDate(d.date) });
       }
 
-      const existingMembers = chatSnap.exists ? { ...(chatSnap.data()?.members || {}) } : {};
-      existingMembers[subKey] = { groupId: link.groupId, memberId: link.memberId };
+      const uniqueMemberIds = [...new Set(items.map((it) => it.memberId))];
+      const sharesByMember = new Map();
+      await Promise.all(
+        uniqueMemberIds.map(async (mid) => {
+          const snap = await db.collectionGroup("shares").where("memberId", "==", mid).where("status", "==", "PENDING").get();
+          sharesByMember.set(mid, snap.docs || []);
+        })
+      );
 
-      tx.set(
-        subRef,
-        {
-          groupId: link.groupId,
-          memberId: link.memberId,
-          events: {
-            debt: existingSub.events?.debt !== false,
-            match: existingSub.events?.match !== false,
-          },
-          telegram: {
-            chatId,
-            linkedAt: FieldValue.serverTimestamp(),
-            enabled: true,
-            lastError: null,
-          },
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-      tx.set(
-        chatRef,
-        {
-          channel: "telegram",
-          chatId,
-          members: existingMembers,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-      tx.update(linkRef, { state: "linked", linkedAt: FieldValue.serverTimestamp() });
-      tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
+      const lines = ["💸 Tình trạng nợ hiện tại:"];
+      let grandTotal = 0;
+      let hasDebt = false;
 
-      const memberName = memberSnap.exists ? memberSnap.data()?.name || "" : "";
-      return { ok: true, memberName };
-    });
+      for (const it of items) {
+        if (groupKindOf(it.groupData) !== "sports") continue;
+        const shareDocs = sharesByMember.get(it.memberId) || [];
+        const owed = [];
+        let memberTotal = 0;
+        for (const sd of shareDocs) {
+          const s = sd.data() || {};
+          const matchId = s.matchId || sd.ref?.parent?.parent?.id;
+          const meta = matchId ? publishedMeta.get(matchId) : null;
+          if (!meta || meta.groupId !== it.groupId) continue;
+          const amt = Number(s.amount) || 0;
+          if (amt <= 0) continue;
+          owed.push({ dateLabel: meta.dateLabel, amount: amt });
+          memberTotal += amt;
+        }
+        if (owed.length > 0) {
+          hasDebt = true;
+          grandTotal += memberTotal;
+          lines.push("", `• ${it.memberName} (${it.groupName}): ${formatVnd(memberTotal)} VND`);
+          for (const o of owed.slice(0, 5)) {
+            lines.push(`  ↳ ${o.dateLabel}: ${formatVnd(o.amount)} VND`);
+          }
+          if (owed.length > 5) lines.push(`  ↳ ...và ${owed.length - 5} trận khác`);
+          lines.push(`  👉 ${publicUrlFor(it.groupId, webBaseUrl)}/pay`);
+        } else {
+          lines.push("", `• ${it.memberName} (${it.groupName}): ✅ Không còn nợ`);
+        }
+      }
 
-    if (outcome.ok) {
-      const greeting = outcome.memberName ? ` ${outcome.memberName}` : "";
-      await sendPrivateReply(
-        chatId,
-        `✅ Đã kết nối thông báo cho${greeting}!\nBạn sẽ nhận nhắc trận đấu và nhắc nợ cá nhân tại đây.\nGửi /stop bất cứ lúc nào để ngừng nhận.`
-      );
-    } else if (outcome.error === "ALREADY_LINKED") {
-      await sendPrivateReply(
-        chatId,
-        "⚠️ Thành viên này đã được liên kết Telegram trước đó. Vui lòng gửi /stop từ tài khoản cũ hoặc nhờ quản trị viên hủy liên kết trước khi kết nối lại."
-      );
+      if (hasDebt && items.length > 1) {
+        lines.push("", `💵 Tổng cộng: ${formatVnd(grandTotal)} VND`);
+      }
+      await sendPrivateReply(chatId, truncateTelegram(lines.join("\n")));
+      return { ok: true, count: items.length, total: grandTotal };
     }
-    return outcome;
+
+    if (command === "matches") {
+      const pendingSnap = await db.collection("matches").where("status", "==", "PENDING").get();
+      const groupIds = new Set(items.map((it) => it.groupId));
+      const openMatches = (pendingSnap.docs || [])
+        .map((docSnap) => ({ id: docSnap.id, data: docSnap.data() || {} }))
+        .filter((m) => !m.data.isDeleted && groupIds.has(groupIdOf(m.data)));
+
+      if (openMatches.length === 0) {
+        await sendPrivateReply(chatId, "📅 Hiện chưa có trận nào đang mở điểm danh.");
+        return { ok: true, count: 0 };
+      }
+
+      const lines = ["📅 Trận đang mở điểm danh:"];
+      for (const m of openMatches.slice(0, 5)) {
+        const gid = groupIdOf(m.data);
+        const groupMembers = items.filter((it) => it.groupId === gid);
+        const groupName = groupMembers[0]?.groupName || gid;
+        const emoji = getGroupEmoji(groupMembers[0]?.groupData);
+        const venueLine = m.data.venueName ? ` (${m.data.venueName})` : "";
+        lines.push("", `${emoji} ${groupName} — ${formatMatchDate(m.data.date)}${venueLine}`);
+        const matchRef = db.collection("matches").doc(m.id);
+        const statusParts = await Promise.all(
+          groupMembers.map(async (gm) => {
+            const [attSnap, notSnap] = await Promise.all([
+              matchRef.collection("attendance").doc(gm.memberId).get(),
+              matchRef.collection("not_attending").doc(gm.memberId).get(),
+            ]);
+            const label = attSnap.exists ? "✅ Đã điểm danh" : notSnap.exists ? "❌ Báo nghỉ" : "⏳ Chưa điểm danh";
+            return `  • ${gm.memberName}: ${label}`;
+          })
+        );
+        lines.push(...statusParts, `  👉 ${publicUrlFor(gid, webBaseUrl)}/attendance`);
+      }
+      await sendPrivateReply(chatId, truncateTelegram(lines.join("\n")));
+      return { ok: true, count: openMatches.length };
+    }
+
+    return { ignored: true };
   }
   async function confirm(gid, id, uid) {
     await authorize(gid, uid);

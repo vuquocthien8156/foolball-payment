@@ -9,6 +9,7 @@ const MEMBER_LINKS_COLLECTION = "memberNotificationLinks";
 const MEMBER_CHATS_COLLECTION = "memberNotificationChats";
 const SUPPORTED_CHANNELS = ["telegram"];
 const LINK_TTL_MS = 10 * 60 * 1000;
+const MAX_MEMBERS_PER_LINK = 20;
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const validId = (value) =>
@@ -62,7 +63,9 @@ function createMemberNotifyRouter({
       res.json(await handler(req));
     } catch (error) {
       if (!error.status) console.error("Member notify operation failed", error);
-      res.status(error.status || 500).json({ error: error.status ? error.message : "INTERNAL_ERROR" });
+      res.status(error.status || 500).json(
+        error.payload || { error: error.status ? error.message : "INTERNAL_ERROR" }
+      );
     }
   };
 
@@ -76,27 +79,53 @@ function createMemberNotifyRouter({
     return data;
   }
 
-  // Public: create a one-time deep link for a member to self-register.
-  // Anti-spoofing: blocks overwriting an already-linked member (409 ALREADY_LINKED).
+  // Public: create a one-time deep link for one or more members to self-register.
+  // Anti-spoofing: blocks overwriting any already-linked member (409 ALREADY_LINKED).
   router.post(
     "/public/:groupId/notifications/link",
     route(async (req) => {
       const groupId = req.params.groupId;
-      const { memberId, channel = "telegram" } = req.body || {};
-      if (!validId(memberId)) reject(400, "INVALID_MEMBER");
+      const { memberId, memberIds: rawMemberIds, channel = "telegram" } = req.body || {};
       if (!SUPPORTED_CHANNELS.includes(channel)) reject(400, "UNSUPPORTED_CHANNEL");
+
+      let requestedIds;
+      if (Array.isArray(rawMemberIds)) {
+        requestedIds = rawMemberIds;
+      } else if (rawMemberIds !== undefined) {
+        reject(400, "INVALID_MEMBER");
+      } else {
+        requestedIds = [memberId];
+      }
+
+      if (requestedIds.length === 0 || requestedIds.some((id) => !validId(id))) {
+        reject(400, "INVALID_MEMBER");
+      }
+      const memberIds = [...new Set(requestedIds)];
+      if (memberIds.length > MAX_MEMBERS_PER_LINK) {
+        reject(400, "TOO_MANY_MEMBERS");
+      }
 
       await assertActiveSportsGroup(groupId);
 
-      const memberSnap = await db.doc(`members/${memberId}`).get();
-      if (!memberSnap.exists) reject(404, "MEMBER_NOT_FOUND");
-      const memberData = memberSnap.data();
-      if (groupIdOf(memberData) !== groupId || memberData.isOpponent) reject(404, "MEMBER_NOT_FOUND");
+      const memberSnaps = await Promise.all(memberIds.map((id) => db.doc(`members/${id}`).get()));
+      for (const memberSnap of memberSnaps) {
+        if (!memberSnap.exists) reject(404, "MEMBER_NOT_FOUND");
+        const memberData = memberSnap.data();
+        if (groupIdOf(memberData) !== groupId || memberData.isOpponent) reject(404, "MEMBER_NOT_FOUND");
+      }
 
-      const subRef = db.doc(`${MEMBER_SUBS_COLLECTION}/${subDocId(groupId, memberId)}`);
-      const subSnap = await subRef.get();
-      if (subSnap.exists && subSnap.data()?.[channel]?.chatId) {
-        reject(409, "ALREADY_LINKED");
+      const subSnaps = await Promise.all(
+        memberIds.map((id) => db.doc(`${MEMBER_SUBS_COLLECTION}/${subDocId(groupId, id)}`).get())
+      );
+      const alreadyLinkedMemberIds = memberIds.filter(
+        (_id, idx) => subSnaps[idx].exists && Boolean(subSnaps[idx].data()?.[channel]?.chatId)
+      );
+      if (alreadyLinkedMemberIds.length > 0) {
+        const err = Object.assign(new Error("ALREADY_LINKED"), {
+          status: 409,
+          payload: { error: "ALREADY_LINKED", alreadyLinkedMemberIds },
+        });
+        throw err;
       }
 
       const client = getClient();
@@ -110,7 +139,8 @@ function createMemberNotifyRouter({
 
       await db.doc(`${MEMBER_LINKS_COLLECTION}/${linkId}`).set({
         groupId,
-        memberId,
+        memberId: memberIds[0],
+        memberIds,
         channel,
         state: "waiting",
         expiresAt,
@@ -120,7 +150,29 @@ function createMemberNotifyRouter({
       return {
         url: `https://t.me/${bot.result.username}?start=mem_${token}`,
         expiresAt,
+        memberIds,
       };
+    })
+  );
+
+  // Public: group-wide linked/enabled flags only (never exposes chatId or linkedAt).
+  router.get(
+    "/public/:groupId/notifications-summary",
+    route(async (req) => {
+      const groupId = req.params.groupId;
+      await assertActiveSportsGroup(groupId);
+
+      const snap = await db.collection(MEMBER_SUBS_COLLECTION).where("groupId", "==", groupId).get();
+      const items = snap.docs.map((docSnap) => {
+        const data = docSnap.data() || {};
+        const tg = sanitizeChannelStatus(data.telegram, { includeLinkedAt: false });
+        return {
+          memberId: data.memberId,
+          linked: tg.linked,
+          enabled: tg.enabled,
+        };
+      });
+      return { items };
     })
   );
 
@@ -211,4 +263,5 @@ module.exports = {
   MEMBER_CHATS_COLLECTION,
   SUPPORTED_CHANNELS,
   LINK_TTL_MS,
+  MAX_MEMBERS_PER_LINK,
 };

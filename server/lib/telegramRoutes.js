@@ -7,7 +7,12 @@ const { createTelegramConnections } = require("./telegramConnections");
 function createTelegramRouter({ db, auth, FieldValue, env = process.env, clientFactory = createTelegramClient }) {
   const router = express.Router();
   const { requireUser } = createAuthMiddleware({ db, auth });
-  const service = () => createTelegramConnections({ db, FieldValue, client: clientFactory({ token: env.TELEGRAM_BOT_TOKEN }) });
+  const service = () => createTelegramConnections({
+    db,
+    FieldValue,
+    client: clientFactory({ token: env.TELEGRAM_BOT_TOKEN }),
+    webBaseUrl: env.PUBLIC_WEB_URL || undefined,
+  });
   const route = (handler) => async (req, res) => {
     try { res.json(await handler(req)); }
     catch (error) { if (!error.status) console.error("Telegram operation failed"); res.status(error.status || 500).json({ error: error.status ? error.message : "INTERNAL_ERROR" }); }

@@ -11,7 +11,22 @@ async function configureWebhook({ token, secret, webhookUrl, apply = false, fetc
   });
   const data = await response.json();
   if (!response.ok || !data.ok) throw new Error("Telegram rejected the webhook configuration. Check the deployed URL and bot credentials.");
-  return { applied: true, webhookUrl: url.toString() };
+  const commands = [
+    { command: "list", description: "Xem danh sách thành viên đã liên kết" },
+    { command: "debt", description: "Kiểm tra nợ các trận chưa thanh toán" },
+    { command: "matches", description: "Xem lịch trận đang mở điểm danh" },
+    { command: "pause", description: "Tạm tắt nhận thông báo" },
+    { command: "resume", description: "Bật lại nhận thông báo" },
+    { command: "stop", description: "Hủy liên kết (hoặc /stop <số> để hủy 1 người)" },
+    { command: "help", description: "Hướng dẫn các lệnh hỗ trợ" },
+  ];
+  await fetchImpl(`https://api.telegram.org/bot${token}/setMyCommands`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commands, scope: { type: "all_private_chats" } }),
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => {});
+  return { applied: true, webhookUrl: url.toString(), commandsRegistered: commands.length };
 }
 
 if (require.main === module) configureWebhook({ token: process.env.TELEGRAM_BOT_TOKEN,

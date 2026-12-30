@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { getApiBaseUrl } from "@/lib/api";
@@ -19,6 +19,7 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Search,
   Send,
 } from "lucide-react";
 
@@ -28,15 +29,10 @@ interface MemberOption {
   nickname?: string;
 }
 
-interface ChannelStatus {
+interface MemberNotifySummaryItem {
+  memberId: string;
   linked: boolean;
   enabled: boolean;
-  lastError: string | null;
-}
-
-interface NotifyStatus {
-  events: { debt: boolean; match: boolean };
-  channels: { telegram: ChannelStatus };
 }
 
 interface MemberNotifyDialogProps {
@@ -46,6 +42,7 @@ interface MemberNotifyDialogProps {
 }
 
 const POLL_INTERVAL_MS = 2500;
+const MAX_MEMBERS_PER_LINK = 20;
 
 function formatRemaining(ms: number) {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -62,29 +59,56 @@ export function MemberNotifyDialog({
   const { t } = useLanguage();
   const [members, setMembers] = useState<MemberOption[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
-  const [selectedMemberId, setSelectedMemberId] = useState("");
-  const [status, setStatus] = useState<NotifyStatus | null>(null);
+  const [statusMap, setStatusMap] = useState<Map<string, MemberNotifySummaryItem>>(new Map());
   const [loadingStatus, setLoadingStatus] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [creatingLink, setCreatingLink] = useState(false);
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
+  const [pendingMemberIds, setPendingMemberIds] = useState<string[]>([]);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [justLinked, setJustLinked] = useState(false);
+  const [linkedSuccessNames, setLinkedSuccessNames] = useState<string[]>([]);
 
-  const resetLinkState = () => {
+  const resetLinkState = useCallback(() => {
     setLinkUrl(null);
+    setPendingMemberIds([]);
     setExpiresAt(null);
     setError(null);
     setCopied(false);
-    setJustLinked(false);
-  };
+  }, []);
+
+  const fetchSummary = useCallback(async (): Promise<Map<string, MemberNotifySummaryItem> | null> => {
+    const res = await fetch(
+      `${getApiBaseUrl()}/public/${encodeURIComponent(groupId)}/notifications-summary`
+    );
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const next = new Map<string, MemberNotifySummaryItem>();
+    for (const item of (data?.items || []) as MemberNotifySummaryItem[]) {
+      if (item?.memberId) {
+        next.set(item.memberId, {
+          memberId: item.memberId,
+          linked: Boolean(item.linked),
+          enabled: Boolean(item.enabled),
+        });
+      }
+    }
+    return next;
+  }, [groupId]);
 
   useEffect(() => {
     if (!open || !groupId) return;
     let cancelled = false;
+    setSearchTerm("");
+    setSelectedIds([]);
+    setLinkedSuccessNames([]);
+    resetLinkState();
     setLoadingMembers(true);
+    setLoadingStatus(true);
+
     getDocs(query(collection(db, "members"), where("groupId", "==", groupId)))
       .then((snap) => {
         if (cancelled) return;
@@ -107,66 +131,65 @@ export function MemberNotifyDialog({
       .finally(() => {
         if (!cancelled) setLoadingMembers(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, groupId]);
 
-  const fetchStatus = useCallback(
-    async (memberId: string): Promise<NotifyStatus | null> => {
-      const res = await fetch(
-        `${getApiBaseUrl()}/public/${encodeURIComponent(groupId)}/notifications/${encodeURIComponent(memberId)}`
-      );
-      if (!res.ok) return null;
-      return (await res.json()) as NotifyStatus;
-    },
-    [groupId]
-  );
-
-  useEffect(() => {
-    if (!open || !selectedMemberId) {
-      setStatus(null);
-      resetLinkState();
-      return;
-    }
-    let cancelled = false;
-    resetLinkState();
-    setLoadingStatus(true);
-    fetchStatus(selectedMemberId)
-      .then((data) => {
-        if (!cancelled) setStatus(data);
+    fetchSummary()
+      .then((map) => {
+        if (!cancelled && map) setStatusMap(map);
       })
       .catch(() => {
-        if (!cancelled) setStatus(null);
+        // Non-fatal: checklist remains usable.
       })
       .finally(() => {
         if (!cancelled) setLoadingStatus(false);
       });
+
     return () => {
       cancelled = true;
     };
-  }, [open, selectedMemberId, fetchStatus]);
+  }, [open, groupId, fetchSummary, resetLinkState]);
+
+  const memberById = useMemo(() => {
+    const map = new Map<string, MemberOption>();
+    for (const m of members) map.set(m.id, m);
+    return map;
+  }, [members]);
+
+  const filteredMembers = useMemo(() => {
+    const needle = searchTerm.trim().toLowerCase();
+    if (!needle) return members;
+    return members.filter(
+      (m) =>
+        m.name.toLowerCase().includes(needle) ||
+        (m.nickname && m.nickname.toLowerCase().includes(needle))
+    );
+  }, [members, searchTerm]);
 
   const isExpired = expiresAt !== null && nowMs >= expiresAt;
-  const telegramStatus = status?.channels?.telegram;
+  const linkedPendingCount = useMemo(
+    () => pendingMemberIds.filter((id) => statusMap.get(id)?.linked).length,
+    [pendingMemberIds, statusMap]
+  );
 
-  // Poll status while waiting for the user to tap Start in Telegram.
+  // Poll summary while waiting for the user to tap Start in Telegram.
   useEffect(() => {
-    if (!open || !selectedMemberId || !linkUrl || !expiresAt || telegramStatus?.linked) {
-      return;
-    }
+    if (!open || !linkUrl || !expiresAt || pendingMemberIds.length === 0) return;
     if (Date.now() >= expiresAt) return;
 
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
       if (Date.now() >= expiresAt) return;
-      fetchStatus(selectedMemberId)
+      fetchSummary()
         .then((next) => {
-          if (next?.channels?.telegram?.linked) {
-            setStatus(next);
+          if (!next) return;
+          setStatusMap(next);
+          const allLinked = pendingMemberIds.every((id) => next.get(id)?.linked);
+          if (allLinked) {
+            const names = pendingMemberIds.map((id) => memberById.get(id)?.name || id);
+            setLinkedSuccessNames(names);
+            setSelectedIds([]);
             setLinkUrl(null);
+            setPendingMemberIds([]);
             setExpiresAt(null);
-            setJustLinked(true);
           }
         })
         .catch(() => {
@@ -175,27 +198,54 @@ export function MemberNotifyDialog({
     }, POLL_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
-  }, [open, selectedMemberId, linkUrl, expiresAt, telegramStatus?.linked, fetchStatus]);
+  }, [open, linkUrl, expiresAt, pendingMemberIds, fetchSummary, memberById]);
+
+  const toggleMember = (memberId: string) => {
+    if (statusMap.get(memberId)?.linked) return;
+    setError(null);
+    setLinkedSuccessNames([]);
+    setSelectedIds((prev) => {
+      if (prev.includes(memberId)) return prev.filter((id) => id !== memberId);
+      if (prev.length >= MAX_MEMBERS_PER_LINK) {
+        setError(t("portal.notifyMaxMembersError", { max: MAX_MEMBERS_PER_LINK }));
+        return prev;
+      }
+      return [...prev, memberId];
+    });
+  };
 
   const handleCreateLink = async () => {
-    if (!selectedMemberId) return;
+    if (selectedIds.length === 0) return;
     setCreatingLink(true);
     setError(null);
-    setJustLinked(false);
+    setLinkedSuccessNames([]);
     try {
       const res = await fetch(
         `${getApiBaseUrl()}/public/${encodeURIComponent(groupId)}/notifications/link`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ memberId: selectedMemberId, channel: "telegram" }),
+          body: JSON.stringify({ memberIds: selectedIds, channel: "telegram" }),
         }
       );
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data?.error === "ALREADY_LINKED") {
-        setError(t("portal.notifyAlreadyLinkedError"));
-        const refreshed = await fetchStatus(selectedMemberId);
-        if (refreshed) setStatus(refreshed);
+        const conflictIds: string[] = Array.isArray(data.alreadyLinkedMemberIds)
+          ? data.alreadyLinkedMemberIds
+          : [];
+        const conflictNames = conflictIds
+          .map((id) => memberById.get(id)?.name || id)
+          .join(", ");
+        setError(
+          conflictNames
+            ? `${t("portal.notifyAlreadyLinkedError")} (${conflictNames})`
+            : t("portal.notifyAlreadyLinkedError")
+        );
+        const refreshed = await fetchSummary();
+        if (refreshed) {
+          setStatusMap(refreshed);
+          setSelectedIds((prev) => prev.filter((id) => !refreshed.get(id)?.linked));
+        }
         return;
       }
       if (!res.ok || !data?.url) {
@@ -203,6 +253,9 @@ export function MemberNotifyDialog({
         return;
       }
       setLinkUrl(String(data.url));
+      setPendingMemberIds(
+        Array.isArray(data.memberIds) && data.memberIds.length > 0 ? data.memberIds : selectedIds
+      );
       setExpiresAt(Number(data.expiresAt) || Date.now() + 600_000);
       setNowMs(Date.now());
     } catch {
@@ -219,6 +272,8 @@ export function MemberNotifyDialog({
     window.setTimeout(() => setCopied(false), 2000);
   };
 
+  const waiting = Boolean(linkUrl) && !isExpired && pendingMemberIds.length > 0;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
@@ -227,139 +282,193 @@ export function MemberNotifyDialog({
             <Bell className="h-5 w-5 text-sky-500" />
             {t("portal.notifyDialogTitle")}
           </DialogTitle>
-          <DialogDescription>{t("portal.notifyDialogDesc")}</DialogDescription>
+          <DialogDescription>{t("portal.notifyDialogMultiDesc")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 pt-1">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="notify-member-select"
-              className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-            >
-              {t("portal.notifySelectMember")}
-            </label>
-            {loadingMembers ? (
-              <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("portal.notifyLoadingMembers")}
+          {linkedSuccessNames.length > 0 && (
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm text-emerald-800 dark:text-emerald-200">
+              <div className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                {t("portal.notifySuccessMultiToast", { count: linkedSuccessNames.length })}
               </div>
-            ) : (
-              <select
-                id="notify-member-select"
-                value={selectedMemberId}
-                onChange={(e) => setSelectedMemberId(e.target.value)}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm font-medium text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="">{t("portal.selectMemberPlaceholder")}</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                    {m.nickname ? ` (${m.nickname})` : ""}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          {selectedMemberId && loadingStatus && (
-            <div className="flex items-center gap-2 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {t("portal.notifyCheckingStatus")}
+              <p className="mt-1 text-xs opacity-90">{linkedSuccessNames.join(", ")}</p>
             </div>
           )}
 
-          {selectedMemberId && !loadingStatus && telegramStatus?.linked && (
-            <div className="space-y-3">
-              {telegramStatus.enabled ? (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-800 dark:text-emerald-200">
-                  <div className="flex items-center gap-2 font-semibold">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    {justLinked
-                      ? t("portal.notifySuccessToast")
-                      : t("portal.notifyLinkedTitle")}
-                  </div>
-                  <p className="mt-1 text-xs opacity-90">{t("portal.notifyLinkedDesc")}</p>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
-                  <div className="flex items-center gap-2 font-semibold">
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                    {t("portal.notifyPausedTitle")}
-                  </div>
-                  <p className="mt-1 text-xs opacity-90">{t("portal.notifyPausedDesc")}</p>
+          {!waiting && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {t("portal.notifySelectMembers")}
+                </span>
+                {selectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds([])}
+                    className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+                  >
+                    {t("portal.notifyClearSelection", { count: selectedIds.length })}
+                  </button>
+                )}
+              </div>
+
+              {members.length > 6 && (
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={t("portal.notifySearchMembers")}
+                    className="w-full rounded-lg border border-input bg-background py-2 pl-8 pr-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
                 </div>
               )}
-              <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-                {t("portal.notifyResetHint")}
-              </p>
-            </div>
-          )}
 
-          {selectedMemberId && !loadingStatus && !telegramStatus?.linked && (
-            <div className="space-y-3">
-              {!linkUrl || isExpired ? (
-                <>
-                  {isExpired && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400">
-                      {t("portal.notifyExpiredHint")}
+              {loadingMembers || loadingStatus ? (
+                <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {t("portal.notifyLoadingMembers")}
+                </div>
+              ) : (
+                <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-input bg-background p-1.5">
+                  {filteredMembers.map((m) => {
+                    const info = statusMap.get(m.id);
+                    const isLinked = Boolean(info?.linked);
+                    const isPaused = isLinked && !info?.enabled;
+                    const checked = selectedIds.includes(m.id);
+                    return (
+                      <label
+                        key={m.id}
+                        className={`flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
+                          isLinked
+                            ? "cursor-not-allowed opacity-65"
+                            : checked
+                              ? "cursor-pointer bg-sky-500/10 text-foreground"
+                              : "cursor-pointer hover:bg-muted/60"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isLinked}
+                          onChange={() => toggleMember(m.id)}
+                          className="h-4 w-4 rounded border-input accent-sky-600"
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">
+                          {m.name}
+                          {m.nickname ? (
+                            <span className="font-normal text-muted-foreground">
+                              {" "}
+                              ({m.nickname})
+                            </span>
+                          ) : null}
+                        </span>
+                        {isLinked && !isPaused && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" />
+                            {t("portal.notifyBadgeLinked")}
+                          </span>
+                        )}
+                        {isPaused && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            <AlertTriangle className="h-3 w-3" />
+                            {t("portal.notifyBadgePaused")}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                  {filteredMembers.length === 0 && (
+                    <p className="py-4 text-center text-xs text-muted-foreground">
+                      {t("portal.notifyNoMemberMatch")}
                     </p>
                   )}
-                  <Button
-                    onClick={handleCreateLink}
-                    disabled={creatingLink}
-                    className="w-full gap-2 bg-sky-600 text-white hover:bg-sky-700"
-                  >
-                    {creatingLink ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Send className="h-4 w-4" />
-                    )}
-                    {t("portal.notifyConnectBtn")}
-                  </Button>
-                </>
-              ) : (
-                <div className="space-y-3 rounded-lg border border-sky-500/30 bg-sky-500/5 p-4">
-                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1.5">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
-                      {t("portal.notifyWaitingHint")}
-                    </span>
-                    {expiresAt && (
-                      <span className="shrink-0 font-mono tabular-nums">
-                        {t("portal.notifyExpiresIn", {
-                          time: formatRemaining(expiresAt - nowMs),
-                        })}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      asChild
-                      className="flex-1 gap-2 bg-sky-600 text-white hover:bg-sky-700"
-                    >
-                      <a href={linkUrl} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink className="h-4 w-4" />
-                        {t("portal.notifyOpenTelegramBtn")}
-                      </a>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      onClick={handleCopyLink}
-                      aria-label={t("common.copy")}
-                    >
-                      {copied ? (
-                        <Check className="h-4 w-4 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                    </Button>
-                  </div>
                 </div>
               )}
+
+              {isExpired && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  {t("portal.notifyExpiredHint")}
+                </p>
+              )}
+
+              <Button
+                onClick={handleCreateLink}
+                disabled={creatingLink || selectedIds.length === 0}
+                className="w-full gap-2 bg-sky-600 text-white hover:bg-sky-700"
+              >
+                {creatingLink ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                {selectedIds.length > 0
+                  ? t("portal.notifyConnectMultiBtn", { count: selectedIds.length })
+                  : t("portal.notifyConnectBtn")}
+              </Button>
             </div>
           )}
+
+          {waiting && linkUrl && (
+            <div className="space-y-3 rounded-lg border border-sky-500/30 bg-sky-500/5 p-4">
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+                  {t("portal.notifyWaitingMultiHint", {
+                    done: linkedPendingCount,
+                    total: pendingMemberIds.length,
+                  })}
+                </span>
+                {expiresAt && (
+                  <span className="shrink-0 font-mono tabular-nums">
+                    {t("portal.notifyExpiresIn", {
+                      time: formatRemaining(expiresAt - nowMs),
+                    })}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-foreground/85">
+                {pendingMemberIds.map((id) => memberById.get(id)?.name || id).join(", ")}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  asChild
+                  className="flex-1 gap-2 bg-sky-600 text-white hover:bg-sky-700"
+                >
+                  <a href={linkUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="h-4 w-4" />
+                    {t("portal.notifyOpenTelegramBtn")}
+                  </a>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={handleCopyLink}
+                  aria-label={t("common.copy")}
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+              <button
+                type="button"
+                onClick={resetLinkState}
+                className="w-full text-center text-xs text-muted-foreground hover:underline"
+              >
+                {t("common.cancel")}
+              </button>
+            </div>
+          )}
+
+          <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+            {t("portal.notifyCommandsHint")}
+          </p>
 
           {error && (
             <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
