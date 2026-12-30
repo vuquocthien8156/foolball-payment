@@ -35,10 +35,10 @@ import {
   UserCheck,
   History,
 } from "lucide-react";
-import { MemberAccountSection } from "@/components/MemberAccountSection";
+import { GroupJoinLinkButton, MemberAccountSection } from "@/components/MemberAccountSection";
 
 const SharedBillMembers = () => {
-  const { groupId } = useGroup();
+  const { groupId, group } = useGroup();
   const groupPath = useGroupPath();
   const { user } = useAuth();
   const [members, setMembers] = useState<BillMember[]>([]);
@@ -208,6 +208,7 @@ const SharedBillMembers = () => {
               Thêm tất cả người chia tiền định kỳ, bao gồm cả bạn. Thành viên không bắt buộc phải có tài khoản.
             </p>
           </div>
+          <GroupJoinLinkButton groupId={groupId} groupName={group?.name} />
         </header>
 
         {error && (

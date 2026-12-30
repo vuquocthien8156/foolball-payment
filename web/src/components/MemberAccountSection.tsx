@@ -604,3 +604,180 @@ export function MemberAccountSection({
     </div>
   );
 }
+
+/**
+ * Compact Manager button + dialog to generate/revoke the single shared Group Join Link (/join/:token).
+ */
+export function GroupJoinLinkButton({
+  groupId,
+  groupName,
+}: {
+  groupId: string;
+  groupName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<{ active: boolean; expiresAt: number | null; useCount: number } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const loadStatus = async () => {
+    setLoading(true);
+    try {
+      const res = (await apiRequest("GET", `/groups/${groupId}/join-link`)) as {
+        active: boolean;
+        expiresAt: number | null;
+        useCount: number;
+      };
+      setStatus(res);
+    } catch {
+      setStatus(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOpen = () => {
+    setOpen(true);
+    setGeneratedUrl(null);
+    void loadStatus();
+  };
+
+  const handleCreate = async () => {
+    setBusy(true);
+    try {
+      const res = (await apiRequest("POST", `/groups/${groupId}/join-link`)) as {
+        inviteUrl: string;
+        expiresAt: number;
+      };
+      const fullUrl = res.inviteUrl.startsWith("http")
+        ? res.inviteUrl
+        : `${window.location.origin}${res.inviteUrl}`;
+      setGeneratedUrl(fullUrl);
+      setStatus({ active: true, expiresAt: res.expiresAt, useCount: 0 });
+      toast({ title: "Đã tạo link tham gia nhóm!" });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Không tạo được link tham gia",
+        description: err instanceof Error ? accountErrorMessage(err.message) : undefined,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    setBusy(true);
+    try {
+      await apiRequest("DELETE", `/groups/${groupId}/join-link`);
+      setGeneratedUrl(null);
+      setStatus({ active: false, expiresAt: null, useCount: 0 });
+      toast({ title: "Đã thu hồi link tham gia nhóm" });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Không thu hồi được link",
+        description: err instanceof Error ? accountErrorMessage(err.message) : undefined,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!generatedUrl) return;
+    const text = `Anh em nhóm ${groupName || ""} bấm link dưới đây để tự chọn tên & tạo tài khoản Bún Pay (hạn 7 ngày):\n${generatedUrl}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast({ title: "Đã sao chép tin nhắn gửi nhóm!" });
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast({ variant: "destructive", title: "Không sao chép được" });
+    }
+  };
+
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" onClick={handleOpen} className="gap-1.5">
+        <Link2 className="h-4 w-4" />
+        <span>Link mời nhóm</span>
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Link mời tham gia nhóm</DialogTitle>
+            <DialogDescription>
+              Gửi 1 link duy nhất vào nhóm Zalo/Telegram/Slack. Anh em tự chọn tên chưa kích hoạt để tạo username & mật khẩu (hoặc gắn tài khoản sẵn có).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            {loading ? (
+              <div className="flex items-center justify-center py-4 text-xs text-muted-foreground gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" /> Đang kiểm tra...
+              </div>
+            ) : (
+              <>
+                <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Trạng thái:</span>
+                    <Badge variant={status?.active ? "default" : "outline"}>
+                      {status?.active ? "Đang mở" : "Chưa có link"}
+                    </Badge>
+                  </div>
+                  {status?.active && (
+                    <>
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <span>Đã kích hoạt qua link:</span>
+                        <span className="font-semibold text-foreground">{status.useCount} người</span>
+                      </div>
+                      {status.expiresAt && (
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>Hết hạn:</span>
+                          <span>{new Date(status.expiresAt).toLocaleDateString("vi-VN")}</span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {generatedUrl && (
+                  <div className="space-y-2">
+                    <div className="rounded-lg border bg-muted/40 p-3 text-xs break-all font-mono">
+                      {generatedUrl}
+                    </div>
+                    <Button type="button" onClick={() => void handleCopy()} className="w-full gap-1.5">
+                      {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                      Copy tin nhắn gửi nhóm
+                    </Button>
+                  </div>
+                )}
+
+                {status?.active && !generatedUrl && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Vì lý do bảo mật, link cũ không hiển thị lại. Nếu cần copy lại hãy bấm <b>Tạo link mới</b> (link cũ sẽ tự hết hiệu lực).
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            {status?.active && (
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleRevoke()} className="text-destructive hover:text-destructive">
+                Thu hồi link
+              </Button>
+            )}
+            <Button type="button" disabled={busy} onClick={() => void handleCreate()} className="gap-1.5">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+              {status?.active ? "Tạo link mới" : "Tạo link tham gia"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

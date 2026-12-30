@@ -241,3 +241,66 @@ test("dual-audit /me/payment-history separates self, paid_for_other, and paid_fo
   assert.equal(hist.data.summary.paidForMeTotalVnd, 70000);
   assert.equal(hist.data.summary.count, 3);
 });
+
+test("shared group join link lets multiple members claim names, hides claimed/inactive, supports link mode, and revokes cleanly", async (t) => {
+  const host = await setup(t, {
+    "members/ma-inactive": { groupId: "group-a", name: "Inactive Guy", inactive: true },
+    "members/ma-opp": { groupId: "group-a", name: "Opponent Team", isOpponent: true },
+  });
+
+  // Non-manager cannot create join link
+  assert.equal((await host.req("POST", "/groups/group-a/join-link", undefined, "mem")).status, 403);
+
+  // Manager creates 1 shared join link
+  const created = await host.req("POST", "/groups/group-a/join-link", undefined, "mgr");
+  assert.equal(created.status, 201);
+  const token = created.data.token;
+
+  // Public GET shows only unlinked active non-opponent members (ma-1, ma-2)
+  const info1 = await host.req("GET", `/join/${token}`);
+  assert.equal(info1.status, 200);
+  const ids1 = info1.data.unlinkedMembers.map((m) => m.id).sort();
+  assert.deepEqual(ids1, ["ma-1", "ma-2"]);
+
+  // Member 1 (Alice) creates a new account via the shared link
+  const join1 = await host.req("POST", `/join/${token}/accept`, {
+    memberId: "ma-1",
+    mode: "create",
+    username: "alice_join",
+    password: "alice-password-123",
+  });
+  assert.equal(join1.status, 200);
+  assert.equal(host.records.get("members/ma-1").accountUid, join1.data.uid);
+
+  // Link stays active and Alice disappears from unlinked list
+  const info2 = await host.req("GET", `/join/${token}`);
+  assert.equal(info2.status, 200);
+  assert.deepEqual(info2.data.unlinkedMembers.map((m) => m.id), ["ma-2"]);
+
+  // Duplicate claim on ma-1 rejected
+  const dupClaim = await host.req("POST", `/join/${token}/accept`, {
+    memberId: "ma-1",
+    mode: "create",
+    username: "hacker01",
+    password: "hacker-password-123",
+  });
+  assert.equal(dupClaim.status, 409);
+
+  // Existing account 'mem' claims ma-2 via mode=link
+  const join2 = await host.req("POST", `/join/${token}/accept`, {
+    memberId: "ma-2",
+    mode: "link",
+  }, "mem");
+  assert.equal(join2.status, 200);
+  assert.equal(host.records.get("members/ma-2").accountUid, "mem");
+
+  // Status reflects 2 uses
+  const status = await host.req("GET", "/groups/group-a/join-link", undefined, "mgr");
+  assert.equal(status.status, 200);
+  assert.equal(status.data.active, true);
+  assert.equal(status.data.useCount, 2);
+
+  // Revoke blocks future reads
+  assert.equal((await host.req("DELETE", "/groups/group-a/join-link", undefined, "mgr")).status, 200);
+  assert.equal((await host.req("GET", `/join/${token}`)).status, 410);
+});

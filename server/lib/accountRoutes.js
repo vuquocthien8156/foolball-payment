@@ -10,6 +10,8 @@ const {
   changeAccountUsername,
   getInviteInfo,
   acceptInvite,
+  getGroupJoinInfo,
+  acceptGroupJoin,
 } = require("./accountService");
 
 function toIso(value) {
@@ -46,6 +48,25 @@ function createAccountRouter({ db, auth, FieldValue }) {
       auth,
       FieldValue,
       token: req.params.token,
+      mode,
+      username,
+      password,
+      displayName,
+      callerUid: req.uid,
+    });
+  }));
+
+  // --- Shared Group Join Link Endpoints ---
+  router.get("/join/:token", route((req) => getGroupJoinInfo({ db, token: req.params.token })));
+
+  router.post("/join/:token/accept", optionalUser, route((req) => {
+    const { memberId, mode = "create", username, password, displayName } = req.body || {};
+    return acceptGroupJoin({
+      db,
+      auth,
+      FieldValue,
+      token: req.params.token,
+      memberId,
       mode,
       username,
       password,

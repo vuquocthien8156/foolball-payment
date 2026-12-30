@@ -419,6 +419,209 @@ async function acceptInvite({
   };
 }
 
+async function createGroupJoinLink({ db, FieldValue, groupId, createdBy, webBaseUrl, now = () => Date.now() }) {
+  const groupSnap = await db.collection("groups").doc(groupId).get();
+  if (!groupSnap.exists) throw httpError(404, "GROUP_NOT_FOUND");
+
+  // Revoke any previous active group join links for this group so only one stays valid.
+  const prevSnap = await db.collection(INVITES_COLLECTION).where("groupId", "==", groupId).get();
+  const batch = db.batch();
+  prevSnap.docs.forEach((d) => {
+    const data = d.data();
+    if (data.type === "group" && data.state === "active") {
+      batch.update(d.ref, { state: "revoked", revokedAt: FieldValue.serverTimestamp(), revokedBy: createdBy || null });
+    }
+  });
+
+  const token = randomBytes(24).toString("base64url");
+  const tokenHash = hashToken(token);
+  const expiresAt = now() + INVITE_TTL_MS;
+  batch.set(db.collection(INVITES_COLLECTION).doc(tokenHash), {
+    type: "group",
+    groupId,
+    state: "active",
+    useCount: 0,
+    createdBy: createdBy || null,
+    expiresAt,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+
+  const origin = webBaseUrl ? new URL(webBaseUrl).origin : "";
+  return {
+    token,
+    invitePath: `/join/${token}`,
+    inviteUrl: origin ? `${origin}/join/${token}` : `/join/${token}`,
+    expiresAt,
+    useCount: 0,
+  };
+}
+
+async function getGroupJoinLinkStatus({ db, groupId, now = () => Date.now() }) {
+  const snap = await db.collection(INVITES_COLLECTION).where("groupId", "==", groupId).get();
+  const active = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((d) => d.type === "group" && d.state === "active" && Number(d.expiresAt) >= now())
+    .sort((a, b) => Number(b.expiresAt || 0) - Number(a.expiresAt || 0))[0];
+  if (!active) return { active: false, expiresAt: null, useCount: 0 };
+  return {
+    active: true,
+    expiresAt: active.expiresAt,
+    useCount: Number(active.useCount || 0),
+  };
+}
+
+async function revokeGroupJoinLink({ db, FieldValue, groupId, revokedBy }) {
+  const snap = await db.collection(INVITES_COLLECTION).where("groupId", "==", groupId).get();
+  const batch = db.batch();
+  let count = 0;
+  snap.docs.forEach((d) => {
+    const data = d.data();
+    if (data.type === "group" && data.state === "active") {
+      batch.update(d.ref, { state: "revoked", revokedAt: FieldValue.serverTimestamp(), revokedBy: revokedBy || null });
+      count++;
+    }
+  });
+  if (count > 0) await batch.commit();
+  return { ok: true, revoked: count };
+}
+
+async function loadActiveGroupJoinLink(db, token, now = () => Date.now()) {
+  if (typeof token !== "string" || token.length < 16) throw httpError(400, "INVALID_INVITE");
+  const ref = db.collection(INVITES_COLLECTION).doc(hashToken(token));
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().type !== "group") throw httpError(404, "INVITE_NOT_FOUND");
+  const data = snap.data();
+  if (data.state !== "active") throw httpError(410, "INVITE_REVOKED");
+  if (Number(data.expiresAt) < now()) throw httpError(410, "INVITE_EXPIRED");
+  return { ref, data };
+}
+
+async function getGroupJoinInfo({ db, token, now = () => Date.now() }) {
+  const { data } = await loadActiveGroupJoinLink(db, token, now);
+  const [groupSnap, membersSnap] = await Promise.all([
+    db.collection("groups").doc(data.groupId).get(),
+    db.collection("members").where("groupId", "==", data.groupId).get(),
+  ]);
+  if (!groupSnap.exists) throw httpError(404, "GROUP_NOT_FOUND");
+  const groupData = groupSnap.data();
+  const unlinkedMembers = membersSnap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((m) => !m.accountUid && !m.inactive && !m.isOpponent && m.name)
+    .map((m) => ({
+      id: m.id,
+      name: String(m.name),
+      nickname: m.nickname ? String(m.nickname) : "",
+      suggestedUsername: suggestUsername(m.name),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "vi"));
+
+  return {
+    groupId: data.groupId,
+    groupName: groupData.name || data.groupId,
+    groupKind: groupKindOf(groupData),
+    expiresAt: data.expiresAt,
+    unlinkedMembers,
+  };
+}
+
+async function acceptGroupJoin({
+  db,
+  auth,
+  FieldValue,
+  token,
+  memberId,
+  mode,
+  username: rawUsername,
+  password,
+  displayName: rawDisplayName,
+  callerUid,
+  now = () => Date.now(),
+}) {
+  if (typeof memberId !== "string" || !memberId.trim()) throw httpError(400, "INVALID_MEMBER");
+  const targetMemberId = memberId.trim();
+  const { ref: inviteRef, data: invite } = await loadActiveGroupJoinLink(db, token, now);
+  const { ref: memberRef, data: memberData } = await getMemberInGroup(db, invite.groupId, targetMemberId);
+  if (memberData.accountUid) throw httpError(409, "MEMBER_ALREADY_LINKED");
+  if (memberData.inactive || memberData.isOpponent) throw httpError(400, "INVALID_MEMBER");
+
+  if (mode === "link") {
+    if (!callerUid) throw httpError(401, "UNAUTHENTICATED");
+    const accSnap = await db.collection("platformAccounts").doc(callerUid).get();
+    if (!accSnap.exists || accSnap.data().status !== "active") throw httpError(403, "PLATFORM_ACCESS_DENIED");
+    if (await hasDuplicateAccountInGroup(db, invite.groupId, callerUid, targetMemberId)) {
+      throw httpError(409, "ACCOUNT_ALREADY_LINKED_IN_GROUP");
+    }
+    await db.runTransaction(async (tx) => {
+      const [iSnap, mSnap] = await Promise.all([tx.get(inviteRef), tx.get(memberRef)]);
+      if (!iSnap.exists || iSnap.data().state !== "active") throw httpError(410, "INVITE_REVOKED");
+      if (Number(iSnap.data().expiresAt) < now()) throw httpError(410, "INVITE_EXPIRED");
+      if (!mSnap.exists || mSnap.data().accountUid) throw httpError(409, "MEMBER_ALREADY_LINKED");
+      const ts = FieldValue.serverTimestamp();
+      tx.update(memberRef, { accountUid: callerUid, updatedAt: ts });
+      tx.update(inviteRef, { useCount: FieldValue.increment(1), updatedAt: ts });
+    });
+    return { ok: true, mode: "link", uid: callerUid, groupId: invite.groupId, memberId: targetMemberId };
+  }
+
+  if (mode !== "create") throw httpError(400, "INVALID_MODE");
+  const username = normalizeUsername(rawUsername);
+  if (!isValidUsername(username)) throw httpError(400, "INVALID_USERNAME");
+  if (!isValidPassword(password)) throw httpError(400, "INVALID_PASSWORD");
+  const displayName = isValidName(rawDisplayName) ? rawDisplayName.trim() : (memberData.name || username);
+
+  const usernameRef = db.collection(USERNAMES_COLLECTION).doc(username);
+  if ((await usernameRef.get()).exists) throw httpError(409, "USERNAME_EXISTS");
+
+  const authEmail = toAuthEmail(username);
+  let user;
+  try {
+    user = await auth.createUser({ email: authEmail, displayName, password });
+  } catch (err) {
+    if (err.code === "auth/email-already-exists") throw httpError(409, "USERNAME_EXISTS");
+    throw httpError(500, "PROVISION_FAILED");
+  }
+
+  try {
+    await db.runTransaction(async (tx) => {
+      const [iSnap, mSnap, uSnap] = await Promise.all([tx.get(inviteRef), tx.get(memberRef), tx.get(usernameRef)]);
+      if (!iSnap.exists || iSnap.data().state !== "active") throw httpError(410, "INVITE_REVOKED");
+      if (Number(iSnap.data().expiresAt) < now()) throw httpError(410, "INVITE_EXPIRED");
+      if (!mSnap.exists || mSnap.data().accountUid) throw httpError(409, "MEMBER_ALREADY_LINKED");
+      if (uSnap.exists) throw httpError(409, "USERNAME_EXISTS");
+
+      const ts = FieldValue.serverTimestamp();
+      tx.set(usernameRef, { uid: user.uid, createdAt: ts });
+      tx.set(db.collection("platformAccounts").doc(user.uid), {
+        username,
+        email: authEmail,
+        displayName,
+        role: "member",
+        status: "active",
+        mustChangePassword: false,
+        createdBy: invite.createdBy || user.uid,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+      tx.update(memberRef, { accountUid: user.uid, updatedAt: ts });
+      tx.update(inviteRef, { useCount: FieldValue.increment(1), updatedAt: ts });
+    });
+  } catch (err) {
+    try { await auth.deleteUser(user.uid); } catch { console.error("Rollback group join deleteUser failed"); }
+    if (err.status) throw err;
+    throw httpError(500, "PROVISION_FAILED");
+  }
+
+  return {
+    ok: true,
+    mode: "create",
+    uid: user.uid,
+    username,
+    groupId: invite.groupId,
+    memberId: targetMemberId,
+  };
+}
+
 module.exports = {
   INTERNAL_EMAIL_DOMAIN,
   INVITES_COLLECTION,
@@ -446,4 +649,9 @@ module.exports = {
   createMemberInvite,
   getInviteInfo,
   acceptInvite,
+  createGroupJoinLink,
+  getGroupJoinLinkStatus,
+  revokeGroupJoinLink,
+  getGroupJoinInfo,
+  acceptGroupJoin,
 };

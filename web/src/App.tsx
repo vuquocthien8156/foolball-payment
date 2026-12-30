@@ -37,6 +37,7 @@ const PlatformLogin = React.lazy(() => import("./pages/PlatformLogin"));
 const PlatformAccounts = React.lazy(() => import("./pages/PlatformAccounts"));
 const FirstPassword = React.lazy(() => import("./pages/FirstPassword"));
 const InviteAccept = React.lazy(() => import("./pages/InviteAccept"));
+const GroupJoin = React.lazy(() => import("./pages/GroupJoin"));
 const MemberHome = React.lazy(() => import("./pages/MemberHome"));
 const Bills = React.lazy(() => import("./pages/Bills"));
 const BillDetails = React.lazy(() => import("./pages/BillDetails"));
@@ -243,6 +244,7 @@ const App = () => {
                 <Route path="/login" element={<Login />} />
                 <Route path="/first-password" element={<FirstPasswordRoute><FirstPassword /></FirstPasswordRoute>} />
                 <Route path="/invite/:token" element={<InviteAccept />} />
+                <Route path="/join/:token" element={<GroupJoin />} />
                 <Route path="/me" element={<AccountRoute><MemberHome /></AccountRoute>} />
                 <Route path="/platform/login" element={<PlatformLogin />} />
                 <Route path="/platform" element={<PlatformRoute><Groups /></PlatformRoute>} />

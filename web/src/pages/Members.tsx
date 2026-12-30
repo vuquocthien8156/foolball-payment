@@ -106,6 +106,7 @@ import { apiRequest } from "@/lib/api";
 import { accountErrorMessage, isValidUsername } from "@/lib/account";
 import {
   AccountCredentialsDialog,
+  GroupJoinLinkButton,
   MemberAccountDraft,
   MemberAccountDraftFields,
   MemberAccountSection,
@@ -982,6 +983,7 @@ const Members = () => {
               <Plus className="h-4 w-4" />
               <span>Thêm thành viên</span>
             </Button>
+            {isManager && <GroupJoinLinkButton groupId={groupId} groupName={group?.name} />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button

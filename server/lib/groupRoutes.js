@@ -10,6 +10,9 @@ const {
   unlinkAccountFromMember,
   resetMemberAccountPassword,
   createMemberInvite,
+  createGroupJoinLink,
+  getGroupJoinLinkStatus,
+  revokeGroupJoinLink,
 } = require("./accountService");
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((err) => {
   if (err?.status) return res.status(err.status).json(err.payload || { error: err.message });
@@ -471,6 +474,28 @@ function createGroupRouter({ db, auth, FieldValue, slack, env = process.env }) {
       webBaseUrl,
     });
     res.status(201).json(result);
+  }));
+
+  // --- Shared Group Join Link (Manager / Owner) ---
+  router.get("/:groupId/join-link", ...manager, wrap(async (req, res) => {
+    res.json(await getGroupJoinLinkStatus({ db, groupId: req.params.groupId }));
+  }));
+
+  router.post("/:groupId/join-link", ...manager, wrap(async (req, res) => {
+    const originHeader = req.get("origin");
+    const webBaseUrl = env.PUBLIC_WEB_URL || (originHeader && /^https?:\/\//.test(originHeader) ? originHeader : null);
+    const result = await createGroupJoinLink({
+      db,
+      FieldValue,
+      groupId: req.params.groupId,
+      createdBy: req.uid,
+      webBaseUrl,
+    });
+    res.status(201).json(result);
+  }));
+
+  router.delete("/:groupId/join-link", ...manager, wrap(async (req, res) => {
+    res.json(await revokeGroupJoinLink({ db, FieldValue, groupId: req.params.groupId, revokedBy: req.uid }));
   }));
 
   return router;
