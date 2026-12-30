@@ -10,11 +10,36 @@ const HELP_TEXT = [
   "• /list — Xem danh sách thành viên đã liên kết",
   "• /debt — Kiểm tra nợ các trận chưa thanh toán",
   "• /matches — Xem lịch trận đang mở điểm danh",
+  "• /info — Xem lịch & trường hợp gửi thông báo",
   "• /pause — Tạm tắt thông báo",
   "• /resume — Bật lại thông báo",
   "• /stop — Hủy liên kết tất cả thành viên",
   "• /stop <số> — Hủy liên kết 1 thành viên theo số trong /list",
   "• /help — Xem lại hướng dẫn này",
+].join("\n");
+
+const INFO_TEXT = [
+  "🔔 Lịch & trường hợp gửi thông báo tự động (giờ VN):",
+  "",
+  "1. Mở điểm danh",
+  "   • Khi: Ngay khi tạo trận mới (hoặc tự động theo lịch)",
+  "   • Ai nhận: Tất cả thành viên đã liên kết (đang bật)",
+  "",
+  "2. Nhắc điểm danh",
+  "   • Khi: 09:00 sáng (≤ 3 ngày: mỗi ngày; > 3 ngày: cách ngày)",
+  "   • Ai nhận: Chỉ người chưa điểm danh (bỏ qua nếu đã đủ người hoặc sát giờ đóng)",
+  "",
+  "3. Hủy trận",
+  "   • Khi: Ngay khi quản trị viên hủy trận (kèm lý do nếu có)",
+  "   • Ai nhận: Tất cả thành viên đã liên kết (đang bật)",
+  "",
+  "4. Bill trận mới",
+  "   • Khi: Ngay khi chốt/công bố bill trận",
+  "   • Ai nhận: Chỉ người có tiền cần trả > 0 VND",
+  "",
+  "5. Nhắc nợ định kỳ",
+  "   • Khi: 10:30 sáng mỗi 2 ngày",
+  "   • Ai nhận: Chỉ riêng từng người còn nợ > 0 VND",
 ].join("\n");
 
 const formatVnd = (n) => (typeof n === "number" ? n.toLocaleString("vi-VN") : "0");
@@ -174,7 +199,7 @@ function createTelegramConnections({ db, FieldValue, client, now = () => new Dat
     if (message.chat.id <= 0) return { ignored: true };
     const text = (message.text || "").trim();
     const startMemMatch = /^\/start(?:@([a-zA-Z0-9_]+))?\s+mem_([a-zA-Z0-9_-]{22,64})$/.exec(text);
-    const cmdMatch = /^\/(start|stop|list|me|pause|resume|debt|matches|help)(?:@([a-zA-Z0-9_]+))?(?:\s+(.*))?$/.exec(text);
+    const cmdMatch = /^\/(start|stop|list|me|pause|resume|debt|matches|info|help)(?:@([a-zA-Z0-9_]+))?(?:\s+(.*))?$/.exec(text);
     if (!startMemMatch && !cmdMatch) return { ignored: true };
 
     const botSuffix = startMemMatch ? startMemMatch[1] : cmdMatch[2];
@@ -312,14 +337,14 @@ function createTelegramConnections({ db, FieldValue, client, now = () => new Dat
     const command = cmdMatch[1];
     const arg = (cmdMatch[3] || "").trim();
 
-    if (command === "help" || command === "start") {
+    if (command === "help" || command === "start" || command === "info") {
       const outcome = await db.runTransaction(async (tx) => {
         const prior = await tx.get(receipt);
         if (prior.exists) return { ignored: true };
         tx.set(receipt, { processedAt: FieldValue.serverTimestamp() });
         return { ok: true };
       });
-      if (outcome.ok) await sendPrivateReply(chatId, HELP_TEXT);
+      if (outcome.ok) await sendPrivateReply(chatId, command === "info" ? INFO_TEXT : HELP_TEXT);
       return outcome;
     }
 

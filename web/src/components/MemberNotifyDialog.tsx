@@ -276,7 +276,7 @@ export function MemberNotifyDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Bell className="h-5 w-5 text-sky-500" />
@@ -465,6 +465,60 @@ export function MemberNotifyDialog({
               </button>
             </div>
           )}
+
+          <div className="space-y-2 rounded-lg border border-border/80 bg-muted/30 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("portal.notifyScheduleTitle")}
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border/70 text-muted-foreground">
+                    <th className="py-1.5 pr-2 font-medium">{t("portal.notifyColEvent")}</th>
+                    <th className="py-1.5 pr-2 font-medium">{t("portal.notifyColWhen")}</th>
+                    <th className="py-1.5 font-medium">{t("portal.notifyColWho")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50 text-foreground/90">
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtOpen")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenOpen")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoAll")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtRemind")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenRemind")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoUnresponded")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtCancel")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenCancel")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoAll")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtBill")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenBill")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoOwes")}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 pr-2 font-medium whitespace-nowrap">
+                      {t("portal.notifyEvtDebt")}
+                    </td>
+                    <td className="py-1.5 pr-2">{t("portal.notifyWhenDebt")}</td>
+                    <td className="py-1.5">{t("portal.notifyWhoOwes")}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
 
           <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
             {t("portal.notifyCommandsHint")}

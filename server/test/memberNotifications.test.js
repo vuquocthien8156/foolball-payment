@@ -792,11 +792,18 @@ test("multi-member /start mem_<token>, partial conflict, and Telegram commands",
   assert.equal(store.get("memberNotificationSubs/team-a_m1").telegram.chatId, "777");
   assert.equal(store.get("memberNotificationSubs/team-a_m3").telegram.chatId, "777");
 
-  // 8. /help prints commands.
+  // 8. /help prints commands and /info prints schedule table.
   const helpRes = await sendCmd(18, "/help");
   assert.equal(helpRes.ok, true);
   assert.match(sentDms.at(-1).text, /\/debt/);
   assert.match(sentDms.at(-1).text, /\/matches/);
+  assert.match(sentDms.at(-1).text, /\/info/);
+
+  const infoRes = await sendCmd(20, "/info");
+  assert.equal(infoRes.ok, true);
+  assert.match(sentDms.at(-1).text, /09:00/);
+  assert.match(sentDms.at(-1).text, /10:30/);
+  assert.match(sentDms.at(-1).text, /Bill trận mới/);
 
   // 9. /stop without arg unlinks remaining 2 members.
   const stopAllRes = await sendCmd(19, "/stop");

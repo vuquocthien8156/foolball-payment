@@ -15,6 +15,7 @@ async function configureWebhook({ token, secret, webhookUrl, apply = false, fetc
     { command: "list", description: "Xem danh sách thành viên đã liên kết" },
     { command: "debt", description: "Kiểm tra nợ các trận chưa thanh toán" },
     { command: "matches", description: "Xem lịch trận đang mở điểm danh" },
+    { command: "info", description: "Xem lịch & trường hợp gửi thông báo" },
     { command: "pause", description: "Tạm tắt nhận thông báo" },
     { command: "resume", description: "Bật lại nhận thông báo" },
     { command: "stop", description: "Hủy liên kết (hoặc /stop <số> để hủy 1 người)" },
