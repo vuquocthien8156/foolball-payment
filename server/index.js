@@ -83,6 +83,29 @@ app.use(express.json());
 // --- Routes ---
 
 const apiRoutes = express.Router();
+apiRoutes.use((req, res, next) => {
+  res.on("finish", () => {
+    const status = res.statusCode;
+    const isSensitive404 = status === 404 && /^\/(payment|notify|teams|platform)(\/|$)/.test(req.path || "");
+    if (status !== 401 && status !== 403 && status !== 429 && !isSensitive404) return;
+    const rawIp =
+      req.ip ||
+      (typeof req.headers?.["x-forwarded-for"] === "string"
+        ? req.headers["x-forwarded-for"].split(",")[0].trim()
+        : "unknown");
+    console.warn(JSON.stringify({
+      type: "security_event",
+      status,
+      method: req.method,
+      path: String(req.path || "").slice(0, 160),
+      ip: String(rawIp || "unknown").slice(0, 64),
+      ua: String(req.headers?.["user-agent"] || "").slice(0, 160),
+      uid: req.uid || null,
+      ts: new Date().toISOString(),
+    }));
+  });
+  next();
+});
 const triggerAuth = createAuthMiddleware({ db: admin.firestore(), auth: admin.auth() });
 const requireTriggerStaff = async (req, res, next) => {
   try {
@@ -144,8 +167,8 @@ const createIpRateLimiter = ({ windowMs, max }) => {
   };
 };
 
-const paymentLinkLimiter = createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
-const verifyPaymentLimiter = createIpRateLimiter({ windowMs: 5 * 60 * 1000, max: 60 });
+const paymentLinkLimiter = createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 40 });
+const verifyPaymentLimiter = createIpRateLimiter({ windowMs: 5 * 60 * 1000, max: 300 });
 const teamProposeLimiter = createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
 
 const escapeSlackMrkdwn = (text) =>
