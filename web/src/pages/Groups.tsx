@@ -3748,6 +3748,31 @@ const Groups = () => {
                                       • {h.venueName}
                                     </span>
                                   )}
+                                  {typeof h.totalSharesCount === "number" &&
+                                    h.totalSharesCount > 0 &&
+                                    (h.pendingSharesCount > 0 ? (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] font-medium border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+                                      >
+                                        ⚠️ Hoàn sớm · Còn {h.pendingSharesCount} người (
+                                        {formatVnd(h.pendingShareAmount || 0)})
+                                      </Badge>
+                                    ) : h.manualCashAmount > 0 ? (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] font-medium border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+                                      >
+                                        Thu đủ (có thu tay {formatVnd(h.manualCashAmount)})
+                                      </Badge>
+                                    ) : (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] font-medium border-emerald-500/30 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10"
+                                      >
+                                        ✓ Đã thu đủ
+                                      </Badge>
+                                    ))}
                                   {!settlementData?.isSuperAdmin &&
                                     h.isRecipientCurrentUser && (
                                       <Badge

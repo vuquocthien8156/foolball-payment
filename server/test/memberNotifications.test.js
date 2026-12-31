@@ -925,4 +925,18 @@ test("notifySharedBillEvent sends void and payment event notices to enabled Tele
   assert.equal(sentSlack[0].t.channelId, "C123456789");
   assert.ok(billPaymentEventText({ title: "Netflix" }, { memberName: "An", amountVnd: 50000, action: "reverse", note: "Sai GD" }).includes("CHƯA TRẢ"));
   assert.ok(billPaidOnlineText({ title: "Netflix" }, [{ name: "An", amountVnd: 50000 }], true).includes("thu đủ"));
+  assert.ok(
+    billPaidOnlineText(
+      { title: "Netflix", reconciliation: { tier1Payout: { status: "SETTLED" } } },
+      [{ name: "An", amountVnd: 50000 }],
+      true
+    ).includes("Đã hoàn")
+  );
+  assert.ok(
+    billPaidOnlineText(
+      { title: "Netflix", reconciliation: { tier1Payout: { status: "PENDING" } } },
+      [{ name: "An", amountVnd: 50000 }],
+      true
+    ).includes("Chưa hoàn")
+  );
 });

@@ -218,3 +218,28 @@ test("settlement overview and history ignore test groups by default and enrich b
   const withTest = await host.request("GET", "/settlement/overview?includeTest=true", null, "owner");
   assert.equal(withTest.data.groups.length, 3);
 });
+
+test("settlement history includes live share collection status for early-reimbursed matches", async (t) => {
+  const host = await setup(t, {
+    "platformAccounts/owner": { role: "owner", status: "active", email: "owner@test.local", displayName: "Platform Owner" },
+    "groups/g1": { name: "Badminton", sport: "badminton", status: "active", ownerUid: "owner" },
+    "matches/m-early": {
+      groupId: "g1",
+      totalAmount: 300000,
+      status: "PUBLISHED",
+      payoutStatus: "PAID_OUT",
+      paidOutAt: "2026-12-31T08:00:00.000Z",
+    },
+    "matches/m-early/shares/s1": { memberId: "m1", amount: 150000, status: "PAID", channel: "PAYOS" },
+    "matches/m-early/shares/s2": { memberId: "m2", amount: 150000, status: "PENDING" },
+  });
+  const history = await host.request("GET", "/settlement/history", null, "owner");
+  assert.equal(history.status, 200);
+  assert.equal(history.data.history.length, 1);
+  const item = history.data.history[0];
+  assert.equal(item.totalSharesCount, 2);
+  assert.equal(item.pendingSharesCount, 1);
+  assert.equal(item.pendingShareAmount, 150000);
+  assert.equal(item.payosCollectedAmount, 150000);
+  assert.equal(item.isFullyCollected, false);
+});

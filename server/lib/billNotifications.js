@@ -267,12 +267,18 @@ function billPaymentEventText(bill, { memberName = "", amountVnd = 0, action, no
 
 function billPaidOnlineText(bill, items = [], closed = false) {
   const total = items.reduce((s, it) => s + (Number(it.amountVnd) || 0), 0);
+  const tier1 = bill?.reconciliation?.tier1Payout;
+  const refundLine = closed && tier1
+    ? tier1.status === "SETTLED"
+      ? "💸 Hoàn ứng: ✅ Đã hoàn"
+      : "💸 Hoàn ứng: ⏳ Chưa hoàn"
+    : null;
   const lines = [
     `💳 THANH TOÁN ONLINE THÀNH CÔNG`,
     `📋 ${bill?.title || "Khoản thu"}`,
     ...items.map((it) => `• ${it.name || "Thành viên"}: ${(Number(it.amountVnd) || 0).toLocaleString("vi-VN")} VND`),
     `💰 Tổng: ${total.toLocaleString("vi-VN")} VND`,
-    ...(closed ? ["", "🎉 Khoản thu này đã thu đủ!"] : []),
+    ...(closed ? ["", "🎉 Khoản thu này đã thu đủ!", ...(refundLine ? [refundLine] : [])] : []),
   ];
   return lines.join("\n");
 }

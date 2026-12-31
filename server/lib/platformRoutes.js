@@ -1243,7 +1243,29 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     });
 
     const parsedLimit = Math.min(Math.max(1, Number(limit) || 50), 100);
-    res.json({ history: history.slice(0, parsedLimit) });
+    const slicedHistory = history.slice(0, parsedLimit);
+
+    // Enrich returned history items with live share collection status so early
+    // reimbursements clearly show whether members have finished paying.
+    if (slicedHistory.length > 0) {
+      const sharesSnaps = await Promise.all(
+        slicedHistory.map((item) => db.collection(`matches/${item.id}/shares`).get())
+      );
+      slicedHistory.forEach((item, idx) => {
+        const shares = sharesSnaps[idx].docs.map((sDoc) => sDoc.data());
+        const summary = summarizeMatchShares({ shares });
+        item.totalSharesCount = shares.length;
+        item.pendingSharesCount = summary.pendingSharesCount;
+        item.paidSharesCount = summary.paidSharesCount;
+        item.pendingShareAmount = summary.pendingShareAmount;
+        item.collectedAmount = summary.collectedAmount;
+        item.payosCollectedAmount = summary.payosCollectedAmount;
+        item.manualCashAmount = summary.manualCashAmount;
+        item.isFullyCollected = summary.isFullyCollected;
+      });
+    }
+
+    res.json({ history: slicedHistory });
   }));
 
   return router;

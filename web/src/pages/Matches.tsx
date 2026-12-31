@@ -160,6 +160,8 @@ interface Match {
   paidOutAt?: Timestamp | string | null;
   paidOutBy?: string | null;
   payoutNote?: string | null;
+  payoutNetAmount?: number | null;
+  payoutTransferMemo?: string | null;
   teamNames?: { [key: string]: string };
   teamsConfig?: {
     id: string;
@@ -354,15 +356,30 @@ const MatchListItem = ({
         )}
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           {isPaidOut ? (
-            <Badge
-              variant="outline"
-              className={cn(
-                "text-[10px] px-1.5 py-0 h-4 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
-                isSelected && "border-white/50 text-white bg-white/20",
-              )}
-            >
-              ✓ Đã hoàn tiền ứng
-            </Badge>
+            <>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "text-[10px] px-1.5 py-0 h-4 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+                  isSelected && "border-white/50 text-white bg-white/20",
+                )}
+              >
+                ✓ Đã hoàn tiền ứng
+              </Badge>
+              {!stats.isLoading &&
+                stats.totalShares > 0 &&
+                stats.paidCount < stats.totalShares && (
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "text-[10px] px-1.5 py-0 h-4 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10",
+                      isSelected && "border-amber-200/70 text-amber-100 bg-amber-500/30",
+                    )}
+                  >
+                    Hoàn sớm · còn {stats.totalShares - stats.paidCount}
+                  </Badge>
+                )}
+            </>
           ) : isReadyForPayout ? (
             <Badge
               variant="outline"
@@ -2969,6 +2986,70 @@ const Matches = () => {
                             <CheckCircle2 className="h-4 w-4" />
                             Trận đấu này đã được xác nhận hoàn tiền ứng!
                           </p>
+                          {(selectedMatch.paidOutAt ||
+                            (selectedMatch.payoutNetAmount ?? 0) > 0 ||
+                            selectedMatch.payoutTransferMemo ||
+                            selectedMatch.payoutNote) && (
+                            <div className="text-[11px] text-muted-foreground space-y-0.5">
+                              {selectedMatch.paidOutAt && (
+                                <p>
+                                  Lúc:{" "}
+                                  {(() => {
+                                    const raw = selectedMatch.paidOutAt;
+                                    const d =
+                                      typeof raw === "string"
+                                        ? new Date(raw)
+                                        : typeof raw?.toDate === "function"
+                                          ? raw.toDate()
+                                          : null;
+                                    return !d || isNaN(d.getTime())
+                                      ? ""
+                                      : d.toLocaleString("vi-VN", {
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                          day: "2-digit",
+                                          month: "2-digit",
+                                          year: "numeric",
+                                        });
+                                  })()}
+                                </p>
+                              )}
+                              {(selectedMatch.payoutNetAmount ?? 0) > 0 && (
+                                <p>
+                                  Số tiền đã hoàn:{" "}
+                                  <strong className="text-foreground">
+                                    {selectedMatch.payoutNetAmount?.toLocaleString(
+                                      "vi-VN",
+                                    )}{" "}
+                                    VND
+                                  </strong>
+                                </p>
+                              )}
+                              {selectedMatch.payoutTransferMemo &&
+                                String(selectedMatch.payoutNote || "").includes(
+                                  selectedMatch.payoutTransferMemo,
+                                ) && (
+                                  <p>
+                                    Mã CK:{" "}
+                                    <span className="font-mono text-foreground">
+                                      {selectedMatch.payoutTransferMemo}
+                                    </span>
+                                  </p>
+                                )}
+                              {selectedMatch.payoutNote && (
+                                <p className="italic">
+                                  {selectedMatch.payoutNote}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                          {paidAmount < totalAmount && (
+                            <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                              ⚠️ Hoàn sớm — hiện vẫn chưa thu đủ tiền từ thành
+                              viên ({paidAmount.toLocaleString("vi-VN")} /{" "}
+                              {totalAmount.toLocaleString("vi-VN")} VND).
+                            </p>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
@@ -3207,9 +3288,16 @@ const Matches = () => {
                             Trạng thái hoàn tiền:
                           </span>
                           {selectedMatch.payoutStatus === "PAID_OUT" ? (
-                            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
-                              ✓ Đã hoàn tiền ứng
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
+                                ✓ Đã hoàn tiền ứng
+                              </Badge>
+                              {paidAmount < totalAmount && (
+                                <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                                  ⚠️ Hoàn sớm (chưa thu đủ)
+                                </Badge>
+                              )}
+                            </div>
                           ) : paidAmount >= totalAmount ? (
                             <Badge className="bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30">
                               ⚡ Sẵn sàng hoàn tiền

@@ -541,7 +541,7 @@ function createPublicRouter({ db, auth, FieldValue, Timestamp, onMemberAction })
           maskedAccount: webhookProof?.maskedAccount || null,
           frontedByName: match.paidByMemberId ? (memberNameMap.get(match.paidByMemberId) || null) : null,
           totalAmountVnd: grossAmount > 0 ? Math.round(grossAmount) : null,
-          payoutSettled: match.payoutStatus === "SETTLED",
+          payoutSettled: match.payoutStatus === "PAID_OUT",
           payoutTransferMemo: match.payoutTransferMemo || null,
         },
         history: rawHistory

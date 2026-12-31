@@ -361,3 +361,69 @@ test("manual broadcast honors sendSlack and sendTelegram even with zero push tok
   assert.equal(host.slackCalls.length, 1);
   assert.equal(host.memberDmCalls.some((c) => c.kind === "manual"), true);
 });
+
+test("flushPaymentQueue includes reimbursement status in C1 and C2 notifications", async (t) => {
+  const host = setup(t, {
+    "groups/football-zigvy": { name: "Football", ownerDisplayName: "Thiên Bún" },
+    "members/payer1": { groupId: "football-zigvy", name: "Thiên Sứ" },
+    "matches/m-paid": {
+      groupId: "football-zigvy",
+      status: "PUBLISHED",
+      date: Timestamp.now(),
+      totalAmount: 200000,
+      paidByMemberId: "payer1",
+      paidByMemberName: "Thiên Sứ",
+      payoutStatus: "PAID_OUT",
+      paidOutAt: Timestamp.now(),
+      payoutNetAmount: 180000,
+      payoutTransferMemo: "HOAN 1234",
+      payoutNote: "CK HOAN 1234",
+    },
+    "matches/m-paid/shares/s1": { memberId: "a", matchId: "m-paid", amount: 200000, status: "PAID" },
+    "matches/m-unpaid": {
+      groupId: "football-zigvy",
+      status: "PUBLISHED",
+      date: Timestamp.now(),
+      totalAmount: 150000,
+      paidByMemberId: "payer1",
+      paidByMemberName: "Thiên Sứ",
+      payoutStatus: "COLLECTING",
+    },
+    "matches/m-unpaid/shares/s1": { memberId: "a", matchId: "m-unpaid", amount: 150000, status: "PAID" },
+    "paymentQueue/q1": { groupId: "football-zigvy", memberName: "An", totalPaid: 350000, affectedMatchIds: ["m-paid", "m-unpaid"] },
+  });
+  await host.job("flushPaymentQueue");
+  assert.equal(host.slackCalls.length, 3); // C1 + 2x C2
+  const c1 = host.slackCalls.find((c) => c.headerText.includes("Cập nhật thanh toán"));
+  assert.ok(c1.footerMarkdown.includes("Đã hoàn ứng"));
+  assert.ok(c1.footerMarkdown.includes("Chưa hoàn ứng"));
+  const c2s = host.slackCalls.filter((c) => c.headerText.includes("thu đủ tiền"));
+  assert.equal(c2s.length, 2);
+  const c2Paid = c2s.find((c) => c.bodyMarkdown.includes("Đã hoàn"));
+  assert.ok(c2Paid);
+  assert.ok(c2Paid.bodyMarkdown.includes("Thiên Sứ"));
+  assert.ok(c2Paid.bodyMarkdown.includes("HOAN 1234"));
+  assert.ok(c2Paid.fallbackText.includes("Đã hoàn ứng"));
+  const c2Unpaid = c2s.find((c) => c.bodyMarkdown.includes("Chưa hoàn"));
+  assert.ok(c2Unpaid);
+  assert.ok(c2Unpaid.bodyMarkdown.includes("Thiên Sứ"));
+  assert.ok(c2Unpaid.fallbackText.includes("Chưa hoàn ứng"));
+});
+
+test("flushPaymentQueue marks early-reimbursed pending match as Đã hoàn ứng sớm in C1", async (t) => {
+  const host = setup(t, {
+    "matches/m-early": {
+      groupId: "football-zigvy",
+      status: "PUBLISHED",
+      date: Timestamp.now(),
+      totalAmount: 200000,
+      payoutStatus: "PAID_OUT",
+    },
+    "matches/m-early/shares/s1": { memberId: "a", matchId: "m-early", amount: 100000, status: "PAID" },
+    "matches/m-early/shares/s2": { memberId: "b", matchId: "m-early", amount: 100000, status: "PENDING" },
+    "paymentQueue/q1": { groupId: "football-zigvy", memberName: "An", totalPaid: 100000, affectedMatchIds: ["m-early"] },
+  });
+  await host.job("flushPaymentQueue");
+  assert.equal(host.slackCalls.length, 1);
+  assert.ok(host.slackCalls[0].footerMarkdown.includes("Đã hoàn ứng sớm"));
+});

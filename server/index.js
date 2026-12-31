@@ -3095,13 +3095,15 @@ exports.flushPaymentQueue = onSchedule(
       });
     });
 
-    // Resolve member avatars for payers (best-effort)
+    // Resolve member names & avatars for payers (best-effort)
     const payerAvatarById = new Map();
     const payerAvatarByName = new Map();
+    const payerNameById = new Map();
     try {
       const mSnap = await db.collection("members").where("groupId", "==", groupId).get();
       mSnap.forEach((m) => {
         const md = m.data();
+        if (md.name) payerNameById.set(m.id, md.name);
         if (md.avatarUrl) {
           payerAvatarById.set(m.id, md.avatarUrl);
           if (md.name) payerAvatarByName.set(md.name, md.avatarUrl);
@@ -3109,6 +3111,14 @@ exports.flushPaymentQueue = onSchedule(
       });
     } catch (e) {
       console.warn("[slack] C1 avatar lookup failed:", e.message);
+    }
+
+    let groupOwnerName = "";
+    try {
+      const gSnap = await db.collection("groups").doc(groupId).get();
+      if (gSnap.exists) groupOwnerName = gSnap.data().ownerDisplayName || "";
+    } catch (e) {
+      console.warn("[slack] group owner lookup failed:", e.message);
     }
 
     const paymentBlocks = Array.from(paymentGroupMap.entries())
@@ -3148,6 +3158,24 @@ exports.flushPaymentQueue = onSchedule(
 
         const matchData = matchSnap.exists ? matchSnap.data() : null;
         const fullyPaid = totalCount > 0 && pendingCount === 0;
+        const isPaidOut = matchData?.payoutStatus === "PAID_OUT";
+        const payerName =
+          matchData?.paidByMemberName ||
+          (matchData?.paidByMemberId && payerNameById.get(matchData.paidByMemberId)) ||
+          (!matchData?.paidByMemberId ? groupOwnerName : "") ||
+          "";
+        const paidOutAtLabel =
+          isPaidOut && matchData?.paidOutAt ? slack.formatTimestamp(matchData.paidOutAt) : "";
+        const transferMemo =
+          isPaidOut &&
+          matchData?.payoutTransferMemo &&
+          String(matchData?.payoutNote || "").includes(matchData.payoutTransferMemo)
+            ? matchData.payoutTransferMemo
+            : "";
+        const payoutNetLabel =
+          isPaidOut && Number(matchData?.payoutNetAmount) > 0
+            ? slack.formatVnd(Number(matchData.payoutNetAmount))
+            : "";
 
         return {
           matchId: mId,
@@ -3156,6 +3184,11 @@ exports.flushPaymentQueue = onSchedule(
           pendingAmount,
           totalCount,
           fullyPaid,
+          isPaidOut,
+          payerName,
+          paidOutAtLabel,
+          transferMemo,
+          payoutNetLabel,
         };
       })
     );
@@ -3163,12 +3196,19 @@ exports.flushPaymentQueue = onSchedule(
     // Build consolidated match summaries
     const matchLines = matchSummaries.map((s) => {
       const dateLabel = slack.formatMatchDate(s.matchData?.date);
+      const refundTag = s.matchData
+        ? s.isPaidOut
+          ? s.fullyPaid
+            ? " · ✅ Đã hoàn ứng"
+            : " · ✅ Đã hoàn ứng sớm"
+          : " · ⏳ Chưa hoàn ứng"
+        : "";
       if (s.fullyPaid) {
-        return `🎉 📅 *${dateLabel}*: đã thu đủ ✅`;
+        return `🎉 📅 *${dateLabel}*: đã thu đủ ✅${refundTag}`;
       }
       return `📅 *${dateLabel}*: còn ${s.pendingCount}/${
         s.totalCount
-      } chưa trả (💰 *${slack.formatVnd(s.pendingAmount)} VND*)`;
+      } chưa trả (💰 *${slack.formatVnd(s.pendingAmount)} VND*)${refundTag}`;
     });
 
     // Send C1: Batched payment summary
@@ -3192,6 +3232,15 @@ exports.flushPaymentQueue = onSchedule(
       if (s.matchData?.fullyPaidNotified) continue;
 
       const matchTotal = s.matchData?.totalAmount || 0;
+      const payerSuffix = s.payerName ? ` (${escapeSlackMrkdwn(s.payerName)})` : "";
+      const refundLine = s.isPaidOut
+        ? `💸 Hoàn ứng${payerSuffix}: *✅ Đã hoàn*${
+            s.paidOutAtLabel ? ` (${s.paidOutAtLabel})` : ""
+          }${s.payoutNetLabel ? ` · ${s.payoutNetLabel} VND` : ""}${
+            s.transferMemo ? ` · Mã: \`${s.transferMemo}\`` : ""
+          }`
+        : `💸 Hoàn ứng${payerSuffix}: *⏳ Chưa hoàn*`;
+      const refundFallback = s.isPaidOut ? "Đã hoàn ứng" : "Chưa hoàn ứng";
       {
         const target = await targets.getSlackTarget(groupId);
         if (target) {
@@ -3202,10 +3251,10 @@ exports.flushPaymentQueue = onSchedule(
                 s.matchData?.venueName ? `\n📍 ${s.matchData.venueName}` : ""
               }\n\n💰 Tổng thu: *${slack.formatVnd(matchTotal)} VND*\n👥 ${
                 s.totalCount
-              } người\n\n🎊 Cảm ơn cả đội đã thanh toán đầy đủ!`,
+              } người\n${refundLine}\n\n🎊 Cảm ơn cả đội đã thanh toán đầy đủ!`,
               fallbackText: `Trận ${slack.formatMatchDate(
                 s.matchData?.date
-              )} đã thu đủ`,
+              )} đã thu đủ — ${refundFallback}`,
             }, target)
             .then(async () => {
               await db
