@@ -70,6 +70,8 @@ function setup(t, extra = {}) {
     chunkArray: (items, count) => Array.from({ length: Math.ceil(items.length / count) }, (_, i) => items.slice(i * count, (i + 1) * count)),
   };
   context.escapeSlackMrkdwn = extract("escapeSlackMrkdwn", context);
+  context.timingSafeEqualStr = (a, b) => typeof a === "string" && typeof b === "string" && a === b;
+  context.teamProposeLimiter = () => true;
   context.toMatchDate = extract("toMatchDate", context);
   context.collectGroupTokens = extract("collectGroupTokens", context);
   context.dispatchMatchOpened = extract("dispatchMatchOpened", context);

@@ -149,6 +149,10 @@ function setup(overrides = {}, payosOverrides = {}) {
     console: { log() {}, error() {} },
     Date,
     Set,
+    paymentLinkLimiter: () => true,
+    verifyPaymentLimiter: () => true,
+    triggerAuth: { optionalUser: (_req, _res, next) => next() },
+    resolveGroupRole: async (_db, uid) => (uid === "staff-uid" ? "manager" : null),
   };
 
   const create = vm.runInNewContext(`(${findHandler("/create-payment-link")})`, context);
@@ -156,7 +160,7 @@ function setup(overrides = {}, payosOverrides = {}) {
   const verify = vm.runInNewContext(`(${findHandler("verifyPaymentHandler")})`, context);
   const cancel = vm.runInNewContext(`(${findHandler("cancelPaymentHandler")})`, context);
 
-  const call = async (handler, { body = {}, params = {}, query = {} } = {}) => {
+  const call = async (handler, { body = {}, params = {}, query = {}, uid = null } = {}) => {
     const response = {
       statusCode: 200,
       status(code) {
@@ -172,7 +176,7 @@ function setup(overrides = {}, payosOverrides = {}) {
         return this;
       },
     };
-    await handler({ body, params, query }, response);
+    await handler({ body, params, query, uid }, response);
     return response;
   };
 
@@ -184,7 +188,7 @@ function setup(overrides = {}, payosOverrides = {}) {
     create: (body) => call(create, { body }),
     webhook: (body) => call(webhook, { body }),
     verify: (params) => call(verify, { params }),
-    cancel: (params, body) => call(cancel, { params, body }),
+    cancel: (params, body, uid = "staff-uid") => call(cancel, { params, body, uid }),
   };
 }
 
@@ -311,12 +315,17 @@ test("TM-06: Verify endpoint handles missing or invalid orderCode gracefully", a
   assert.equal(invalidRes.body.error, "INVALID_ORDER_CODE");
 });
 
-test("TM-07: Cancel endpoint deactivates payment on PayOS and Firestore", async () => {
+test("TM-07: Cancel endpoint requires auth, checks ownership/existence, and deactivates payment", async () => {
   const host = setup();
   await host.create(testDebtRequest);
   const { orderCode } = host.payments[0];
 
-  const cancelRes = await host.cancel({ orderCode: String(orderCode) }, { reason: "User cancelled" });
+  assert.equal((await host.cancel({ orderCode: String(orderCode) }, {}, null)).statusCode, 401);
+  assert.equal((await host.cancel({ orderCode: String(orderCode) }, {}, "stranger-uid")).statusCode, 403);
+  assert.equal((await host.cancel({ orderCode: "999999" }, {}, "staff-uid")).statusCode, 404);
+  assert.equal(host.cancelledOrders.length, 0);
+
+  const cancelRes = await host.cancel({ orderCode: String(orderCode) }, { reason: "User cancelled" }, "staff-uid");
   assert.equal(cancelRes.statusCode, 200);
   assert.equal(cancelRes.body.status, "CANCELLED");
   assert.equal(host.cancelledOrders.length, 1);

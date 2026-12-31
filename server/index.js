@@ -113,6 +113,41 @@ const chunkArray = (arr, size) =>
     return acc;
   }, []);
 
+const { randomBytes, timingSafeEqual } = require("crypto");
+
+const timingSafeEqualStr = (a, b) => {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+};
+
+const createIpRateLimiter = ({ windowMs, max }) => {
+  const buckets = new Map();
+  return (req) => {
+    const rawIp = req.ip || (typeof req.headers?.["x-forwarded-for"] === "string" ? req.headers["x-forwarded-for"].split(",")[0].trim() : "unknown");
+    const key = String(rawIp || "unknown").slice(0, 64);
+    const now = Date.now();
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets) {
+        if (now - v.start >= windowMs) buckets.delete(k);
+      }
+    }
+    let entry = buckets.get(key);
+    if (!entry || now - entry.start >= windowMs) {
+      entry = { start: now, count: 0 };
+      buckets.set(key, entry);
+    }
+    entry.count += 1;
+    return entry.count <= max;
+  };
+};
+
+const paymentLinkLimiter = createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
+const verifyPaymentLimiter = createIpRateLimiter({ windowMs: 5 * 60 * 1000, max: 60 });
+const teamProposeLimiter = createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
+
 const escapeSlackMrkdwn = (text) =>
   String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -219,6 +254,9 @@ const sendPushToTokens = async (tokens, payload) => {
 };
 
 apiRoutes.post("/create-payment-link", async (req, res) => {
+  if (!paymentLinkLimiter(req)) {
+    return res.status(429).json({ error: "RATE_LIMITED", message: "Too many payment requests. Please try again later." });
+  }
   await new Promise((resolve) => triggerAuth.optionalUser(req, res, resolve));
   const groupId = req.body?.groupId || DEFAULT_GROUP_ID;
   if (!isValidGroupId(groupId)) return res.status(400).json({ error: "INVALID_GROUP" });
@@ -795,10 +833,13 @@ apiRoutes.post("/payos-webhook", payosWebhookHandler);
 apiRoutes.put("/payos-webhook", payosWebhookHandler);
 
 const verifyPaymentHandler = async (req, res) => {
+  if (!verifyPaymentLimiter(req)) {
+    return res.status(429).json({ error: "RATE_LIMITED", message: "Too many verification requests. Please try again later." });
+  }
   try {
     const rawOrderCode = req.params?.orderCode || req.body?.orderCode || req.query?.orderCode;
     const orderCode = Number(rawOrderCode);
-    if (!orderCode || isNaN(orderCode)) {
+    if (!Number.isSafeInteger(orderCode) || orderCode <= 0) {
       return res.status(400).json({ error: "INVALID_ORDER_CODE", message: "Mã đơn hàng không hợp lệ" });
     }
 
@@ -813,6 +854,9 @@ const verifyPaymentHandler = async (req, res) => {
     const paymentRequestData = paymentRequestSnap.data();
     if (paymentRequestData.status === "PAID") {
       return res.json({ success: true, status: "PAID", orderCode, alreadyPaid: true });
+    }
+    if (paymentRequestData.status === "CANCELLED") {
+      return res.json({ success: true, status: "CANCELLED", orderCode });
     }
 
     // Proactively query PayOS for the latest transaction status
@@ -1061,42 +1105,62 @@ const verifyPaymentHandler = async (req, res) => {
     });
   } catch (error) {
     console.error("Error verifying payment:", error);
-    res.status(500).json({ error: "PAYMENT_VERIFY_FAILED", details: error.message });
+    res.status(500).json({ error: "PAYMENT_VERIFY_FAILED" });
   }
 };
 
 const cancelPaymentHandler = async (req, res) => {
+  if (!req.uid) {
+    return res.status(401).json({ error: "UNAUTHENTICATED" });
+  }
   try {
     const rawOrderCode = req.params?.orderCode || req.body?.orderCode;
     const orderCode = Number(rawOrderCode);
-    if (!orderCode || isNaN(orderCode)) {
+    if (!Number.isSafeInteger(orderCode) || orderCode <= 0) {
       return res.status(400).json({ error: "INVALID_ORDER_CODE", message: "Mã đơn hàng không hợp lệ" });
     }
-
-    const reason = req.body?.reason || "Canceled by user or manager";
-    const cancelResult = await payos.paymentRequests.cancel(orderCode, reason);
 
     const db = admin.firestore();
     const paymentRequestRef = db.collection("paymentRequests").doc(String(orderCode));
     const snap = await paymentRequestRef.get();
-    if (snap.exists) {
-      await paymentRequestRef.update({
-        status: "CANCELLED",
-        cancelledAt: FieldValue.serverTimestamp(),
-        cancellationReason: reason,
-      });
+    if (!snap.exists) {
+      return res.status(404).json({ error: "PAYMENT_NOT_FOUND", message: "Không tìm thấy yêu cầu thanh toán" });
     }
+    const paymentData = snap.data() || {};
+    const groupId = groupIdOf(paymentData);
+    const isPayer = Boolean(paymentData.paidByAccountUid && paymentData.paidByAccountUid === req.uid);
+    const isStaff = isPayer ? false : Boolean(await resolveGroupRole(db, req.uid, groupId));
+    if (!isPayer && !isStaff) {
+      return res.status(403).json({ error: "FORBIDDEN" });
+    }
+    if (paymentData.status === "PAID") {
+      return res.status(409).json({ error: "ALREADY_PAID" });
+    }
+    if (paymentData.status === "CANCELLED") {
+      return res.json({ success: true, status: "CANCELLED", orderCode, alreadyCancelled: true });
+    }
+
+    const rawReason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    const reason = (rawReason || "Canceled by user or manager").slice(0, 200);
+    const cancelResult = await payos.paymentRequests.cancel(orderCode, reason);
+
+    await paymentRequestRef.update({
+      status: "CANCELLED",
+      cancelledAt: FieldValue.serverTimestamp(),
+      cancelledBy: req.uid,
+      cancellationReason: reason,
+    });
 
     res.json({ success: true, status: "CANCELLED", orderCode, result: cancelResult });
   } catch (error) {
     console.error("Error cancelling payment link:", error);
-    res.status(500).json({ error: "PAYMENT_CANCEL_FAILED", details: error.message });
+    res.status(500).json({ error: "PAYMENT_CANCEL_FAILED" });
   }
 };
 
 apiRoutes.get("/payment/verify/:orderCode", verifyPaymentHandler);
 apiRoutes.post("/payment/verify/:orderCode", verifyPaymentHandler);
-apiRoutes.post("/payment/cancel/:orderCode", cancelPaymentHandler);
+apiRoutes.post("/payment/cancel/:orderCode", triggerAuth.requireUser, cancelPaymentHandler);
 
 apiRoutes.post("/send-match-notification", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
   const { matchId } = req.body;
@@ -2128,13 +2192,17 @@ apiRoutes.post("/notify/manual", triggerAuth.requireUser, requireTriggerStaff, a
 // TEAM LOCK FLOW (Slack → Web → Lock teamsConfig)
 // =====================================================
 
-const { randomBytes } = require("crypto");
 const generateToken = () => randomBytes(16).toString("hex");
 
 apiRoutes.post("/teams/propose", async (req, res) => {
-  const { matchId, teamsConfig } = req.body;
+  if (!teamProposeLimiter(req)) {
+    return res.status(429).json({ error: "RATE_LIMITED", message: "Too many attempts. Please try again later." });
+  }
+  const { matchId, teamsConfig } = req.body || {};
   if (
+    typeof matchId !== "string" ||
     !matchId ||
+    matchId.includes("/") ||
     !Array.isArray(teamsConfig) ||
     teamsConfig.length === 0
   ) {
@@ -2154,7 +2222,7 @@ apiRoutes.post("/teams/propose", async (req, res) => {
     if (!storedPasscode) {
       return res.status(403).json({ error: "Chưa cấu hình passcode. Liên hệ admin." });
     }
-    if (passcode !== storedPasscode) {
+    if (!timingSafeEqualStr(passcode, storedPasscode)) {
       return res.status(403).json({ error: "Passcode không đúng." });
     }
 
@@ -2247,8 +2315,14 @@ apiRoutes.post("/teams/propose", async (req, res) => {
 });
 
 apiRoutes.post("/teams/lock", async (req, res) => {
-  const { matchId, token } = req.body;
-  if (!matchId || !token) {
+  const { matchId, token } = req.body || {};
+  if (
+    typeof matchId !== "string" ||
+    !matchId ||
+    matchId.includes("/") ||
+    typeof token !== "string" ||
+    !token
+  ) {
     return res.status(400).json({ error: "matchId and token are required" });
   }
 
@@ -2281,7 +2355,7 @@ apiRoutes.post("/teams/lock", async (req, res) => {
         return { ok: false, reason: "Không có đề xuất đội hình", code: 404 };
       }
 
-      if (proposed.token !== token) {
+      if (!timingSafeEqualStr(proposed.token, token)) {
         // Token mismatch — likely a stale link from an older proposal.
         return {
           ok: false,

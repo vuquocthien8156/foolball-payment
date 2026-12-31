@@ -83,5 +83,8 @@ test("planned public endpoints keep their existing unauthenticated route handler
     assert.ok(route, path);
     assert.equal(route.arguments.length, 2, `${path} must remain public`);
   }
+  const cancelRoute = routes.find((node) => node.arguments[0].text === "/payment/cancel/:orderCode");
+  assert.ok(cancelRoute, "/payment/cancel/:orderCode");
+  assert.equal(cancelRoute.arguments.length, 3, "cancel endpoint must require authentication");
   assert.ok(source.includes('apiRoutes.use("/public", createPublicRouter('));
 });

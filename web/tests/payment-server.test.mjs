@@ -68,7 +68,10 @@ function setup(overrides = {}) {
     },
   };
   const firestore = Object.assign(() => db, { FieldValue: { serverTimestamp: () => "server-time" } });
-  const context = { ...settlement, ...groups, URL, FieldValue: firestore.FieldValue, admin: { firestore }, isMuted: () => false, payos: {
+  const context = { ...settlement, ...groups, URL, FieldValue: firestore.FieldValue, admin: { firestore }, isMuted: () => false,
+    triggerAuth: { optionalUser: (_req, _res, next) => next() },
+    paymentLinkLimiter: () => true,
+    payos: {
     paymentRequests: { create: async (data) => { payments.push(data); return { checkoutUrl: "https://checkout.test/order" }; } },
     webhooks: { verify: async (body) => body },
   }, process: { env: { PAYOS_RETURN_URL: "http://localhost/success", PAYOS_CANCEL_URL: "http://localhost/cancel" } },
