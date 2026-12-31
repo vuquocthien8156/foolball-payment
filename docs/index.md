@@ -5,6 +5,7 @@ Welcome to the documentation for the Football Payment and Shared Billing Platfor
 ## Core Documentation
 
 - **Plans & Architecture**: [Implementation Plans](plans/index.md)
+  - [PWA Auto-Update & API Security Hardening](plans/pwa-update-and-api-security-hardening-v1.md)
   - [Account Payout, Bank Balance Ledger & PWA Fixes](plans/account-payout-bank-ledger-pwa-fixes-v1.md)
   - [Platform Owner Fronted & Auto-Paid Reconciliation View](plans/owner-reconciliation-view-v1.md)
   - [PayOS Transaction Reconciliation](plans/payos-reconcile-v1.md)

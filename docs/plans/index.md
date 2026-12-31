@@ -2,6 +2,8 @@
 
 ## Current group platform work
 
+PWA auto-update & API security hardening: [PWA Auto-Update & API Security Hardening v1](pwa-update-and-api-security-hardening-v1.md) (2026-12-31) fixes Firebase Hosting glob cache headers, puts `NetworkFirst` before precache in `sw.js`, adds `AppUpdateWatcher`, logs the `probe6726` / `Thông` API probe incident, locks down `/notify/member-action` and `/payment/cancel/:orderCode`, adds rate limits + real-IP `security_event` logging, and records a read-only `firestore.rules` audit.
+
 Notification coverage across all fronts: [Notification coverage v1](notification-coverage-v1.md) (2026-12-30) closes silent-change gaps for match reschedules/updates, published bill edits, admin attendance overrides, manual payment/revert, attendance close alerts, manual schedule runs, shared bill voids/reversals/PayOS payments, `/notify/manual` group scoping, and Telegram modal event lists.
 
 Member accounts, unified login & invite links: [Member accounts and login v1](member-accounts-and-login-v1.md) (2026-12-30) adds username/email unified login, random 8-char temp password + forced first-login change, 1-time invite links, delegated Group Manager account controls, `/me` portal, and dual-audit pay-on-behalf history.
