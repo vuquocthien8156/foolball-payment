@@ -718,17 +718,21 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       if (isSuperAdmin) {
         allOwnerScopeMatches.push(...pendingMatches);
 
-        // Scan recently paid-out (or never fullyPaidNotified) non-owner matches so
-        // early reimbursements that are still missing PayOS inflows are never hidden.
+        // Scan recently paid-out non-owner matches settled by Platform Owner so
+        // real early reimbursements missing PayOS inflows are tracked without pulling
+        // ancient non-Slack matches, bulk cleanups, or manager-settled matches.
         const earlyCandidateDocs = matchesSnap.docs.filter((mDoc) => {
           const m = mDoc.data();
           if (m.payoutStatus !== "PAID_OUT") return false;
+          if (m.earlyReconciliationClosed || m.payoutBulkCleanup) return false;
+          if (m.paidOutBy && !ownerUidsSet.has(m.paidOutBy)) return false;
+          if (!m.paidOutBy && /Settled by Manager/i.test(String(m.payoutNote || ""))) return false;
           const paidOutMs = m.paidOutAt?.toDate
             ? m.paidOutAt.toDate().getTime()
             : m.paidOutAt
               ? new Date(m.paidOutAt).getTime()
               : 0;
-          return !m.fullyPaidNotified || (paidOutMs && paidOutMs >= sixtyDaysAgoMs);
+          return Boolean(paidOutMs && paidOutMs >= sixtyDaysAgoMs);
         });
         if (earlyCandidateDocs.length > 0) {
           const earlySharesSnaps = await Promise.all(
@@ -738,6 +742,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
             const m = mDoc.data();
             let paidByName = "";
             let isOwnerPayer = false;
+            let resolvedPayerMemberId = m.paidByMemberId || null;
             if (m.paidByMemberId && membersMap.has(m.paidByMemberId)) {
               const memberObj = membersMap.get(m.paidByMemberId);
               paidByName = memberObj.name;
@@ -747,12 +752,20 @@ function createPlatformRouter({ db, auth, FieldValue }) {
             } else {
               paidByName = m.paidByMemberName || managerName || "Quản lý nhóm";
               isOwnerPayer = ownerUidsSet.has(ownerUid);
+              if (!isOwnerPayer && ownerUid) {
+                for (const [mId, mObj] of membersMap.entries()) {
+                  if (mObj.accountUid === ownerUid) {
+                    resolvedPayerMemberId = mId;
+                    break;
+                  }
+                }
+              }
             }
             if (isOwnerPayer) return;
 
             const allShares = earlySharesSnaps[idx].docs.map((sDoc) => sDoc.data());
-            const rawPayerShare = m.paidByMemberId
-              ? allShares.find((s) => s.memberId === m.paidByMemberId)
+            const rawPayerShare = resolvedPayerMemberId
+              ? allShares.find((s) => s.memberId === resolvedPayerMemberId)
               : null;
             // If the payer's own share was already deducted from the early payout,
             // exclude it so we do not double-count it as receivable.
@@ -761,14 +774,14 @@ function createPlatformRouter({ db, auth, FieldValue }) {
                 ? m.payoutPayerShareAmount > 0
                 : Boolean(rawPayerShare && !(rawPayerShare.status === "PAID" && rawPayerShare.channel !== "MANUAL"));
             const sharesForCollection =
-              payerShareDeducted && m.paidByMemberId
-                ? allShares.filter((s) => s.memberId !== m.paidByMemberId)
+              payerShareDeducted && resolvedPayerMemberId
+                ? allShares.filter((s) => s.memberId !== resolvedPayerMemberId)
                 : allShares;
             const shareSummary = summarizeMatchShares({
               shares: sharesForCollection,
               membersMap,
               ownerUidsSet,
-              paidByMemberId: m.paidByMemberId || null,
+              paidByMemberId: resolvedPayerMemberId,
             });
             const grossAmount = getMatchGrossAmount(m);
             const expectedPayosAmount = shareSummary.totalShareAmount > 0
@@ -1157,6 +1170,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
         payoutTransferMemo: transferMemo,
         payoutTransferTotal: transferTotal,
         payoutTransferCount: transferCount,
+        ...(allPast ? { payoutBulkCleanup: true } : {}),
         updatedAt: FieldValue.serverTimestamp(),
         ...(deductFromBank ? { bankLedgerOutId: bankLedgerRef.id, bankLedgerOutAmount: netAmount } : {}),
       });
@@ -1178,6 +1192,34 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     await batch.commit();
 
     res.json({ success: true, count: targetMatchIds.length, bankOutAmount: bankOutTotal });
+  }));
+
+  // Dismiss an early-reimbursed match from Owner Reconciliation once offline/manual cash is verified.
+  router.post("/settlement/close-early-reconciliation", requireOwner, wrap(async (req, res) => {
+    const rawIds = Array.isArray(req.body?.matchIds)
+      ? req.body.matchIds
+      : req.body?.matchId
+        ? [req.body.matchId]
+        : [];
+    const matchIds = [...new Set(rawIds.filter((id) => typeof id === "string" && id.trim().length > 0))];
+    if (matchIds.length === 0) {
+      return res.status(400).json({ error: "MATCH_ID_REQUIRED" });
+    }
+    const batch = db.batch();
+    let count = 0;
+    const docs = await Promise.all(matchIds.map((id) => db.collection("matches").doc(id).get()));
+    for (const d of docs) {
+      if (!d.exists) continue;
+      batch.update(d.ref, {
+        earlyReconciliationClosed: true,
+        earlyReconciliationClosedAt: FieldValue.serverTimestamp(),
+        earlyReconciliationClosedBy: req.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      count++;
+    }
+    if (count > 0) await batch.commit();
+    res.json({ success: true, count });
   }));
 
   // Settlement History: View past settled matches

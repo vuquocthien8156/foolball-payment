@@ -951,6 +951,36 @@ const Groups = () => {
     }
   };
 
+  const [closingEarlyMatchId, setClosingEarlyMatchId] = useState<string | null>(null);
+
+  const handleCloseEarlyMatch = async (match: OwnerReconciliationMatch) => {
+    const confirmMsg =
+      match.pendingShareAmount > 0
+        ? `Trận "${match.groupName}" vẫn còn ${formatVnd(match.pendingShareAmount)} chưa thanh toán qua PayOS (Thu tay: ${formatVnd(match.manualCashAmount)}).\n\nXác nhận đã đối soát xong ngoài đời và ẩn khỏi mục Hoàn sớm chờ thu?`
+        : `Xác nhận đã đối soát xong khoản thu tay ${formatVnd(match.manualCashAmount)} của trận "${match.groupName}" và ẩn khỏi mục Hoàn sớm chờ thu?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setClosingEarlyMatchId(match.id);
+    try {
+      await apiRequest("POST", "/platform/settlement/close-early-reconciliation", {
+        matchId: match.id,
+      });
+      toast({
+        title: "Đã đóng đối soát trận hoàn sớm",
+        description: `${match.groupName} đã được gỡ khỏi danh sách Hoàn sớm chờ thu.`,
+      });
+      await fetchSettlementOverview();
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Không thể đóng đối soát",
+        description: err?.message || "Vui lòng thử lại sau.",
+      });
+    } finally {
+      setClosingEarlyMatchId(null);
+    }
+  };
+
   const [settlingPayerKey, setSettlingPayerKey] = useState<string | null>(null);
 
   const handleSettlePayerMatches = async (
@@ -3671,9 +3701,11 @@ const Groups = () => {
                       settlementData.summary?.totalPayosCollectedAmount || 0
                     }
                     settlingMatchId={settlingMatchId}
+                    closingEarlyMatchId={closingEarlyMatchId}
                     batchClosing={batchClosingOwner}
                     onCloseMatch={handleCloseOwnerMatch}
                     onCloseReadyMatches={handleCloseReadyOwnerMatches}
+                    onCloseEarlyMatch={handleCloseEarlyMatch}
                   />
                 </TabsContent>
               ) : null}

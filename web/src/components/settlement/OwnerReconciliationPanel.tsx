@@ -86,9 +86,11 @@ interface OwnerReconciliationPanelProps {
   readonly actualBankBalance?: number | null;
   readonly holdingPayosInBank?: number;
   readonly settlingMatchId: string | null;
+  readonly closingEarlyMatchId?: string | null;
   readonly batchClosing: boolean;
   readonly onCloseMatch: (match: OwnerReconciliationMatch) => void;
   readonly onCloseReadyMatches: (matches: readonly OwnerReconciliationMatch[]) => void;
+  readonly onCloseEarlyMatch?: (match: OwnerReconciliationMatch) => void;
 }
 
 type SubView = "fronted" | "early_payout" | "auto_other";
@@ -172,9 +174,11 @@ export function OwnerReconciliationPanel({
   actualBankBalance,
   holdingPayosInBank = 0,
   settlingMatchId,
+  closingEarlyMatchId = null,
   batchClosing,
   onCloseMatch,
   onCloseReadyMatches,
+  onCloseEarlyMatch,
 }: OwnerReconciliationPanelProps) {
   const [subView, setSubView] = useState<SubView>("fronted");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
@@ -212,19 +216,19 @@ export function OwnerReconciliationPanel({
     ownerAutoPaidOtherAmount: 0,
   };
 
-  const earlyPayoutMissing = summary.earlyPayoutMissingFromBank ?? 0;
-  const totalReceivableFromMembers =
-    summary.totalReceivableFromMembers ?? summary.totalMissingFromBank + earlyPayoutMissing;
+  const earlyPayoutPending = summary.earlyPayoutPendingUncollected ?? 0;
   const totalReceivablePending =
     summary.totalReceivablePending ??
-    summary.totalPendingUncollected + (summary.earlyPayoutPendingUncollected ?? 0);
+    summary.totalPendingUncollected + earlyPayoutPending;
   const totalReceivableManualCash =
     summary.totalReceivableManualCash ??
     summary.totalManualCashOutsidePayos + (summary.earlyPayoutManualCashOutsidePayos ?? 0);
+  const pendingAutoOffsetOther = summary.ownerAutoPaidOtherAmount || 0;
+  const totalReservedInBank = holdingPayosInBank + pendingAutoOffsetOther;
   const hasBankBalance = typeof actualBankBalance === "number" && !Number.isNaN(actualBankBalance);
-  const freeCashAfterHolding = hasBankBalance ? actualBankBalance - holdingPayosInBank : null;
-  const projectedOwnCapital =
-    freeCashAfterHolding !== null ? freeCashAfterHolding + totalReceivableFromMembers : null;
+  const freeCashAfterHolding = hasBankBalance ? actualBankBalance - totalReservedInBank : null;
+  const projectedBankAfterPayos =
+    freeCashAfterHolding !== null ? freeCashAfterHolding + totalReceivablePending : null;
 
   const groupOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -284,7 +288,7 @@ export function OwnerReconciliationPanel({
   return (
     <div className="space-y-4">
       {/* Real Cash Truth Check */}
-      {hasBankBalance && freeCashAfterHolding !== null && projectedOwnCapital !== null ? (
+      {hasBankBalance && freeCashAfterHolding !== null && projectedBankAfterPayos !== null ? (
         <Card className="p-3.5 bg-sky-500/5 border-sky-500/30 shadow-xs space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
@@ -293,54 +297,79 @@ export function OwnerReconciliationPanel({
                 Kiểm tra số tiền thực tế của bạn (đã gồm trận hoàn sớm)
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Sau khi trừ tiền đang giữ hộ trong bank, cộng thêm mọi khoản chưa về PayOS (tự ứng + hoàn sớm cho member).
+                Chỉ cộng các khoản <strong>chưa trả (chờ về qua PayOS)</strong>; không cộng lẫn khoản thu tay ngoài PayOS.
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[10px] text-muted-foreground">Tổng vốn ròng dự kiến</p>
+              <p className="text-[10px] text-muted-foreground">Dự kiến trong bank (sau PayOS)</p>
               <p
                 className={`text-lg font-bold font-mono ${
-                  projectedOwnCapital >= 0
+                  projectedBankAfterPayos >= 0
                     ? "text-emerald-700 dark:text-emerald-400"
                     : "text-rose-600 dark:text-rose-400"
                 }`}
               >
-                {projectedOwnCapital >= 0 ? "+" : ""}
-                {formatVnd(projectedOwnCapital)}
+                {formatVnd(projectedBankAfterPayos)}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono bg-background/70 border rounded-md px-2.5 py-2">
-            <span className="text-foreground font-semibold">
-              {formatVnd(actualBankBalance)}
-            </span>
-            <span className="text-muted-foreground font-sans">(bank)</span>
-            <span className="text-muted-foreground">−</span>
-            <span className="text-amber-700 dark:text-amber-400 font-semibold">
-              {formatVnd(holdingPayosInBank)}
-            </span>
-            <span className="text-muted-foreground font-sans">(giữ hộ)</span>
-            <span className="text-muted-foreground">=</span>
-            <span className="text-foreground font-semibold">
-              {freeCashAfterHolding >= 0 ? "+" : ""}
-              {formatVnd(freeCashAfterHolding)}
-            </span>
-            <span className="text-muted-foreground font-sans">(trong bank lúc này)</span>
-            <span className="text-muted-foreground">+</span>
-            <span className="text-rose-600 dark:text-rose-400 font-semibold">
-              {formatVnd(totalReceivableFromMembers)}
-            </span>
-            <span className="text-muted-foreground font-sans">(còn phải thu về)</span>
+          <div className="space-y-1 text-[11px] font-mono bg-background/70 border rounded-md px-2.5 py-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-foreground font-semibold">
+                {formatVnd(actualBankBalance)}
+              </span>
+              <span className="text-muted-foreground font-sans">(bank)</span>
+              <span className="text-muted-foreground">−</span>
+              <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                {formatVnd(holdingPayosInBank)}
+              </span>
+              <span className="text-muted-foreground font-sans">(giữ hộ PayOS)</span>
+              {pendingAutoOffsetOther > 0 ? (
+                <>
+                  <span className="text-muted-foreground">−</span>
+                  <span className="text-purple-700 dark:text-purple-400 font-semibold">
+                    {formatVnd(pendingAutoOffsetOther)}
+                  </span>
+                  <span className="text-muted-foreground font-sans">(Auto-paid sắp bù)</span>
+                </>
+              ) : null}
+              <span className="text-muted-foreground">=</span>
+              <span className="text-foreground font-semibold">
+                {formatVnd(freeCashAfterHolding)}
+              </span>
+              <span className="text-muted-foreground font-sans">(tiền của bạn trong bank lúc này)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-foreground font-semibold">
+                {formatVnd(freeCashAfterHolding)}
+              </span>
+              <span className="text-muted-foreground font-sans">(trong bank)</span>
+              <span className="text-muted-foreground">+</span>
+              <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                {formatVnd(totalReceivablePending)}
+              </span>
+              <span className="text-muted-foreground font-sans">(chờ về qua PayOS)</span>
+              <span className="text-muted-foreground">=</span>
+              <span
+                className={`font-semibold ${
+                  projectedBankAfterPayos >= 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {formatVnd(projectedBankAfterPayos)}
+              </span>
+            </div>
           </div>
 
           {totalReceivableManualCash > 0 ? (
             <p className="text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               <span>
-                Trong khoản còn phải thu có{" "}
-                <strong>{formatVnd(totalReceivableManualCash)}</strong> thu tay ngoài PayOS — khoản này
-                không tự vào bank, cần thu lại từ quản lý nhóm.
+                Ngoài ra có <strong>{formatVnd(totalReceivableManualCash)}</strong> thu tay ngoài PayOS
+                (không cộng vào dự kiến trên) — mở <strong>Chi tiết</strong> để kiểm tra xem bạn đã nhận
+                trực tiếp hay quản lý nhóm đang giữ.
               </span>
             </p>
           ) : null}
@@ -351,25 +380,26 @@ export function OwnerReconciliationPanel({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <Card
           className={`p-3 border shadow-xs space-y-1 ${
-            totalReceivableFromMembers > 0
+            totalReceivablePending > 0
               ? "bg-rose-500/10 border-rose-500/25"
               : "bg-emerald-500/5 border-emerald-500/20"
           }`}
         >
           <p className="text-[11px] font-medium text-rose-800 dark:text-rose-300">
-            Còn phải thu về (Tổng):
+            Chờ về qua PayOS:
           </p>
           <p className="text-base sm:text-lg font-bold text-rose-700 dark:text-rose-400">
-            {formatVnd(totalReceivableFromMembers)}
+            {formatVnd(totalReceivablePending)}
           </p>
           <p className="text-[10px] text-muted-foreground">
-            Tự ứng: {formatVnd(summary.totalMissingFromBank)} · Hoàn sớm:{" "}
-            {formatVnd(earlyPayoutMissing)}
+            Tự ứng: {formatVnd(summary.totalPendingUncollected)} · Hoàn sớm:{" "}
+            {formatVnd(earlyPayoutPending)}
           </p>
-          <p className="text-[10px] text-muted-foreground">
-            Chờ trả: {formatVnd(totalReceivablePending)} · Thu tay:{" "}
-            {formatVnd(totalReceivableManualCash)}
-          </p>
+          {totalReceivableManualCash > 0 ? (
+            <p className="text-[10px] text-amber-700 dark:text-amber-400">
+              Thu tay ngoài PayOS: {formatVnd(totalReceivableManualCash)} (riêng)
+            </p>
+          ) : null}
         </Card>
 
         <Card className="p-3 bg-amber-500/10 border-amber-500/25 shadow-xs space-y-1">
@@ -676,9 +706,9 @@ export function OwnerReconciliationPanel({
           <div className="p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/70 dark:border-amber-900/50 text-[11px] text-muted-foreground flex items-start gap-2">
             <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              Các trận dưới đây bạn đã <strong>hoàn tiền sớm cho member</strong>, nhưng thành viên vẫn
-              chưa trả đủ qua PayOS. Tiền còn thiếu đang được tính vào{" "}
-              <strong>Còn phải thu về (Tổng)</strong>. Khi thu đủ 100%, trận sẽ tự rời khỏi danh sách này.
+              Các trận trong 60 ngày gần đây bạn đã <strong>hoàn tiền sớm cho member</strong> nhưng
+              chưa thu đủ qua PayOS. Trận sẽ tự rời danh sách khi PayOS thu đủ 100%; nếu chỉ còn phần
+              thu tay đã đối soát xong ngoài đời, hãy bấm <strong>Đã đối soát</strong> để đóng.
             </span>
           </div>
 
@@ -742,22 +772,41 @@ export function OwnerReconciliationPanel({
                       </p>
                     </div>
 
-                    {hasDetails ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 text-[11px] px-2 gap-1 shrink-0"
-                        onClick={() => toggleExpand(`early_${match.id}`)}
-                      >
-                        {isExpanded ? (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                        Chi tiết
-                      </Button>
-                    ) : null}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hasDetails ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-[11px] px-2 gap-1"
+                          onClick={() => toggleExpand(`early_${match.id}`)}
+                        >
+                          {isExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                          Chi tiết
+                        </Button>
+                      ) : null}
+                      {onCloseEarlyMatch ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={closingEarlyMatchId === match.id}
+                          className="h-7 text-[11px] px-2.5 text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-300 dark:border-emerald-800"
+                          onClick={() => onCloseEarlyMatch(match)}
+                        >
+                          {closingEarlyMatchId === match.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                          ) : (
+                            <Check className="h-3 w-3 mr-1" />
+                          )}
+                          Đã đối soát
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
 
                   {isExpanded && hasDetails ? (

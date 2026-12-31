@@ -296,3 +296,65 @@ test("early-reimbursed non-owner match missing PayOS appears in ownerReconciliat
   const ownAfter = after.actualBankBalance - after.summary.totalPayosCollectedAmount + after.ownerReconciliation.summary.totalReceivableFromMembers;
   assert.equal(ownAfter, ownBefore);
 });
+
+test("earlyPayoutMatches filters out old, manager-settled, bulk-cleaned, owner-manual shares, and supports close-early-reconciliation", async (t) => {
+  const recentIso = new Date().toISOString();
+  const oldIso = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const host = await setup(t, {
+    "platformAccounts/owner": { role: "owner", status: "active", email: "owner@test.local", displayName: "Platform Owner" },
+    "platformAccounts/mgr": { role: "user", status: "active", email: "mgr@test.local", displayName: "Manager Nam" },
+    "platformSettings/settlement": { actualBankBalance: 500000 },
+    "groups/g1": { name: "Badminton", sport: "badminton", status: "active", ownerUid: "mgr" },
+    "members/m_owner": { groupId: "g1", name: "Super Admin", accountUid: "owner", isPlatformOwner: true },
+    "members/m_mgr": { groupId: "g1", name: "Manager Nam", accountUid: "mgr" },
+    "members/m_p1": { groupId: "g1", name: "Huy" },
+
+    // 1. Old match (>60 days) with no fullyPaidNotified -> must NOT show up.
+    "matches/m-old": {
+      groupId: "g1", totalAmount: 200000, paidByMemberId: "m_mgr", status: "PUBLISHED",
+      payoutStatus: "PAID_OUT", paidOutAt: oldIso, paidOutBy: "owner",
+    },
+    "matches/m-old/shares/s1": { memberId: "m_p1", amount: 200000, status: "PENDING" },
+
+    // 2. Manager-settled recent match -> must NOT show up.
+    "matches/m-mgr-settled": {
+      groupId: "g1", totalAmount: 200000, paidByMemberId: "m_mgr", status: "PUBLISHED",
+      payoutStatus: "PAID_OUT", paidOutAt: recentIso, paidOutBy: "mgr",
+    },
+    "matches/m-mgr-settled/shares/s1": { memberId: "m_p1", amount: 200000, status: "PENDING" },
+
+    // 3. Bulk cleanup match -> must NOT show up.
+    "matches/m-bulk": {
+      groupId: "g1", totalAmount: 200000, paidByMemberId: "m_mgr", status: "PUBLISHED",
+      payoutStatus: "PAID_OUT", paidOutAt: recentIso, paidOutBy: "owner", payoutBulkCleanup: true,
+    },
+    "matches/m-bulk/shares/s1": { memberId: "m_p1", amount: 200000, status: "PENDING" },
+
+    // 4. Recent owner-settled match where Owner's own share was marked MANUAL (legacy, no SYSTEM_AUTO)
+    // and only Huy has a manual cash share -> Owner share must NOT be in manualCashAmount.
+    "matches/m-real-early": {
+      groupId: "g1", totalAmount: 300000, paidByMemberId: "m_mgr", status: "PUBLISHED",
+      payoutStatus: "PAID_OUT", paidOutAt: recentIso, paidOutBy: "owner", payoutPayerShareAmount: 100000,
+    },
+    "matches/m-real-early/shares/s_mgr": { memberId: "m_mgr", amount: 100000, status: "PAID", channel: "MANUAL" },
+    "matches/m-real-early/shares/s_owner": { memberId: "m_owner", amount: 100000, status: "PAID", channel: "MANUAL" },
+    "matches/m-real-early/shares/s_p1": { memberId: "m_p1", amount: 100000, status: "PAID", channel: "MANUAL", paidMethod: "MANUAL" },
+  });
+
+  const before = (await host.request("GET", "/settlement/overview", null, "owner")).data;
+  assert.equal(before.ownerReconciliation.earlyPayoutMatches.length, 1);
+  const early = before.ownerReconciliation.earlyPayoutMatches[0];
+  assert.equal(early.id, "m-real-early");
+  assert.equal(early.ownerAutoPaidAmount, 100000);
+  assert.equal(early.manualCashAmount, 100000);
+  assert.deepEqual(early.manualCashMembers, [{ memberId: "m_p1", name: "Huy", amount: 100000 }]);
+
+  // Dismiss via close-early-reconciliation -> removed from list, bank untouched.
+  const closeRes = await host.request("POST", "/settlement/close-early-reconciliation", { matchId: "m-real-early" }, "owner");
+  assert.equal(closeRes.status, 200);
+  assert.equal(closeRes.data.count, 1);
+  assert.equal(host.records.get("platformSettings/settlement").actualBankBalance, 500000);
+
+  const after = (await host.request("GET", "/settlement/overview", null, "owner")).data;
+  assert.equal(after.ownerReconciliation.earlyPayoutMatches.length, 0);
+});

@@ -95,6 +95,10 @@ const summarizeMatchShares = ({ shares = [], membersMap = new Map(), ownerUidsSe
           ownerAutoPaidAmount += amt;
           ownerAutoPaidMembers.push({ memberId: s.memberId || null, name: memberName, amount: amt });
         }
+      } else if (isOwner) {
+        // Legacy or manual mark on Platform Owner's own share: never classify as manager-held cash.
+        ownerAutoPaidAmount += amt;
+        ownerAutoPaidMembers.push({ memberId: s.memberId || null, name: memberName, amount: amt });
       } else {
         manualCashAmount += amt;
         manualCashMembers.push({ memberId: s.memberId || null, name: memberName, amount: amt });
