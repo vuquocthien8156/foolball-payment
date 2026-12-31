@@ -82,23 +82,26 @@ app.use(express.json());
 
 // --- Routes ---
 
+const getClientIp = (req) => {
+  const fastly = req.headers?.["fastly-client-ip"];
+  if (typeof fastly === "string" && fastly.trim()) return fastly.trim().slice(0, 64);
+  const xff = req.headers?.["x-forwarded-for"];
+  if (typeof xff === "string" && xff.trim()) return xff.split(",")[0].trim().slice(0, 64);
+  return String(req.ip || "unknown").slice(0, 64);
+};
+
 const apiRoutes = express.Router();
 apiRoutes.use((req, res, next) => {
   res.on("finish", () => {
     const status = res.statusCode;
     const isSensitive404 = status === 404 && /^\/(payment|notify|teams|platform)(\/|$)/.test(req.path || "");
     if (status !== 401 && status !== 403 && status !== 429 && !isSensitive404) return;
-    const rawIp =
-      req.ip ||
-      (typeof req.headers?.["x-forwarded-for"] === "string"
-        ? req.headers["x-forwarded-for"].split(",")[0].trim()
-        : "unknown");
     console.warn(JSON.stringify({
       type: "security_event",
       status,
       method: req.method,
       path: String(req.path || "").slice(0, 160),
-      ip: String(rawIp || "unknown").slice(0, 64),
+      ip: getClientIp(req),
       ua: String(req.headers?.["user-agent"] || "").slice(0, 160),
       uid: req.uid || null,
       ts: new Date().toISOString(),
@@ -149,8 +152,7 @@ const timingSafeEqualStr = (a, b) => {
 const createIpRateLimiter = ({ windowMs, max }) => {
   const buckets = new Map();
   return (req) => {
-    const rawIp = req.ip || (typeof req.headers?.["x-forwarded-for"] === "string" ? req.headers["x-forwarded-for"].split(",")[0].trim() : "unknown");
-    const key = String(rawIp || "unknown").slice(0, 64);
+    const key = getClientIp(req);
     const now = Date.now();
     if (buckets.size > 5000) {
       for (const [k, v] of buckets) {
