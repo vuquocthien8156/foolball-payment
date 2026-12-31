@@ -13,7 +13,7 @@ import groups from "../../server/lib/groups.js";
 const require = createRequire(new URL("../../server/package.json", import.meta.url));
 const source = fs.readFileSync(new URL("../../server/index.js", import.meta.url), "utf8");
 const root = ts.createSourceFile("index.js", source, ts.ScriptTarget.Latest, true);
-const paths = ["/send-match-notification", "/notify/attendance-created", "/notify/attendance-deleted", "/notify/match-published", "/notify/manual"];
+const paths = ["/send-match-notification", "/notify/attendance-created", "/notify/attendance-deleted", "/notify/member-action", "/notify/match-published", "/notify/manual"];
 function declaration(name, context) {
   const node = root.statements.filter(ts.isVariableStatement).flatMap((statement) => [...statement.declarationList.declarations]).find((node) => node.name.getText(root) === name);
   assert.ok(node, `missing ${name}`);
@@ -64,7 +64,7 @@ test("staff of the stored match group, including admin and owner, can trigger no
     assert.equal((await host.request(path, uid)).status, 200, `${path} ${uid}`);
     assert.equal(host.calls.at(-1).groupId, "alpha");
   }
-  assert.equal(host.calls.length, 15);
+  assert.equal(host.calls.length, 18);
 });
 test("match group cannot be spoofed; manual group comes from its body", async (t) => {
   const host = await setup(t);
@@ -78,7 +78,7 @@ test("match group cannot be spoofed; manual group comes from its body", async (t
   assert.equal(host.calls.at(-1).groupId, "beta");
 });
 test("planned public endpoints keep their existing unauthenticated route handlers", () => {
-  for (const path of ["/create-payment-link", "/payos-webhook", "/teams/propose", "/teams/lock", "/notify/member-action"]) {
+  for (const path of ["/create-payment-link", "/payos-webhook", "/teams/propose", "/teams/lock"]) {
     const route = routes.find((node) => node.arguments[0].text === path);
     assert.ok(route, path);
     assert.equal(route.arguments.length, 2, `${path} must remain public`);

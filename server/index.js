@@ -1433,9 +1433,10 @@ const recordMemberAction = async ({ db, groupId, matchId, memberId, memberName: 
     {
       const target = await targets.getSlackTarget(groupId);
       if (target) {
+        const safeName = escapeSlackMrkdwn(resolvedName);
         await slack
           .postToSlack({
-            text: `‼️🔴 ${resolvedName} vừa HỦY điểm danh — trận ${matchDateLabel}`,
+            text: `‼️🔴 ${safeName} vừa HỦY điểm danh — trận ${matchDateLabel}`,
             attachments: [
               {
                 color: "danger",
@@ -1452,7 +1453,7 @@ const recordMemberAction = async ({ db, groupId, matchId, memberId, memberName: 
                     type: "section",
                     text: {
                       type: "mrkdwn",
-                      text: `📅 Trận *${matchDateLabel}*\n\n🔴 *${resolvedName}* đã hủy lúc *${timeLabel}*\n\n_Liên hệ để xác nhận hoặc tìm người thay thế._`,
+                      text: `📅 Trận *${matchDateLabel}*\n\n🔴 *${safeName}* đã hủy lúc *${timeLabel}*\n\n_Liên hệ để xác nhận hoặc tìm người thay thế._`,
                     },
                   },
                 ],
@@ -1480,8 +1481,8 @@ const recordMemberAction = async ({ db, groupId, matchId, memberId, memberName: 
   return { success: true, mode: "queued" };
 };
 
-apiRoutes.post("/notify/member-action", async (req, res) => {
-  const { matchId, memberId, memberName, action } = req.body;
+apiRoutes.post("/notify/member-action", triggerAuth.requireUser, requireTriggerStaff, async (req, res) => {
+  const { matchId, memberId, action } = req.body;
   if (!matchId || !memberId || !action) {
     return res
       .status(400)
@@ -1500,14 +1501,15 @@ apiRoutes.post("/notify/member-action", async (req, res) => {
   try {
     const db = admin.firestore();
     const matchSnap = await db.collection("matches").doc(matchId).get();
-    const match = matchSnap.exists ? matchSnap.data() : null;
+    if (!matchSnap.exists) return res.status(404).json({ error: "Match not found" });
+    const match = matchSnap.data();
     const groupId = groupIdOf(match);
     if (req.body.groupId && req.body.groupId !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
 
     const memberSnap = await db.collection("members").doc(memberId).get();
     if (!memberSnap.exists) return res.status(404).json({ error: "Member not found" });
     if (groupIdOf(memberSnap.data()) !== groupId) return res.status(409).json({ error: "MIXED_GROUP" });
-    const resolvedName = memberName || memberSnap.data().name || "Một thành viên";
+    const resolvedName = memberSnap.data().name || "Một thành viên";
 
     res.status(200).json(await recordMemberAction({ db, groupId, matchId, memberId, memberName: resolvedName, action, match }));
   } catch (error) {

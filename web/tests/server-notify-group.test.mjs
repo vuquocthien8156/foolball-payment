@@ -106,11 +106,15 @@ test("stored match group rejects conflicting body group across notification endp
     assert.equal(result.body.error, "MIXED_GROUP", path);
   }
 });
-test("member-action rejects another-group member even when name supplied; queue entry has groupId", async (t) => {
+test("member-action rejects missing match and another-group member, ignores spoofed name; queue entry has groupId", async (t) => {
   const host = setup(t);
+  assert.equal((await host.call("/notify/member-action", { matchId: "missing", memberId: "a", memberName: "probe6726", action: "CANCEL_ATTEND" })).statusCode, 404);
   assert.equal((await host.call("/notify/member-action", { matchId: "a", memberId: "b", memberName: "Provided", action: "ATTEND" })).statusCode, 409);
-  assert.equal((await host.call("/notify/member-action", { matchId: "b", memberId: "b", action: "ATTEND" })).statusCode, 200);
-  assert.equal([...host.records].find(([path]) => path.startsWith("slackQueue/"))[1].groupId, "badm-1");
+  assert.equal((await host.call("/notify/member-action", { matchId: "b", memberId: "b", memberName: "probe6726", action: "ATTEND" })).statusCode, 200);
+  const queued = [...host.records].find(([path]) => path.startsWith("slackQueue/"))[1];
+  assert.equal(queued.groupId, "badm-1");
+  assert.equal(queued.memberName, "Badminton player");
+  assert.equal(host.slackCalls.length, 0);
 });
 test("public attendance mount reuses member-action queues and immediate cancellation", async (t) => {
   const host = setup(t, { "groups/football-zigvy": { status: "active" }, "matches/a": { status: "PENDING", date: Timestamp.now() } });
