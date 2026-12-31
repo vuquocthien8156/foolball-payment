@@ -2326,8 +2326,10 @@ const Groups = () => {
                 {settlementData.isSuperAdmin ? (
                   <TabsTrigger value="owner">
                     Tôi ứng &amp; Auto-paid (
-                    {settlementData?.ownerReconciliation?.summary
-                      ?.frontedMatchesCount || 0}
+                    {(settlementData?.ownerReconciliation?.summary
+                      ?.frontedMatchesCount || 0) +
+                      (settlementData?.ownerReconciliation?.summary
+                        ?.earlyPayoutMatchesCount || 0)}
                     )
                   </TabsTrigger>
                 ) : null}
@@ -3664,6 +3666,10 @@ const Groups = () => {
                 <TabsContent value="owner" className="space-y-4 py-1 mt-0">
                   <OwnerReconciliationPanel
                     data={settlementData.ownerReconciliation}
+                    actualBankBalance={settlementData.actualBankBalance}
+                    holdingPayosInBank={
+                      settlementData.summary?.totalPayosCollectedAmount || 0
+                    }
                     settlingMatchId={settlingMatchId}
                     batchClosing={batchClosingOwner}
                     onCloseMatch={handleCloseOwnerMatch}

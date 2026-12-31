@@ -45,6 +45,9 @@ export interface OwnerReconciliationMatch {
   readonly paidByMemberName: string;
   readonly isOwnerPayer: boolean;
   readonly pendingSharesCount: number;
+  readonly paidOutAt?: string | null;
+  readonly payoutNetAmount?: number | null;
+  readonly payoutTransferMemo?: string | null;
   readonly ownerAutoPaidMembers?: readonly ShareMemberSummary[];
   readonly manualCashMembers?: readonly ShareMemberSummary[];
   readonly pendingMembers?: readonly ShareMemberSummary[];
@@ -54,12 +57,19 @@ export interface OwnerReconciliationSummary {
   readonly frontedMatchesCount: number;
   readonly frontedGroupsCount: number;
   readonly autoPaidOtherMatchesCount: number;
+  readonly earlyPayoutMatchesCount?: number;
   readonly totalFrontedGross: number;
   readonly totalExpectedPayos: number;
   readonly totalPayosInBank: number;
   readonly totalPendingUncollected: number;
   readonly totalManualCashOutsidePayos: number;
   readonly totalMissingFromBank: number;
+  readonly earlyPayoutPendingUncollected?: number;
+  readonly earlyPayoutManualCashOutsidePayos?: number;
+  readonly earlyPayoutMissingFromBank?: number;
+  readonly totalReceivablePending?: number;
+  readonly totalReceivableManualCash?: number;
+  readonly totalReceivableFromMembers?: number;
   readonly ownerAutoPaidFrontedAmount: number;
   readonly ownerAutoPaidOtherAmount: number;
 }
@@ -67,18 +77,21 @@ export interface OwnerReconciliationSummary {
 export interface OwnerReconciliationData {
   readonly summary: OwnerReconciliationSummary;
   readonly frontedMatches: readonly OwnerReconciliationMatch[];
+  readonly earlyPayoutMatches?: readonly OwnerReconciliationMatch[];
   readonly autoPaidOtherMatches: readonly OwnerReconciliationMatch[];
 }
 
 interface OwnerReconciliationPanelProps {
   readonly data: OwnerReconciliationData | null | undefined;
+  readonly actualBankBalance?: number | null;
+  readonly holdingPayosInBank?: number;
   readonly settlingMatchId: string | null;
   readonly batchClosing: boolean;
   readonly onCloseMatch: (match: OwnerReconciliationMatch) => void;
   readonly onCloseReadyMatches: (matches: readonly OwnerReconciliationMatch[]) => void;
 }
 
-type SubView = "fronted" | "auto_other";
+type SubView = "fronted" | "early_payout" | "auto_other";
 type StatusFilter = "ALL" | "MISSING" | "MANUAL" | "READY";
 
 function MemberChips({
@@ -156,6 +169,8 @@ function getStatusBadge(match: OwnerReconciliationMatch) {
 
 export function OwnerReconciliationPanel({
   data,
+  actualBankBalance,
+  holdingPayosInBank = 0,
   settlingMatchId,
   batchClosing,
   onCloseMatch,
@@ -167,6 +182,10 @@ export function OwnerReconciliationPanel({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   const frontedMatches = useMemo(() => data?.frontedMatches ?? [], [data?.frontedMatches]);
+  const earlyPayoutMatches = useMemo(
+    () => data?.earlyPayoutMatches ?? [],
+    [data?.earlyPayoutMatches],
+  );
   const autoPaidOtherMatches = useMemo(
     () => data?.autoPaidOtherMatches ?? [],
     [data?.autoPaidOtherMatches],
@@ -176,24 +195,50 @@ export function OwnerReconciliationPanel({
     frontedMatchesCount: 0,
     frontedGroupsCount: 0,
     autoPaidOtherMatchesCount: 0,
+    earlyPayoutMatchesCount: 0,
     totalFrontedGross: 0,
     totalExpectedPayos: 0,
     totalPayosInBank: 0,
     totalPendingUncollected: 0,
     totalManualCashOutsidePayos: 0,
     totalMissingFromBank: 0,
+    earlyPayoutPendingUncollected: 0,
+    earlyPayoutManualCashOutsidePayos: 0,
+    earlyPayoutMissingFromBank: 0,
+    totalReceivablePending: 0,
+    totalReceivableManualCash: 0,
+    totalReceivableFromMembers: 0,
     ownerAutoPaidFrontedAmount: 0,
     ownerAutoPaidOtherAmount: 0,
   };
 
+  const earlyPayoutMissing = summary.earlyPayoutMissingFromBank ?? 0;
+  const totalReceivableFromMembers =
+    summary.totalReceivableFromMembers ?? summary.totalMissingFromBank + earlyPayoutMissing;
+  const totalReceivablePending =
+    summary.totalReceivablePending ??
+    summary.totalPendingUncollected + (summary.earlyPayoutPendingUncollected ?? 0);
+  const totalReceivableManualCash =
+    summary.totalReceivableManualCash ??
+    summary.totalManualCashOutsidePayos + (summary.earlyPayoutManualCashOutsidePayos ?? 0);
+  const hasBankBalance = typeof actualBankBalance === "number" && !Number.isNaN(actualBankBalance);
+  const freeCashAfterHolding = hasBankBalance ? actualBankBalance - holdingPayosInBank : null;
+  const projectedOwnCapital =
+    freeCashAfterHolding !== null ? freeCashAfterHolding + totalReceivableFromMembers : null;
+
   const groupOptions = useMemo(() => {
     const map = new Map<string, string>();
-    const source = subView === "fronted" ? frontedMatches : autoPaidOtherMatches;
+    const source =
+      subView === "fronted"
+        ? frontedMatches
+        : subView === "early_payout"
+          ? earlyPayoutMatches
+          : autoPaidOtherMatches;
     source.forEach((m) => {
       if (m.groupId) map.set(m.groupId, m.groupName);
     });
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [subView, frontedMatches, autoPaidOtherMatches]);
+  }, [subView, frontedMatches, earlyPayoutMatches, autoPaidOtherMatches]);
 
   const filteredFrontedMatches = useMemo(() => {
     return frontedMatches.filter((m) => {
@@ -204,6 +249,11 @@ export function OwnerReconciliationPanel({
       return true;
     });
   }, [frontedMatches, groupFilter, statusFilter]);
+
+  const filteredEarlyPayoutMatches = useMemo(() => {
+    if (groupFilter === "ALL") return earlyPayoutMatches;
+    return earlyPayoutMatches.filter((m) => m.groupId === groupFilter);
+  }, [earlyPayoutMatches, groupFilter]);
 
   const filteredAutoOtherMatches = useMemo(() => {
     if (groupFilter === "ALL") return autoPaidOtherMatches;
@@ -233,48 +283,116 @@ export function OwnerReconciliationPanel({
 
   return (
     <div className="space-y-4">
+      {/* Real Cash Truth Check */}
+      {hasBankBalance && freeCashAfterHolding !== null && projectedOwnCapital !== null ? (
+        <Card className="p-3.5 bg-sky-500/5 border-sky-500/30 shadow-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <Wallet className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                Kiểm tra số tiền thực tế của bạn (đã gồm trận hoàn sớm)
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Sau khi trừ tiền đang giữ hộ trong bank, cộng thêm mọi khoản chưa về PayOS (tự ứng + hoàn sớm cho member).
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] text-muted-foreground">Tổng vốn ròng dự kiến</p>
+              <p
+                className={`text-lg font-bold font-mono ${
+                  projectedOwnCapital >= 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {projectedOwnCapital >= 0 ? "+" : ""}
+                {formatVnd(projectedOwnCapital)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono bg-background/70 border rounded-md px-2.5 py-2">
+            <span className="text-foreground font-semibold">
+              {formatVnd(actualBankBalance)}
+            </span>
+            <span className="text-muted-foreground font-sans">(bank)</span>
+            <span className="text-muted-foreground">−</span>
+            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+              {formatVnd(holdingPayosInBank)}
+            </span>
+            <span className="text-muted-foreground font-sans">(giữ hộ)</span>
+            <span className="text-muted-foreground">=</span>
+            <span className="text-foreground font-semibold">
+              {freeCashAfterHolding >= 0 ? "+" : ""}
+              {formatVnd(freeCashAfterHolding)}
+            </span>
+            <span className="text-muted-foreground font-sans">(trong bank lúc này)</span>
+            <span className="text-muted-foreground">+</span>
+            <span className="text-rose-600 dark:text-rose-400 font-semibold">
+              {formatVnd(totalReceivableFromMembers)}
+            </span>
+            <span className="text-muted-foreground font-sans">(còn phải thu về)</span>
+          </div>
+
+          {totalReceivableManualCash > 0 ? (
+            <p className="text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Trong khoản còn phải thu có{" "}
+                <strong>{formatVnd(totalReceivableManualCash)}</strong> thu tay ngoài PayOS — khoản này
+                không tự vào bank, cần thu lại từ quản lý nhóm.
+              </span>
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
+
       {/* 4 Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <Card className="p-3 bg-muted/30 border shadow-xs space-y-1">
-          <p className="text-[11px] font-medium text-muted-foreground">
-            Bạn đã ứng ({summary.frontedMatchesCount} trận):
+        <Card
+          className={`p-3 border shadow-xs space-y-1 ${
+            totalReceivableFromMembers > 0
+              ? "bg-rose-500/10 border-rose-500/25"
+              : "bg-emerald-500/5 border-emerald-500/20"
+          }`}
+        >
+          <p className="text-[11px] font-medium text-rose-800 dark:text-rose-300">
+            Còn phải thu về (Tổng):
           </p>
-          <p className="text-base sm:text-lg font-bold text-foreground">
-            {formatVnd(summary.totalFrontedGross)}
+          <p className="text-base sm:text-lg font-bold text-rose-700 dark:text-rose-400">
+            {formatVnd(totalReceivableFromMembers)}
           </p>
           <p className="text-[10px] text-muted-foreground">
-            Cần về PayOS: {formatVnd(summary.totalExpectedPayos)}
+            Tự ứng: {formatVnd(summary.totalMissingFromBank)} · Hoàn sớm:{" "}
+            {formatVnd(earlyPayoutMissing)}
+          </p>
+          <p className="text-[10px] text-muted-foreground">
+            Chờ trả: {formatVnd(totalReceivablePending)} · Thu tay:{" "}
+            {formatVnd(totalReceivableManualCash)}
+          </p>
+        </Card>
+
+        <Card className="p-3 bg-amber-500/10 border-amber-500/25 shadow-xs space-y-1">
+          <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+            Đang giữ hộ trong bank:
+          </p>
+          <p className="text-base sm:text-lg font-bold text-amber-700 dark:text-amber-400">
+            {formatVnd(holdingPayosInBank)}
+          </p>
+          <p className="text-[10px] text-muted-foreground">
+            PayOS đã vào bank của các trận chưa hoàn
           </p>
         </Card>
 
         <Card className="p-3 bg-emerald-500/10 border-emerald-500/20 shadow-xs space-y-1">
           <p className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
-            Thực tế đã vào bank:
+            Đã về bank (tự ứng {summary.frontedMatchesCount} trận):
           </p>
           <p className="text-base sm:text-lg font-bold text-emerald-700 dark:text-emerald-400">
             {formatVnd(summary.totalPayosInBank)}
           </p>
           <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80">
-            Đạt {collectRate}% mục tiêu PayOS
-          </p>
-        </Card>
-
-        <Card
-          className={`p-3 border shadow-xs space-y-1 ${
-            summary.totalMissingFromBank > 0
-              ? "bg-amber-500/10 border-amber-500/25"
-              : "bg-emerald-500/5 border-emerald-500/20"
-          }`}
-        >
-          <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-            Còn thiếu ngoài PayOS:
-          </p>
-          <p className="text-base sm:text-lg font-bold text-amber-700 dark:text-amber-400">
-            {formatVnd(summary.totalMissingFromBank)}
-          </p>
-          <p className="text-[10px] text-muted-foreground">
-            Chưa thu: {formatVnd(summary.totalPendingUncollected)} · Thu tay:{" "}
-            {formatVnd(summary.totalManualCashOutsidePayos)}
+            Đã ứng {formatVnd(summary.totalFrontedGross)} · Đạt {collectRate}%
           </p>
         </Card>
 
@@ -306,6 +424,18 @@ export function OwnerReconciliationPanel({
             }}
           >
             Trận bạn ứng ({frontedMatches.length})
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={subView === "early_payout" ? "default" : "outline"}
+            className="h-7 text-xs px-2.5"
+            onClick={() => {
+              setSubView("early_payout");
+              setGroupFilter("ALL");
+            }}
+          >
+            Hoàn sớm chờ thu ({earlyPayoutMatches.length})
           </Button>
           <Button
             type="button"
@@ -540,8 +670,123 @@ export function OwnerReconciliationPanel({
             })}
           </div>
         )
+      ) : subView === "early_payout" ? (
+        /* List 2: Early-reimbursed matches still missing PayOS inflows */
+        <div className="space-y-2.5">
+          <div className="p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/70 dark:border-amber-900/50 text-[11px] text-muted-foreground flex items-start gap-2">
+            <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Các trận dưới đây bạn đã <strong>hoàn tiền sớm cho member</strong>, nhưng thành viên vẫn
+              chưa trả đủ qua PayOS. Tiền còn thiếu đang được tính vào{" "}
+              <strong>Còn phải thu về (Tổng)</strong>. Khi thu đủ 100%, trận sẽ tự rời khỏi danh sách này.
+            </span>
+          </div>
+
+          {filteredEarlyPayoutMatches.length === 0 ? (
+            <div className="p-6 text-center text-xs text-muted-foreground border border-dashed rounded-lg">
+              Không có trận hoàn sớm nào đang thiếu tiền PayOS.
+            </div>
+          ) : (
+            filteredEarlyPayoutMatches.map((match) => {
+              const isExpanded = expandedIds.has(`early_${match.id}`);
+              const pendingMembers = match.pendingMembers ?? [];
+              const manualCashMembers = match.manualCashMembers ?? [];
+              const hasDetails =
+                pendingMembers.length > 0 ||
+                manualCashMembers.length > 0 ||
+                match.ownerAutoPaidAmount > 0;
+              const paidOutLabel = match.paidOutAt
+                ? new Date(match.paidOutAt).toLocaleString("vi-VN", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    day: "2-digit",
+                    month: "2-digit",
+                  })
+                : null;
+
+              return (
+                <Card key={match.id} className="p-3 space-y-2 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Badge variant="outline" className="text-[10px] bg-background">
+                          {match.groupName}
+                        </Badge>
+                        <span className="text-xs font-semibold text-foreground">
+                          {formatMatchDateTime(match.date)}
+                        </span>
+                        {match.venueName ? (
+                          <span className="text-xs text-muted-foreground">· {match.venueName}</span>
+                        ) : null}
+                        {getStatusBadge(match)}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground flex flex-wrap gap-x-2.5 gap-y-0.5">
+                        <span>
+                          Đã hoàn cho:{" "}
+                          <strong className="text-foreground">{match.paidByMemberName}</strong>
+                          {(match.payoutNetAmount ?? 0) > 0
+                            ? ` (${formatVnd(match.payoutNetAmount ?? 0)})`
+                            : ""}
+                          {paidOutLabel ? ` · ${paidOutLabel}` : ""}
+                        </span>
+                        <span>
+                          Về bank (PayOS):{" "}
+                          <strong className="text-emerald-600 dark:text-emerald-400">
+                            {formatVnd(match.payosCollectedAmount)}
+                          </strong>{" "}
+                          / {formatVnd(match.expectedPayosAmount)}
+                        </span>
+                        {match.payoutTransferMemo ? (
+                          <span className="font-mono">Mã: {match.payoutTransferMemo}</span>
+                        ) : null}
+                      </p>
+                    </div>
+
+                    {hasDetails ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-[11px] px-2 gap-1 shrink-0"
+                        onClick={() => toggleExpand(`early_${match.id}`)}
+                      >
+                        {isExpanded ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                        Chi tiết
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {isExpanded && hasDetails ? (
+                    <div className="space-y-2 pt-2 border-t">
+                      <MemberChips
+                        title={`Chưa thanh toán (${pendingMembers.length} người)`}
+                        members={pendingMembers}
+                        tone="slate"
+                      />
+                      <MemberChips
+                        title={`Thu tay ngoài PayOS (${manualCashMembers.length} người — cần đối soát với quản lý nhóm)`}
+                        members={manualCashMembers}
+                        tone="amber"
+                      />
+                      {match.ownerAutoPaidAmount > 0 ? (
+                        <p className="text-[11px] text-purple-700 dark:text-purple-400">
+                          Phần của bạn (<code>SYSTEM_AUTO</code>):{" "}
+                          <strong>{formatVnd(match.ownerAutoPaidAmount)}</strong>
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </Card>
+              );
+            })
+          )}
+        </div>
       ) : (
-        /* List 2: Owner SYSTEM_AUTO shares in other people's fronted matches */
+        /* List 3: Owner SYSTEM_AUTO shares in other people's fronted matches */
         <div className="space-y-2.5">
           <div className="p-2.5 rounded-lg border bg-purple-50/40 dark:bg-purple-950/20 border-purple-200/70 dark:border-purple-900/50 text-[11px] text-muted-foreground flex items-start gap-2">
             <Info className="h-4 w-4 text-purple-600 shrink-0 mt-0.5" />

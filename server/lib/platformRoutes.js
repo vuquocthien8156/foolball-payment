@@ -498,6 +498,8 @@ function createPlatformRouter({ db, auth, FieldValue }) {
     const groupsData = [];
     const waitingForSuperAdmin = [];
     const allOwnerScopeMatches = [];
+    const allEarlyPayoutMatches = [];
+    const sixtyDaysAgoMs = Date.now() - 60 * 24 * 60 * 60 * 1000;
     let totalPendingAmount = 0;
     let totalGrossAmount = 0;
     let totalCollectedAmount = 0;
@@ -715,6 +717,97 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       });
       if (isSuperAdmin) {
         allOwnerScopeMatches.push(...pendingMatches);
+
+        // Scan recently paid-out (or never fullyPaidNotified) non-owner matches so
+        // early reimbursements that are still missing PayOS inflows are never hidden.
+        const earlyCandidateDocs = matchesSnap.docs.filter((mDoc) => {
+          const m = mDoc.data();
+          if (m.payoutStatus !== "PAID_OUT") return false;
+          const paidOutMs = m.paidOutAt?.toDate
+            ? m.paidOutAt.toDate().getTime()
+            : m.paidOutAt
+              ? new Date(m.paidOutAt).getTime()
+              : 0;
+          return !m.fullyPaidNotified || (paidOutMs && paidOutMs >= sixtyDaysAgoMs);
+        });
+        if (earlyCandidateDocs.length > 0) {
+          const earlySharesSnaps = await Promise.all(
+            earlyCandidateDocs.map((mDoc) => db.collection(`matches/${mDoc.id}/shares`).get())
+          );
+          earlyCandidateDocs.forEach((mDoc, idx) => {
+            const m = mDoc.data();
+            let paidByName = "";
+            let isOwnerPayer = false;
+            if (m.paidByMemberId && membersMap.has(m.paidByMemberId)) {
+              const memberObj = membersMap.get(m.paidByMemberId);
+              paidByName = memberObj.name;
+              isOwnerPayer = !!memberObj.isPlatformOwner || (memberObj.accountUid && ownerUidsSet.has(memberObj.accountUid));
+            } else if (m.paidByMemberId) {
+              paidByName = m.paidByMemberName || "Thành viên #" + m.paidByMemberId.slice(0, 6);
+            } else {
+              paidByName = m.paidByMemberName || managerName || "Quản lý nhóm";
+              isOwnerPayer = ownerUidsSet.has(ownerUid);
+            }
+            if (isOwnerPayer) return;
+
+            const allShares = earlySharesSnaps[idx].docs.map((sDoc) => sDoc.data());
+            const rawPayerShare = m.paidByMemberId
+              ? allShares.find((s) => s.memberId === m.paidByMemberId)
+              : null;
+            // If the payer's own share was already deducted from the early payout,
+            // exclude it so we do not double-count it as receivable.
+            const payerShareDeducted =
+              typeof m.payoutPayerShareAmount === "number"
+                ? m.payoutPayerShareAmount > 0
+                : Boolean(rawPayerShare && !(rawPayerShare.status === "PAID" && rawPayerShare.channel !== "MANUAL"));
+            const sharesForCollection =
+              payerShareDeducted && m.paidByMemberId
+                ? allShares.filter((s) => s.memberId !== m.paidByMemberId)
+                : allShares;
+            const shareSummary = summarizeMatchShares({
+              shares: sharesForCollection,
+              membersMap,
+              ownerUidsSet,
+              paidByMemberId: m.paidByMemberId || null,
+            });
+            const grossAmount = getMatchGrossAmount(m);
+            const expectedPayosAmount = shareSummary.totalShareAmount > 0
+              ? shareSummary.payosCollectedAmount + shareSummary.manualCashAmount + shareSummary.pendingShareAmount
+              : grossAmount;
+            const missingFromBankAmount = shareSummary.totalShareAmount > 0
+              ? shareSummary.manualCashAmount + shareSummary.pendingShareAmount
+              : Math.max(0, grossAmount - shareSummary.payosCollectedAmount);
+            if (missingFromBankAmount <= 0) return;
+
+            const dateIso = m.date?.toDate ? m.date.toDate().toISOString() : (m.date ? new Date(m.date).toISOString() : null);
+            const paidOutAtIso = m.paidOutAt?.toDate ? m.paidOutAt.toDate().toISOString() : (m.paidOutAt ? new Date(m.paidOutAt).toISOString() : null);
+            const hasTransfer = Boolean(m.payoutTransferMemo && String(m.payoutNote || "").includes(m.payoutTransferMemo));
+            allEarlyPayoutMatches.push({
+              id: mDoc.id,
+              groupId: gid,
+              groupName: gData.name,
+              date: dateIso,
+              venueName: m.venueName || null,
+              totalAmount: grossAmount,
+              grossAmount,
+              payosCollectedAmount: shareSummary.payosCollectedAmount,
+              ownerAutoPaidAmount: shareSummary.ownerAutoPaidAmount,
+              manualCashAmount: shareSummary.manualCashAmount,
+              pendingShareAmount: shareSummary.pendingShareAmount,
+              expectedPayosAmount,
+              missingFromBankAmount,
+              pendingSharesCount: shareSummary.pendingSharesCount,
+              paidByMemberName: paidByName,
+              isOwnerPayer: false,
+              paidOutAt: paidOutAtIso,
+              payoutNetAmount: m.payoutNetAmount !== undefined ? m.payoutNetAmount : null,
+              payoutTransferMemo: hasTransfer ? m.payoutTransferMemo : null,
+              ownerAutoPaidMembers: shareSummary.ownerAutoPaidMembers,
+              manualCashMembers: shareSummary.manualCashMembers,
+              pendingMembers: shareSummary.pendingMembers,
+            });
+          });
+        }
       }
 
       // Group pending matches by member/payer
@@ -902,7 +995,7 @@ function createPlatformRouter({ db, auth, FieldValue }) {
       },
       waitingForSuperAdmin,
       groups: groupsData,
-      ownerReconciliation: isSuperAdmin ? buildOwnerReconciliation(allOwnerScopeMatches) : null,
+      ownerReconciliation: isSuperAdmin ? buildOwnerReconciliation(allOwnerScopeMatches, allEarlyPayoutMatches) : null,
     });
   }));
 

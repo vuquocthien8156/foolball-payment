@@ -130,30 +130,50 @@ const sortByDateDesc = (a, b) => {
   return tB - tA;
 };
 
-// Aggregate all open owner-fronted matches and owner SYSTEM_AUTO shares across groups.
-const buildOwnerReconciliation = (matches = []) => {
+// Aggregate all open owner-fronted matches, early-reimbursed matches still missing
+// PayOS bank inflows, and owner SYSTEM_AUTO shares across groups.
+const buildOwnerReconciliation = (matches = [], earlyPayoutMatches = []) => {
   const frontedMatches = matches.filter((m) => m.isOwnerPayer).sort(sortByDateDesc);
   const autoPaidOtherMatches = matches
     .filter((m) => !m.isOwnerPayer && (m.ownerAutoPaidAmount || 0) > 0)
     .sort(sortByDateDesc);
+  const openEarlyPayoutMatches = earlyPayoutMatches
+    .filter((m) => !m.isOwnerPayer && (m.missingFromBankAmount || 0) > 0)
+    .sort(sortByDateDesc);
   const frontedGroupIds = new Set(frontedMatches.map((m) => m.groupId).filter(Boolean));
   const sum = (list, key) => Math.round(list.reduce((acc, item) => acc + (Number(item[key]) || 0), 0));
+
+  const totalPendingUncollected = sum(frontedMatches, "pendingShareAmount");
+  const totalManualCashOutsidePayos = sum(frontedMatches, "manualCashAmount");
+  const totalMissingFromBank = sum(frontedMatches, "missingFromBankAmount");
+
+  const earlyPayoutPendingUncollected = sum(openEarlyPayoutMatches, "pendingShareAmount");
+  const earlyPayoutManualCashOutsidePayos = sum(openEarlyPayoutMatches, "manualCashAmount");
+  const earlyPayoutMissingFromBank = sum(openEarlyPayoutMatches, "missingFromBankAmount");
 
   return {
     summary: {
       frontedMatchesCount: frontedMatches.length,
       frontedGroupsCount: frontedGroupIds.size,
       autoPaidOtherMatchesCount: autoPaidOtherMatches.length,
+      earlyPayoutMatchesCount: openEarlyPayoutMatches.length,
       totalFrontedGross: sum(frontedMatches, "grossAmount"),
       totalExpectedPayos: sum(frontedMatches, "expectedPayosAmount"),
       totalPayosInBank: sum(frontedMatches, "payosCollectedAmount"),
-      totalPendingUncollected: sum(frontedMatches, "pendingShareAmount"),
-      totalManualCashOutsidePayos: sum(frontedMatches, "manualCashAmount"),
-      totalMissingFromBank: sum(frontedMatches, "missingFromBankAmount"),
+      totalPendingUncollected,
+      totalManualCashOutsidePayos,
+      totalMissingFromBank,
+      earlyPayoutPendingUncollected,
+      earlyPayoutManualCashOutsidePayos,
+      earlyPayoutMissingFromBank,
+      totalReceivablePending: totalPendingUncollected + earlyPayoutPendingUncollected,
+      totalReceivableManualCash: totalManualCashOutsidePayos + earlyPayoutManualCashOutsidePayos,
+      totalReceivableFromMembers: totalMissingFromBank + earlyPayoutMissingFromBank,
       ownerAutoPaidFrontedAmount: sum(frontedMatches, "ownerAutoPaidAmount"),
       ownerAutoPaidOtherAmount: sum(autoPaidOtherMatches, "ownerAutoPaidAmount"),
     },
     frontedMatches,
+    earlyPayoutMatches: openEarlyPayoutMatches,
     autoPaidOtherMatches,
   };
 };

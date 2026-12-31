@@ -243,3 +243,56 @@ test("settlement history includes live share collection status for early-reimbur
   assert.equal(item.payosCollectedAmount, 150000);
   assert.equal(item.isFullyCollected, false);
 });
+
+test("early-reimbursed non-owner match missing PayOS appears in ownerReconciliation and keeps capital invariant", async (t) => {
+  const paidOutAt = new Date().toISOString();
+  const baseRecords = {
+    "platformAccounts/owner": { role: "owner", status: "active", email: "owner@test.local", displayName: "Platform Owner" },
+    "platformSettings/settlement": { actualBankBalance: 1498462 },
+    "groups/badminton": { name: "Badminton", sport: "badminton", status: "active", ownerUid: "mgr" },
+    "members/m_payer": { groupId: "badminton", name: "Thiên Sứ" },
+    "members/m_p1": { groupId: "badminton", name: "An" },
+    "members/m_p2": { groupId: "badminton", name: "Bình" },
+    "matches/m-early": {
+      groupId: "badminton",
+      totalAmount: 1585000,
+      paidByMemberId: "m_payer",
+      status: "PUBLISHED",
+      date: new Date().toISOString(),
+      payoutStatus: "COLLECTING",
+    },
+    "matches/m-early/shares/s_payer": { memberId: "m_payer", amount: 100000, status: "PENDING" },
+    "matches/m-early/shares/s_p1": { memberId: "m_p1", amount: 1130000, status: "PAID", channel: "PAYOS" },
+    "matches/m-early/shares/s_p2": { memberId: "m_p2", amount: 255000, status: "PENDING" },
+    "matches/m-early/shares/s_p3": { memberId: "m_p1", amount: 100000, status: "PAID", channel: "MANUAL", paidMethod: "MANUAL" },
+  };
+
+  // Before early payout: 1,130,000 is held in bank for pending reimbursement.
+  const hostBefore = await setup(t, baseRecords);
+  const before = (await hostBefore.request("GET", "/settlement/overview", null, "owner")).data;
+  const ownBefore = before.actualBankBalance - before.summary.totalPayosCollectedAmount + before.ownerReconciliation.summary.totalReceivableFromMembers;
+  assert.equal(before.summary.totalPayosCollectedAmount, 1130000);
+  assert.equal(before.ownerReconciliation.summary.earlyPayoutMatchesCount, 0);
+  assert.equal(ownBefore, 368462);
+
+  // After early payout of 1,485,000 (bank drops by 1,485,000 to 13,462).
+  const hostAfter = await setup(t, {
+    ...baseRecords,
+    "platformSettings/settlement": { actualBankBalance: 13462 },
+    "matches/m-early": {
+      ...baseRecords["matches/m-early"],
+      payoutStatus: "PAID_OUT",
+      paidOutAt,
+      payoutNetAmount: 1485000,
+    },
+  });
+  const after = (await hostAfter.request("GET", "/settlement/overview", null, "owner")).data;
+  assert.equal(after.summary.totalPayosCollectedAmount, 0);
+  assert.equal(after.ownerReconciliation.summary.earlyPayoutMatchesCount, 1);
+  assert.equal(after.ownerReconciliation.summary.earlyPayoutPendingUncollected, 255000);
+  assert.equal(after.ownerReconciliation.summary.earlyPayoutManualCashOutsidePayos, 100000);
+  assert.equal(after.ownerReconciliation.summary.earlyPayoutMissingFromBank, 355000);
+  assert.equal(after.ownerReconciliation.summary.totalReceivableFromMembers, 355000);
+  const ownAfter = after.actualBankBalance - after.summary.totalPayosCollectedAmount + after.ownerReconciliation.summary.totalReceivableFromMembers;
+  assert.equal(ownAfter, ownBefore);
+});
